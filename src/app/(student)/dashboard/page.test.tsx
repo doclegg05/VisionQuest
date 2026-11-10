@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { before, describe, it, mock } from "node:test";
+import { afterEach, before, describe, it, mock } from "node:test";
 import { renderToString } from "react-dom/server";
 import type { ReactNode } from "react";
 import type { StudentNextStepResult } from "@/lib/progression/student-next-step";
@@ -12,9 +12,11 @@ import {
 // Node does not process CSS modules; the browser harness verifies their real styles.
 mock.module("@/components/dashboard/dashboard.module.css", { defaultExport: { workspace: "workspace" } });
 
-// How many intake FormSubmission rows the student has. Mutable so a test can
-// drive the signature banner's branch; 0 = the banner shows.
-let intakeSubmissionCount = 0;
+// The two facts the signed-form banner reads. Mutable so a test can drive each
+// R5 case; the default is a teacher-created student with no intake packet.
+const account = { madeByIntake: false, signedPacketCount: 0 };
+// How many times the page read those facts.
+let bannerFactReads = 0;
 
 // Module mocks, registered before the page is imported. Every read not under
 // test returns the quietest value that keeps the page off the welcome redirect
@@ -27,7 +29,18 @@ mock.module("@/lib/db", {
       studentTask: { findMany: async () => [] },
       studentAlert: createStudentAlertStore(),
       orientationItem: { findMany: async () => [] },
-      formSubmission: { count: async () => intakeSubmissionCount },
+      // One read answers both banner facts: who made the account, and how
+      // many signed intake packets are on file. There is no formSubmission
+      // mock on purpose, so a second read for the banner throws.
+      student: {
+        findUnique: async () => {
+          bannerFactReads += 1;
+          return {
+            mustChangePassword: account.madeByIntake,
+            _count: { formSubmissions: account.signedPacketCount },
+          };
+        },
+      },
       // The SMS re-consent notice reads the student's own preference row.
       // Null = never set one up, which is the case for this fixture and for
       // most students; the notice renders for nobody here.
@@ -109,33 +122,58 @@ describe("DashboardPage alert count", () => {
   });
 });
 
-describe("DashboardPage intake signature banner", () => {
-  it("prompts the student when no intake submission exists yet", async () => {
-    intakeSubmissionCount = 0;
-    const html = renderToString(await DashboardPage());
+// The mocked DashboardClient renders only the intro, and the banner is the
+// intro's one <section>.
+function bannerHtml(html: string): string | null {
+  return html.match(/<section[\s\S]*?<\/section>/)?.[0] ?? null;
+}
 
-    assert.match(html, /Sign Your Student Profile Form/);
-    assert.match(html, /Your class hours only count once your signed form is on file\./);
+async function renderFor(facts: typeof account): Promise<string> {
+  Object.assign(account, facts);
+  bannerFactReads = 0;
+  return renderToString(await DashboardPage());
+}
+
+describe("DashboardPage signed-form banner (R5)", () => {
+  afterEach(() => {
+    Object.assign(account, { madeByIntake: false, signedPacketCount: 0 });
   });
 
-  it("sends a signed-in student to the authenticated orientation flow, never the anonymous intake form", async () => {
-    intakeSubmissionCount = 0;
-    const html = renderToString(await DashboardPage());
+  it("shows no banner to a teacher-created student with no intake packet", async () => {
+    const html = await renderFor({ madeByIntake: false, signedPacketCount: 0 });
 
-    assert.match(html, /href="\/orientation"/);
+    assert.equal(bannerHtml(html), null);
+  });
+
+  it("shows the banner to an intake-made student with no signed packet", async () => {
+    const banner = bannerHtml(await renderFor({ madeByIntake: true, signedPacketCount: 0 }));
+
+    assert.ok(banner, "the banner did not render");
+    assert.match(banner, /We need your signed form/);
+    assert.match(banner, /Ask your instructor to help you sign it\./);
+  });
+
+  it("clears the banner once the intake student's signed packet is on file", async () => {
+    const html = await renderFor({ madeByIntake: true, signedPacketCount: 1 });
+
+    assert.equal(bannerHtml(html), null);
+  });
+
+  it("gives the intake student no link, because no page a student can open clears the banner", async () => {
+    const html = await renderFor({ madeByIntake: true, signedPacketCount: 0 });
+    const banner = bannerHtml(html);
+
+    assert.ok(banner, "the banner did not render");
+    assert.doesNotMatch(banner, /<a\b/);
     // /intake is the public QR-code enrollment form. An authenticated student
     // must never be routed to it: it collects the identity they already have,
     // and it is the surface that used to hand out sessions.
     assert.doesNotMatch(html, /href="\/intake"/);
   });
 
-  it("hides the banner once an intake submission is on file", async () => {
-    intakeSubmissionCount = 1;
-    try {
-      const html = renderToString(await DashboardPage());
-      assert.doesNotMatch(html, /Sign Your Student Profile Form/);
-    } finally {
-      intakeSubmissionCount = 0;
-    }
+  it("reads both banner facts in one query", async () => {
+    await renderFor({ madeByIntake: true, signedPacketCount: 0 });
+
+    assert.equal(bannerFactReads, 1);
   });
 });

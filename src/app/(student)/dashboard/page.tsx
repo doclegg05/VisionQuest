@@ -16,6 +16,7 @@ import { SagePanels } from "@/components/dashboard/sage/SagePanels";
 import { getLatestPanelSpec } from "@/lib/sage/panel-data";
 import styles from "@/components/dashboard/dashboard.module.css";
 import { SmsReconsentNotice } from "@/components/student/SmsReconsentNotice";
+import { INTAKE_SIGNATURE_SELECT, intakeSignatureFacts, needsIntakeSignature } from "@/lib/intake/needs-intake-signature";
 
 /** Dashboard-first home; exactly one next-action engine, in readSupport.
  * /dashboard/classic still redirects here. Sage streaming stays in /chat.
@@ -51,17 +52,12 @@ export default async function DashboardPage() {
     if (shouldEnterWelcome({ welcomeCompletedAt, goalCount, conversationCount, orientationCompletedCount: orientationProgress.completed })) redirect("/welcome");
   }
 
-  const intakeSubmissionCount = await prisma.formSubmission.count({
-    where: { studentId: session.id, formId: { in: ["orientation-intake", "student-intake"] } },
-  });
-  // KNOWN GAP (owner: the intake bundle, not this page). Neither "orientation-intake"
-  // nor "student-intake" is in the SPOKES catalog (src/lib/spokes/forms.ts), and
-  // /api/forms/sign refuses any formId that is not, so the ONLY writer of these two
-  // rows is the anonymous QR-code flow (src/lib/intake/pdf-stamped-packet.ts).
-  // A teacher-enrolled student cannot clear this banner in-app. Keep the existing
-  // predicate and copy pending the intake owner's decision; never redirect an
-  // authenticated student into anonymous enrollment. /orientation owns signing.
-  const needsIntakeSignature = intakeSubmissionCount === 0;
+  // Signed-form banner (owner decision R5): only for an account intake made, and
+  // only while no signed intake packet is on file. No page a student can open
+  // writes that packet, so the banner sends them to their instructor.
+  const showSignedFormBanner = needsIntakeSignature(intakeSignatureFacts(
+    await prisma.student.findUnique({ where: { id: session.id }, select: INTAKE_SIGNATURE_SELECT }),
+  ));
 
   // Independent failures never erase other regions. API retries share these readers.
   const [overview, activity, taskPage, support, sagePanel] = await Promise.allSettled([
@@ -77,9 +73,9 @@ export default async function DashboardPage() {
           <div><h1 className="font-display text-2xl text-[var(--ink-strong)]">Your Dashboard</h1><p className="mt-1 text-[var(--ink-muted)]">Your next action, plans, and recorded progress in one place.</p></div>
           <Link href="/chat" className="secondary-button px-4 py-3">Talk to Sage</Link>
         </header>
-        {needsIntakeSignature && <section aria-label="Student profile signature" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-5">
-          <div><h2 className="font-semibold text-[var(--ink-strong)]">Sign Your Student Profile Form</h2><p className="mt-1 text-sm text-[var(--ink-muted)]">Your class hours only count once your signed form is on file.</p></div>
-          <Link href="/orientation" className="primary-button px-5 py-3">Sign my form</Link>
+        {showSignedFormBanner && <section aria-labelledby="signed-form-banner-title" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-5">
+          <h2 id="signed-form-banner-title" className="font-semibold text-[var(--ink-strong)]">We need your signed form</h2>
+          <p className="mt-1 text-sm text-[var(--ink-muted)]">We do not have your signed Student Profile form yet. Ask your instructor to help you sign it.</p>
         </section>}
       </>}
       initialOverview={overview.status === "fulfilled" ? overview.value : undefined}
