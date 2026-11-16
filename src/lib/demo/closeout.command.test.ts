@@ -239,6 +239,20 @@ describe("demo closeout sentences about what is left", () => {
     assert.ok(stdout.includes(UNMARKED_STUDENTS));
   });
 
+  it("writes the sentences for one account, one staff member and one file in the singular", async () => {
+    const { db } = await scene();
+
+    const { stdout } = await command(db, []).result;
+
+    for (const line of [
+      "1 student account has no demo mark. This tool does not delete it and cannot tell mock from real. If it is a mock account it will look like a real student. The database is not clean until you decide about it.",
+      "1 staff account has no demo mark: 1 teacher, 0 admin, 0 coordinator, 0 with another role. This tool does not delete it and cannot tell mock from real. Decide about it.",
+      "1 uploaded file in 1 storage folder belongs to the marked accounts. It may hold a document that a real visitor uploaded. This tool deletes its database row and does not remove the file. Removing the file is a separate step that is not built yet.",
+    ]) {
+      assert.ok(stdout.includes(line), `${line}\n${stdout.join("\n")}`);
+    }
+  });
+
   it("counts unmarked staff by role and says the tool cannot vouch for them", async () => {
     const { db } = await scene();
     db.insert("Student", { id: "rl-admin", studentId: "rl-admin", displayName: "rl- Admin", role: "admin", demoAccount: null });

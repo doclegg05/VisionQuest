@@ -129,13 +129,17 @@ export function leftBehindLines(counts: ReportCounts): string[] {
   const { students, staffByRole, publicCredentialPagesSwitchedOn: pages } = counts.unmarked;
   const staff = staffByRole.teacher + staffByRole.admin + staffByRole.coordinator + staffByRole.other;
   const lines: string[] = [];
-  if (students > 0) {
-    lines.push(`${many(students, "student account has", "student accounts have")} no demo mark. This tool does not delete them and cannot tell mock from real. If any are mock accounts they will look like real students. The database is not clean until you decide about each one.`);
+  if (students === 1) {
+    lines.push("1 student account has no demo mark. This tool does not delete it and cannot tell mock from real. If it is a mock account it will look like a real student. The database is not clean until you decide about it.");
+  } else if (students > 1) {
+    lines.push(`${students} student accounts have no demo mark. This tool does not delete them and cannot tell mock from real. If any are mock accounts they will look like real students. The database is not clean until you decide about each one.`);
   } else {
     lines.push("0 student accounts have no demo mark.");
   }
   if (staff > 0) {
-    lines.push(`${many(staff, "staff account has", "staff accounts have")} no demo mark: ${staffByRole.teacher} teacher, ${staffByRole.admin} admin, ${staffByRole.coordinator} coordinator, ${staffByRole.other} with another role. This tool does not delete them and cannot tell mock from real. Decide about each one.`);
+    const roles = `${staffByRole.teacher} teacher, ${staffByRole.admin} admin, ${staffByRole.coordinator} coordinator, ${staffByRole.other} with another role`;
+    const rest = staff === 1 ? "This tool does not delete it and cannot tell mock from real. Decide about it." : "This tool does not delete them and cannot tell mock from real. Decide about each one.";
+    lines.push(`${many(staff, "staff account has", "staff accounts have")} no demo mark: ${roles}. ${rest}`);
   }
   if (pages === 1) lines.push("1 public credential page of an account with no demo mark is switched on. Anyone who has its address can open it. This tool does not change it.");
   if (pages > 1) lines.push(`${pages} public credential pages of accounts with no demo mark are switched on. Anyone who has an address can open that page. This tool does not change them.`);
@@ -156,7 +160,10 @@ function storageLines(counts: ReportCounts): string[] {
   const files = counts.uploadedFilesLeftInStorage;
   if (files === 0) return [];
   const where = `${many(files, "uploaded file", "uploaded files")} in ${many(counts.storageFoldersLeftInStorage, "storage folder", "storage folders")}`;
-  return [`${where} ${files === 1 ? "belongs" : "belong"} to the marked accounts. They may hold documents that real visitors uploaded. This tool deletes their database rows and does not remove the files. Removing the files is a separate step that is not built yet.`];
+  if (files === 1) {
+    return [`${where} belongs to the marked accounts. It may hold a document that a real visitor uploaded. This tool deletes its database row and does not remove the file. Removing the file is a separate step that is not built yet.`];
+  }
+  return [`${where} belong to the marked accounts. They may hold documents that real visitors uploaded. This tool deletes their database rows and does not remove the files. Removing the files is a separate step that is not built yet.`];
 }
 
 function orphanLine(orphans: number): string {
