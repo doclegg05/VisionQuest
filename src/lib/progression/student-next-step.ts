@@ -317,24 +317,35 @@ export interface NextStepReads {
   applicationCount?: () => Promise<number>;
   /** Open alerts the student may see: `countStudentVisibleAlerts`. */
   openAlertCount?: () => Promise<number>;
+  /** Open `connect_weekly_jobs_ready` alerts: `countStudentVisibleAlertsOfType`. */
+  jobsReadyAlertCount?: () => Promise<number>;
+  /** All four goal counts at once. Replaces every goal query, `goalCount` included. */
+  goalSignals?: () => Promise<GoalSignals>;
+  /** Replaces the career-discovery read and the discovery turn count. */
+  discoverySignals?: () => Promise<DiscoverySignals>;
 }
 
-type GoalSignals = Pick<
+export type GoalSignals = Pick<
   StudentNextStepSignals,
   "goalCount" | "monthlyGoalCount" | "sageProposedUnconfirmedGoalCount" | "completedMilestoneCount"
 >;
-type DiscoverySignals = Pick<StudentNextStepSignals, "hasCompletedDiscovery" | "discoveryAssistantTurnCount">;
+export type DiscoverySignals = Pick<StudentNextStepSignals, "hasCompletedDiscovery" | "discoveryAssistantTurnCount">;
+
+/**
+ * Planning statuses that can still be awaiting instructor confirmation —
+ * "confirmed" and "completed" goals are settled by definition.
+ */
+export const UNCONFIRMED_PLANNING_STATUSES: readonly string[] = GOAL_PLANNING_STATUSES.filter(
+  (status) => status !== "confirmed" && status !== "completed",
+);
+/** Goal levels whose completion counts as a learning milestone. */
+export const MILESTONE_GOAL_LEVELS: readonly string[] = ["weekly", "task", "daily"];
 type FollowUpSignals = Pick<
   StudentNextStepSignals,
   "savedJobCount" | "applicationCount" | "openAlertCount" | "jobsReadyAlertCount" | "openTaskCount"
 >;
 
-async function readGoalSignals(studentId: string, reads: NextStepReads): Promise<GoalSignals> {
-  // Planning statuses that can still be awaiting instructor confirmation —
-  // "confirmed" and "completed" goals are settled by definition.
-  const unconfirmablePlanningStatuses = GOAL_PLANNING_STATUSES.filter(
-    (status) => status !== "confirmed" && status !== "completed",
-  );
+export async function readGoalSignals(studentId: string, reads: NextStepReads): Promise<GoalSignals> {
   const [goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, completedMilestoneCount] = await Promise.all([
     reads.goalCount?.() ?? prisma.goal.count({
       where: { studentId, status: { in: [...GOAL_PLANNING_STATUSES] } },
@@ -345,19 +356,19 @@ async function readGoalSignals(studentId: string, reads: NextStepReads): Promise
     prisma.goal.count({
       where: {
         studentId,
-        status: { in: unconfirmablePlanningStatuses },
+        status: { in: [...UNCONFIRMED_PLANNING_STATUSES] },
         sourceMessageId: { not: null },
         confirmedAt: null,
       },
     }),
     prisma.goal.count({
-      where: { studentId, level: { in: ["weekly", "task", "daily"] }, status: "completed" },
+      where: { studentId, level: { in: [...MILESTONE_GOAL_LEVELS] }, status: "completed" },
     }),
   ]);
   return { goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, completedMilestoneCount };
 }
 
-async function readDiscoverySignals(studentId: string): Promise<DiscoverySignals> {
+export async function readDiscoverySignals(studentId: string): Promise<DiscoverySignals> {
   const [careerDiscovery, discoveryAssistantTurnCount] = await Promise.all([
     prisma.careerDiscovery.findUnique({ where: { studentId }, select: { status: true } }),
     prisma.message.count({
@@ -372,7 +383,7 @@ async function readFollowUpSignals(studentId: string, reads: NextStepReads): Pro
     prisma.studentSavedJob.count({ where: { studentId } }),
     reads.applicationCount?.() ?? prisma.application.count({ where: { studentId } }),
     reads.openAlertCount?.() ?? countStudentVisibleAlerts(studentId),
-    countStudentVisibleAlertsOfType(studentId, "connect_weekly_jobs_ready"),
+    reads.jobsReadyAlertCount?.() ?? countStudentVisibleAlertsOfType(studentId, "connect_weekly_jobs_ready"),
     prisma.studentTask.count({
       where: { studentId, status: { in: ["open", "in_progress"] } },
     }),
@@ -393,8 +404,8 @@ export async function getStudentNextStep(
   // one wait for all the signals, not a wait per group.
   const [readinessData, goals, discovery, followUp] = await Promise.all([
     preloadedReadinessData ?? fetchStudentReadinessData(studentId),
-    readGoalSignals(studentId, reads),
-    readDiscoverySignals(studentId),
+    reads.goalSignals?.() ?? readGoalSignals(studentId, reads),
+    reads.discoverySignals?.() ?? readDiscoverySignals(studentId),
     readFollowUpSignals(studentId, reads),
   ]);
 

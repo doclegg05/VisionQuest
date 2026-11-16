@@ -14,8 +14,12 @@ const read = async (id: string) => {
 };
 mock.module("@/lib/auth", { namedExports: { getSession: async () => session } });
 mock.module("@/lib/db", { namedExports: { prisma: {}, withAppTransaction: async () => { throw new Error("Unexpected database access"); } } });
-mock.module("@/lib/dashboard/readers", { namedExports: { readOverview: read, readActivity: read } });
-mock.module("@/lib/dashboard/support", { namedExports: { readSupport: read } });
+// The overview and support routes hand the verified SESSION to their readers
+// (src/lib/dashboard/student-signals.ts), which read for `session.id`. There is
+// no student id for a route to pass, so the id recorded here is the session's.
+const readForViewer = (viewer: Pick<Session, "id">) => read(viewer.id);
+mock.module("@/lib/dashboard/readers", { namedExports: { readActivity: read } });
+mock.module("@/lib/dashboard/student-signals", { namedExports: { readStudentOverview: readForViewer, readStudentSupport: readForViewer } });
 let routes: { GET: (request: Request) => Promise<Response> }[];
 before(async () => { routes = await Promise.all([import("./overview/route"), import("./activity/route"), import("./support/route")]); });
 beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic" }; calls = []; unavailable = false; });

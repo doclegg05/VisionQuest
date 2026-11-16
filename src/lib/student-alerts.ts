@@ -94,3 +94,34 @@ export async function countStudentVisibleAlertsOfType(
     where: { studentId, status: "open", type: { in: [type] } },
   });
 }
+
+export interface StudentVisibleAlertCounts {
+  /** Every open alert the student may see: what `countStudentVisibleAlerts` returns. */
+  total: number;
+  /** The same alerts by type: what `countStudentVisibleAlertsOfType` returns for each. */
+  byType: Record<StudentVisibleAlertType, number>;
+}
+
+/**
+ * The total and the per-type counts from ONE read, for a surface that needs
+ * both (the dashboard shows the total and its next step also asks about one
+ * type). It is the two counts above over the same rows, not a new filter: the
+ * where clause is the shared allowlist, and only `type` is selected, so no
+ * alert text leaves the database. `byType` names every allowlisted type, so
+ * adding one to the allowlist fails to compile here until it is counted.
+ */
+export async function countStudentVisibleAlertsByType(studentId: string): Promise<StudentVisibleAlertCounts> {
+  const rows = await prisma.studentAlert.findMany({
+    where: studentVisibleAlertWhere(studentId),
+    select: { type: true },
+  });
+  const ofType = (type: StudentVisibleAlertType) => rows.filter((row) => row.type === type).length;
+  return {
+    total: rows.length,
+    byType: {
+      overdue_task: ofType("overdue_task"),
+      missed_appointment: ofType("missed_appointment"),
+      connect_weekly_jobs_ready: ofType("connect_weekly_jobs_ready"),
+    },
+  };
+}

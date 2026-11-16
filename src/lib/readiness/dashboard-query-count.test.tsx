@@ -70,7 +70,11 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
 // orientation-done count, the resume row, the application count and the
 // visible-alert count twice each. The layout and the page now share them
 // through src/lib/dashboard/request-reads.ts.
-const DASHBOARD_APP_QUERIES_COLD = 34;
+// F2 step 5, 34 to 30: the dashboard reads the student's goals once and
+// counts them itself, in place of three more goal counts and the BHAG lookup
+// (4 queries to 1), and reads the visible alerts once for the total and the
+// one type the next step asks about (2 to 1).
+const DASHBOARD_APP_QUERIES_COLD = 30;
 /** The session lookup and its revocation check; both cached for seconds. */
 const DASHBOARD_ADMIN_QUERIES_COLD = 2;
 /**
@@ -79,8 +83,13 @@ const DASHBOARD_ADMIN_QUERIES_COLD = 2;
  * A new process still asks once, so the cold count does not move.
  * F2 step 4: the orientation item count and the Ready-to-Work templates are
  * the same for every student, and are kept for ten minutes: 32 to 30.
+ * F2 step 5: the student's slow signals and overview records are kept for
+ * that student and cleared by the writes that change them: 30 to 14. What a
+ * warm render still reads is the layout's three nav rows, the SMS preference,
+ * the Sage panel, the mood gate, and everything that is never cached: alerts,
+ * tasks (three reads), the next appointment, saved jobs and applications.
  */
-const DASHBOARD_APP_QUERIES_WARM = 30;
+const DASHBOARD_APP_QUERIES_WARM = 14;
 const DASHBOARD_ADMIN_QUERIES_WARM = 0;
 /** [app, admin] nested relation loads, counted only below a level that returned rows. */
 const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
@@ -88,10 +97,11 @@ const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
  * M1: app plus admin round trips, what `node scripts/readiness/query-count.mjs dashboard` prints.
  * An admin call costs a round trip too, so both clients count.
  * 167 before F2. Step 2: 139 (seven fewer app calls at 4 round trips each).
+ * Step 5: 123 (four fewer).
  */
-const DASHBOARD_ROUND_TRIPS_COLD = 139;
-/** 165 before F2. Step 2: 137. Step 3: 129 (the two gate reads). Step 4: 121 (the two global reads). */
-const DASHBOARD_ROUND_TRIPS_WARM = 121;
+const DASHBOARD_ROUND_TRIPS_COLD = 123;
+/** 165 before F2. Step 2: 137. Step 3: 129 (the two gate reads). Step 4: 121 (the two global reads). Step 5: 54. */
+const DASHBOARD_ROUND_TRIPS_WARM = 54;
 /** "file › function" -> [app, admin] for the cold render. */
 const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/session-revocation.ts › (anonymous)": [0, 1],
@@ -109,16 +119,18 @@ const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   // Rows that are the same for everyone, kept for ten minutes: cold-only.
   "src/lib/dashboard/global-rows.ts › countOrientationItems": [1, 0],
   "src/lib/dashboard/global-rows.ts › findReadyToWorkTemplates": [1, 0],
-  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [4, 0],
-  "src/lib/dashboard/readers.ts › readOverview": [4, 0],
+  // The student's slow signals and overview records, kept for that student: cold-only.
+  "src/lib/dashboard/goal-facts.ts › readGoalFacts": [1, 0],
+  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [3, 0],
+  "src/lib/progression/student-next-step.ts › readDiscoverySignals": [2, 0],
+  "src/lib/dashboard/support.ts › readNextOrientationItems": [1, 0],
+  "src/lib/dashboard/readers.ts › readOverviewFacts": [4, 0],
+  // Never cached: read on every render and every poll.
   "src/lib/dashboard/readers.ts › readActivity": [1, 0],
   "src/lib/dashboard/tasks.ts › (anonymous)": [2, 0],
-  "src/lib/dashboard/support.ts › readSupport": [2, 0],
-  "src/lib/progression/student-next-step.ts › readGoalSignals": [3, 0],
-  "src/lib/progression/student-next-step.ts › readDiscoverySignals": [2, 0],
+  "src/lib/dashboard/support.ts › readNextAppointment": [1, 0],
   "src/lib/progression/student-next-step.ts › readFollowUpSignals": [2, 0],
-  "src/lib/student-alerts.ts › countStudentVisibleAlerts": [1, 0],
-  "src/lib/student-alerts.ts › countStudentVisibleAlertsOfType": [1, 0],
+  "src/lib/student-alerts.ts › countStudentVisibleAlertsByType": [1, 0],
   "src/lib/sage/panel-data.ts › getLatestPanelSpec": [1, 0],
   "src/lib/mood.ts › hasMoodEntryToday": [1, 0],
 };

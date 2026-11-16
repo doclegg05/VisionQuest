@@ -30,7 +30,6 @@ mock.module("@/lib/db", {
       orientationProgress: { count: async ({ where }: { where: { studentId: string } }) => { record("orientationProgress", where); return 3; } },
       resumeData: { findUnique: async ({ where }: { where: { studentId: string } }) => { record("resumeData", where); return { id: `resume-of-${where.studentId}` }; } },
       application: { count: async ({ where }: { where: { studentId: string } }) => { record("application", where); return 1; } },
-      studentAlert: { count: async ({ where }: { where: { studentId: string } }) => { record("studentAlert", where); return 4; } },
     },
   },
 });
@@ -74,13 +73,12 @@ describe("studentRequestReads", () => {
         layout.orientationDoneCount(), page.orientationDoneCount(),
         page.resume(), page.resume(),
         page.applicationCount(), page.applicationCount(),
-        page.visibleAlertCount(), page.visibleAlertCount(),
       ]);
 
       assert.deepEqual(values.slice(0, 3), [2, 2, 2]);
     });
 
-    for (const model of ["goal", "progression", "orientationProgress", "resumeData", "application", "studentAlert"]) {
+    for (const model of ["goal", "progression", "orientationProgress", "resumeData", "application"]) {
       assert.equal(countOf(model), 1, `${model} was read ${countOf(model)} times in one request`);
     }
   });

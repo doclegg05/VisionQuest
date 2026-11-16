@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "@/lib/api-error";
-import { readSupport } from "@/lib/dashboard/support";
+import { readStudentSupport } from "@/lib/dashboard/student-signals";
 import { requireStudent } from "@/lib/dashboard/tasks";
 
 export const GET = withAuth(async (session) => {
   requireStudent(session);
-  return NextResponse.json(await readSupport(session.id), { headers: { "Cache-Control": "private, no-store" } });
+  // Slow signals come from the student's own kept entry; alerts, tasks and the
+  // next appointment are read from the database on every poll.
+  return NextResponse.json(await readStudentSupport(session), { headers: { "Cache-Control": "private, no-store" } });
 });

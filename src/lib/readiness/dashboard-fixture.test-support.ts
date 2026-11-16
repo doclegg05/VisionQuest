@@ -54,6 +54,12 @@ export const DASHBOARD_FIXTURES: QueryFixtures = {
   // Readiness.
   "orientationItem.count": 8,
   "goal.findFirst": null,
+  // The same two planning goals "goal.count" answers with, as rows: the
+  // dashboard reads its goal counts from one read of them (goal-facts.ts).
+  "goal.findMany": [
+    { level: "monthly", status: "active", sourceMessageId: null, confirmedAt: NOW },
+    { level: "weekly", status: "completed", sourceMessageId: null, confirmedAt: NOW },
+  ],
   "certification.count": 0,
   "portfolioItem.count": 1,
   "resumeData.findUnique": { id: "resume-1" },
@@ -75,6 +81,8 @@ export const DASHBOARD_FIXTURES: QueryFixtures = {
   "message.count": 6,
   "studentSavedJob.count": 1,
   "studentAlert.count": 1,
+  // The same one visible alert, as the dashboard's single alert read returns it.
+  "studentAlert.findMany": [{ type: "overdue_task" }],
   "appointment.findFirst": { id: "appt-1", title: "Advising check-in", startsAt: NOW, locationLabel: "Room 2" },
   "orientationItem.findMany": [{ id: "item-1", label: "Sign the attendance policy" }],
   "sagePanel.findFirst": null,

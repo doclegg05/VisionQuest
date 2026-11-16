@@ -57,38 +57,59 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
  * F2 step 2: 72. The support poll counted the visible alerts twice; once now.
  * F2 step 4: 70.1. The overview poll's Ready-to-Work templates are read once
  * in ten minutes, not once a cycle.
+ * F2 step 5: 24. The slow signals and the overview's records are kept for the
+ * student for ten minutes, so most cycles are 11 statements, not 31.
  * Pinned as the hour's total so a rate that is not whole compares exactly.
  */
-const IDLE_STATEMENTS_PER_HOUR = 4206;
-/** One poll cycle in a new process: support 21, overview 7, tasks 2, activity 1. */
-const IDLE_COLD_CYCLE_APP_CALLS = 31;
+const IDLE_STATEMENTS_PER_HOUR = 1440;
+/**
+ * One poll cycle in a new process, when nothing is kept yet: support 16,
+ * overview 7, tasks 2, activity 1. A cycle that finds the student's entry
+ * kept is 9: the reads that are never cached.
+ */
+const IDLE_COLD_CYCLE_APP_CALLS = 26;
 /**
  * The session lookup and its revocation check. Both are cached for 10 seconds,
  * which is shorter than any poll interval, so every cycle pays them once (the
  * four requests of one cycle share them).
  */
 const IDLE_COLD_CYCLE_ADMIN_CALLS = 2;
-/** readOverview: a certification's requirements, and the class's requirements through the enrollment. */
+/** readOverviewFacts: a certification's requirements, and the class's requirements through the enrollment. */
 const IDLE_COLD_CYCLE_NESTED_LOADS = 3;
 /** "file › function" -> [app, admin] for that cycle. */
 const IDLE_COLD_CYCLE_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/session-revocation.ts › (anonymous)": [0, 1],
   "src/lib/auth.ts › (anonymous)": [0, 1],
-  "src/lib/dashboard/readers.ts › readOverview": [6, 0],
-  "src/lib/dashboard/global-rows.ts › findReadyToWorkTemplates": [1, 0],
+  // Never cached: every cycle.
+  "src/lib/dashboard/student-signals.ts › readStudentOverview": [1, 0],
   "src/lib/dashboard/readers.ts › readActivity": [1, 0],
-  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [8, 0],
-  "src/lib/progression/student-next-step.ts › readGoalSignals": [4, 0],
-  "src/lib/progression/student-next-step.ts › readDiscoverySignals": [2, 0],
-  "src/lib/progression/student-next-step.ts › readFollowUpSignals": [3, 0],
-  "src/lib/student-alerts.ts › countStudentVisibleAlerts": [1, 0],
-  "src/lib/student-alerts.ts › countStudentVisibleAlertsOfType": [1, 0],
-  "src/lib/dashboard/support.ts › readSupport": [2, 0],
   "src/lib/dashboard/tasks.ts › (anonymous)": [2, 0],
+  "src/lib/dashboard/support.ts › readNextAppointment": [1, 0],
+  "src/lib/progression/student-next-step.ts › readFollowUpSignals": [3, 0],
+  "src/lib/student-alerts.ts › countStudentVisibleAlertsByType": [1, 0],
+  // Kept for the student or for everyone: only a cycle that finds nothing kept.
+  // The resume is read by both requests that fill an entry, support and overview.
+  "src/lib/dashboard/request-reads.ts › readResume": [2, 0],
+  "src/lib/dashboard/request-reads.ts › readProgression": [1, 0],
+  "src/lib/dashboard/request-reads.ts › readOrientationDoneCount": [1, 0],
+  "src/lib/dashboard/goal-facts.ts › readGoalFacts": [1, 0],
+  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [3, 0],
+  "src/lib/progression/student-next-step.ts › readDiscoverySignals": [2, 0],
+  "src/lib/dashboard/support.ts › readNextOrientationItems": [1, 0],
+  "src/lib/dashboard/readers.ts › readOverviewFacts": [4, 0],
+  "src/lib/dashboard/global-rows.ts › findReadyToWorkTemplates": [1, 0],
+  "src/lib/dashboard/global-rows.ts › countOrientationItems": [1, 0],
 };
 
 const WINDOW_MINUTES = 60;
 const MINUTE_MS = 60_000;
+/**
+ * A browser timer fires on time or late, never early. Every poll after the
+ * first is this much late, so an entry whose TTL is an exact multiple of the
+ * poll interval has expired when its poll arrives, as it would in production.
+ * Without it such a TTL would read one poll better than it is.
+ */
+const POLL_LATENESS_MS = 50;
 
 /** Every query the open dashboard refetches on its interval, with the handler that answers it. */
 const POLLED_ENDPOINTS = [
@@ -159,7 +180,7 @@ before(async () => {
   const cycleCount = (WINDOW_MINUTES * MINUTE_MS) / freshness.refetchInterval;
   for (let index = 0; index < cycleCount; index += 1) {
     cycles.push(await pollOnce());
-    mock.timers.tick(freshness.refetchInterval);
+    mock.timers.tick(freshness.refetchInterval + (index === 0 ? POLL_LATENESS_MS : 0));
   }
   mock.timers.reset();
 });

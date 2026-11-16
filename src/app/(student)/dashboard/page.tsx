@@ -2,15 +2,14 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { getWelcomeCompletedAt } from "@/lib/progression/welcome-completion";
 import { shouldEnterWelcome } from "@/lib/progression/welcome-routing";
 import DashboardClient from "./DashboardClient";
 import { MoodCheckIn } from "@/components/dashboard/MoodCheckIn";
-import { readOverview, readActivity } from "@/lib/dashboard/readers";
+import { readActivity } from "@/lib/dashboard/readers";
 import { readSupport } from "@/lib/dashboard/support";
 import { studentRequestReads } from "@/lib/dashboard/request-reads";
-import { readOrientationItemCount } from "@/lib/dashboard/global-rows";
+import { readStudentOverview, readStudentSignals, supportReadsFrom } from "@/lib/dashboard/student-signals";
 import { readTasks } from "@/lib/dashboard/tasks";
 import { taskQuerySchema } from "@/lib/dashboard/task-schemas";
 import { SagePanels } from "@/components/dashboard/sage/SagePanels";
@@ -26,10 +25,15 @@ export default async function DashboardPage() {
   if (!session) return null;
   // Rows the layout above has already read for this request, and rows two
   // readers below both need: each is read once (src/lib/dashboard/request-reads.ts).
+  // The slow signals (readiness, goal counts, discovery) are kept for this
+  // student between requests and cleared by the writes that change them
+  // (src/lib/dashboard/student-signals.ts). The welcome routing below reads
+  // its two counts live.
   const reads = await studentRequestReads(session.id);
-  const [goalCount, readinessData, smsPreference] = await Promise.all([
+  const [goalCount, orientationCompletedCount, signals, smsPreference] = await Promise.all([
     reads.planningGoalCount(),
-    fetchStudentReadinessData(session.id, { progression: reads.progression, orientationDoneCount: reads.orientationDoneCount, orientationTotalCount: readOrientationItemCount, resumeData: reads.resume }),
+    reads.orientationDoneCount(),
+    readStudentSignals(session),
     // Read here, on the student's own page: DashboardClient is also mounted by
     // the teacher's student-detail dashboard, where "your" preferences would
     // mean the teacher's (upstream f801ed69, W4).
@@ -38,7 +42,7 @@ export default async function DashboardPage() {
       select: { enabled: true, smsConsentAt: true, smsRevokedAt: true },
     }),
   ]);
-  const { orientationProgress } = readinessData;
+  const { readiness: readinessData } = signals;
   // Enabled but unconfirmed: the channel is on and nothing is being delivered.
   // A revoked row is not this case; that student chose to stop.
   const smsAwaitingConfirmation =
@@ -47,19 +51,19 @@ export default async function DashboardPage() {
     smsPreference.smsRevokedAt === null;
   // A Progression row is created by the app's check-in; it is not evidence
   // the student has completed welcome. Preserve the recorded-fact predicate.
-  if (goalCount === 0 && orientationProgress.completed === 0) {
+  if (goalCount === 0 && orientationCompletedCount === 0) {
     const [conversationCount, welcomeCompletedAt] = await Promise.all([
       prisma.conversation.count({ where: { studentId: session.id } }),
       getWelcomeCompletedAt(session.id),
     ]);
-    if (shouldEnterWelcome({ welcomeCompletedAt, goalCount, conversationCount, orientationCompletedCount: orientationProgress.completed })) redirect("/welcome");
+    if (shouldEnterWelcome({ welcomeCompletedAt, goalCount, conversationCount, orientationCompletedCount })) redirect("/welcome");
   }
 
   // Independent failures never erase other regions. API retries share these readers.
   const [overview, activity, taskPage, support, sagePanel] = await Promise.allSettled([
-    readOverview(session.id, { resume: reads.resume, applicationCount: reads.applicationCount }),
+    readStudentOverview(session, { applicationCount: reads.applicationCount }),
     readActivity(session.id), readTasks(session.id, taskQuerySchema.parse({})),
-    readSupport(session.id, readinessData, { goalCount: reads.planningGoalCount, applicationCount: reads.applicationCount, openAlertCount: reads.visibleAlertCount }),
+    readSupport(session.id, readinessData, supportReadsFrom(signals, { applicationCount: reads.applicationCount })),
     getLatestPanelSpec(session.id),
   ]);
   return <div className={`${styles.workspace} page-shell page-shell-wide min-w-0 space-y-6`}>

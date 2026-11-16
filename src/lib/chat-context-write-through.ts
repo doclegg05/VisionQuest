@@ -35,7 +35,11 @@ import {
   invalidateAllChatContext,
   invalidateChatContext,
 } from "@/lib/cache";
-import { invalidateGlobalRows } from "@/lib/dashboard/invalidation";
+import {
+  invalidateAllStudentDashboards,
+  invalidateGlobalRows,
+  invalidateStudentDashboard,
+} from "@/lib/dashboard/invalidation";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
 
@@ -236,16 +240,20 @@ export function applyChatContextWriteThrough(
   try {
     const invalidation = resolveChatContextInvalidation(model, operation, args, result);
     if (invalidation.scope === "none") return;
+    // The student dashboard keeps slow signals read from the same rows the
+    // chat context reads (src/lib/dashboard/student-signals.ts), and its own
+    // copy of the global rows. Both are dropped with the chat layers, for the
+    // same students: the dashboard's next step must not trail a change Sage
+    // already knows about.
     if (invalidation.scope === "all") {
       invalidateAllChatContext();
-      // The dashboard keeps its own copy of the global rows (orientation
-      // items, certification templates). Every write that resolves to "all"
-      // drops it: a few re-reads cost less than a stale program total.
+      invalidateAllStudentDashboards();
       invalidateGlobalRows();
       return;
     }
     for (const studentId of invalidation.studentIds) {
       invalidateChatContext(studentId);
+      invalidateStudentDashboard(studentId);
     }
   } catch (error) {
     logger.warn("chat-context write-through invalidation failed; write unaffected", {

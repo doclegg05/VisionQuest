@@ -20,6 +20,8 @@ mock.module("@/lib/db", {
   namedExports: {
     prisma: {
       goal: { count: async () => 1 },
+      // Orientation is under way, with the one goal above: no welcome redirect.
+      orientationProgress: { count: async () => 1 },
       appointment: { findFirst: async () => null },
       studentTask: { findMany: async () => [] },
       studentAlert: createStudentAlertStore(),
@@ -45,8 +47,16 @@ mock.module("@/lib/auth", {
   },
 });
 
-mock.module("@/lib/progression/fetch-readiness-data", {
-  namedExports: { fetchStudentReadinessData: async () => makePreloadedReadiness() },
+// The page reads its slow signals (readiness, goal counts, discovery) and its
+// overview through the student's kept entry. Neither is under test here: the
+// signals are the quiet fixture below, and the reads handed on to readSupport
+// are only the live ones, so the REAL readSupport still reads the alert store.
+mock.module("@/lib/dashboard/student-signals", {
+  namedExports: {
+    readStudentSignals: async () => ({ readiness: makePreloadedReadiness() }),
+    supportReadsFrom: (_signals: unknown, live: Record<string, unknown> = {}) => live,
+    readStudentOverview: async () => ({ outcomes: [], fetchedAt: new Date().toISOString() }),
+  },
 });
 
 mock.module("@/lib/sage/panel-data", {
@@ -76,7 +86,6 @@ mock.module("./DashboardClient", { defaultExport: (props: { initialSupport?: { a
   return props.intro ?? null;
 } });
 mock.module("@/lib/dashboard/readers", { namedExports: {
-  readOverview: async () => ({ outcomes: [], fetchedAt: new Date().toISOString() }),
   readActivity: async () => ({ statuses: [], completions: [], unknownCompletionDates: 0, fetchedAt: new Date().toISOString() }),
 } });
 mock.module("@/lib/dashboard/tasks", { namedExports: {

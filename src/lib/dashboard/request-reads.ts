@@ -4,7 +4,8 @@
  * The student layout and the dashboard page are separate server components.
  * Next gives them no way to hand each other a value, so each used to read the
  * same rows for itself: the planning-goal count three times, the progression
- * row twice, and so on. A caller asks `studentRequestReads` for the handle and
+ * row twice, and so on. (Alerts are not here: `readSupport` reads them itself,
+ * once per call.) A caller asks `studentRequestReads` for the handle and
  * calls the reader it needs; the first call in a request sends the query and
  * every later call in that request gets the same promise.
  *
@@ -21,7 +22,6 @@
  */
 import { prisma } from "@/lib/db";
 import { GOAL_PLANNING_STATUSES } from "@/lib/goals";
-import { countStudentVisibleAlerts } from "@/lib/student-alerts";
 
 /** Wraps a loader so it runs at most once; every caller gets the first call's promise, a rejection included. */
 export function once<T>(load: () => Promise<T>): () => Promise<T> {
@@ -60,8 +60,6 @@ function createStudentRequestReads(studentId: string) {
     orientationDoneCount: once(() => readOrientationDoneCount(studentId)),
     resume: once(() => readResume(studentId)),
     applicationCount: once(() => readApplicationCount(studentId)),
-    /** Open alerts the student may see (src/lib/student-alerts.ts). Never cached beyond the request. */
-    visibleAlertCount: once(() => countStudentVisibleAlerts(studentId)),
   };
 }
 

@@ -22,6 +22,8 @@ export interface ReadinessReads {
   /** How many orientation items the program has. The same for every student. */
   orientationTotalCount?: () => Promise<number>;
   resumeData?: () => Promise<{ id: string } | null>;
+  /** Whether the student has a completed BHAG goal. */
+  bhagCompleted?: () => Promise<boolean>;
 }
 
 /**
@@ -40,7 +42,7 @@ export async function fetchStudentReadinessData(
     progression,
     orientationDoneCount,
     orientationTotalCount,
-    bhagGoal,
+    bhagCompleted,
     certificationsEarned,
     portfolioItemCount,
     resumeData,
@@ -49,10 +51,10 @@ export async function fetchStudentReadinessData(
     reads.progression?.() ?? prisma.progression.findUnique({ where: { studentId }, select: { state: true } }),
     reads.orientationDoneCount?.() ?? prisma.orientationProgress.count({ where: { studentId, completed: true } }),
     reads.orientationTotalCount?.() ?? prisma.orientationItem.count(),
-    prisma.goal.findFirst({
+    reads.bhagCompleted?.() ?? prisma.goal.findFirst({
       where: { studentId, level: "bhag", status: "completed" },
       select: { id: true },
-    }),
+    }).then((goal) => goal !== null),
     prisma.certification.count({ where: { studentId, status: "completed" } }),
     prisma.portfolioItem.count({ where: { studentId } }),
     reads.resumeData?.() ?? prisma.resumeData.findUnique({ where: { studentId }, select: { id: true } }),
@@ -62,7 +64,6 @@ export async function fetchStudentReadinessData(
     }),
   ]);
 
-  const bhagCompleted = !!bhagGoal;
   const snapshot = buildReadinessSnapshot({
     progressionState: progression?.state ?? null,
     orientationCompletedCount: orientationDoneCount,
