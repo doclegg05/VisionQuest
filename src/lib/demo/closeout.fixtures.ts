@@ -102,6 +102,12 @@ function scalarMatches(value: unknown, condition: unknown): boolean {
   });
 }
 
+/** True for the filters that compare with null: a bare null, `equals: null` and `not: null`. */
+function asksForNull(condition: unknown): boolean {
+  if (condition === null) return true;
+  return isRecord(condition) && (("not" in condition && condition.not === null) || ("equals" in condition && condition.equals === null));
+}
+
 function listOf(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [value];
 }
@@ -229,6 +235,10 @@ export class FakeDb {
       if (key === "NOT") return listOf(condition).every((part) => !this.matches(model, row, part));
       const field = model.fields.find((candidate) => candidate.name === key);
       if (!field) throw new Error(`The schema has no field ${model.name}.${key}`);
+      if (field.isRequired && asksForNull(condition)) {
+        // Prisma's own check, made before a statement is sent: it would fail every run against Postgres.
+        throw new Error(`Prisma does not accept null in a filter on the required field ${model.name}.${key}`);
+      }
       if (field.kind !== "object") return scalarMatches(row[key], condition);
       const edge = EDGES.find((candidate) => candidate.child === model.name && candidate.relation === key);
       if (!edge) throw new Error(`The fake database only follows a relation from the row that holds the key: ${model.name}.${key}`);
@@ -272,6 +282,10 @@ export class FakeDb {
       count: async (args) => select(args?.where).length,
       findMany: async (args) => {
         const columns = Object.keys(args.select ?? {});
+        for (const column of columns) {
+          const field = model.fields.find((candidate) => candidate.name === column);
+          if (!field || field.kind === "object") throw new Error(`The schema has no column ${model.name}.${column} to select`);
+        }
         return select(args.where).map((row) => (columns.length === 0 ? row : Object.fromEntries(columns.map((column) => [column, row[column]]))));
       },
       deleteMany: async (args) => {

@@ -151,14 +151,15 @@ describe("demo closeout refusals that come before any count", () => {
     assert.deepEqual(outcome.refusals.map((entry) => entry.code), ["cannot_see_every_row"]);
   });
 
-  it("reports both when the role is limited and the checkout does not match", async () => {
+  it("reports the role alone, and does not read the migration ledger, when the role is limited", async () => {
     const { db } = await scene();
     db.bypassesRls = false;
     db.appliedMigrations = ["20261201000000_added_after_the_checkout"];
 
     const outcome = await preview(db);
 
-    assert.deepEqual(outcome.refusals.map((entry) => entry.code), ["cannot_see_every_row", "schema_mismatch"]);
+    assert.deepEqual(outcome.refusals.map((entry) => entry.code), ["cannot_see_every_row"]);
+    assert.deepEqual(db.statementLog[0].filter((sql) => sql.includes("_prisma_migrations")), []);
   });
 });
 

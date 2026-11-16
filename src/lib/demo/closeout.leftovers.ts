@@ -30,10 +30,17 @@ export interface OrphanCounts {
   readonly byColumn: Readonly<Record<string, number>>;
 }
 
+const fieldsOf = (model: string): readonly Prisma.DMMF.Field[] =>
+  Prisma.dmmf.datamodel.models.find((candidate) => candidate.name === model)?.fields ?? [];
+
 /** True when a relation of the model uses this column as its key. */
 export function isForeignKey(model: string, column: string): boolean {
-  const fields = Prisma.dmmf.datamodel.models.find((candidate) => candidate.name === model)?.fields ?? [];
-  return fields.some((field) => field.relationFromFields?.includes(column) === true);
+  return fieldsOf(model).some((field) => field.relationFromFields?.includes(column) === true);
+}
+
+/** True when the column may be empty. Prisma refuses a null filter on one that may not. */
+function isOptional(model: string, column: string): boolean {
+  return fieldsOf(model).some((field) => field.name === column && !field.isRequired);
 }
 
 /**
@@ -55,7 +62,7 @@ export async function countOrphans(tx: CloseoutTx, refs: readonly SoftRef[]): Pr
   const existing = { account: await allIds(tx, "Student"), class: await allIds(tx, "SpokesClass") };
   const byColumn: Record<string, number> = {};
   for (const ref of refs) {
-    const filled = { [ref.column]: { not: null } };
+    const filled = isOptional(ref.model, ref.column) ? { [ref.column]: { not: null } } : {};
     const where = ref.when ? { ...filled, [ref.when.column]: { in: ref.when.in } } : filled;
     const values = idsOf(await tableOf(tx, ref.model).findMany({ where, select: { [ref.column]: true } }), ref.column);
     const key = `${ref.model}.${ref.column}`;

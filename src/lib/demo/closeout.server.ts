@@ -28,7 +28,7 @@ export interface ServerFacts {
   readonly now: Date;
   /** True for a superuser or a role with BYPASSRLS: no policy hides a row from it. */
   readonly seesEveryRow: boolean;
-  /** The newest migration the ledger lists as applied, or null when there is no ledger or no row. */
+  /** The newest migration the ledger lists as applied. Null when there is no ledger or no row, or the role is limited and it was not read. */
   readonly newestMigration: string | null;
 }
 
@@ -81,17 +81,19 @@ async function newestAppliedMigration(tx: CloseoutTx): Promise<string | null> {
 
 /** Asks the server which database this is, what time it is, what the role may see and how far it is migrated. */
 export async function readServerFacts(tx: CloseoutTx): Promise<ServerFacts> {
-  const identity = await tx.$queryRaw`SELECT current_database() AS database, host(inet_server_addr()) AS address, now() AS now`;
+  const identity = await tx.$queryRaw`SELECT current_database()::text AS database, host(inet_server_addr()) AS address, now() AS now`;
   const database = firstValue(identity, "database");
   const address = firstValue(identity, "address");
   const now = firstValue(identity, "now");
   if (typeof database !== "string" || !(now instanceof Date)) throw new Error("The database server did not say which database this is.");
   const role = await tx.$queryRaw`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
+  const seesEveryRow = firstValue(role, "rolsuper") === true || firstValue(role, "rolbypassrls") === true;
   return {
     target: { database, serverAddress: typeof address === "string" ? address : null },
     now,
-    seesEveryRow: firstValue(role, "rolsuper") === true || firstValue(role, "rolbypassrls") === true,
-    newestMigration: await newestAppliedMigration(tx),
+    seesEveryRow,
+    // A limited role may not be allowed to read the ledger at all, and the run is refused for the role anyway.
+    newestMigration: seesEveryRow ? await newestAppliedMigration(tx) : null,
   };
 }
 

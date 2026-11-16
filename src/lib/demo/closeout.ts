@@ -557,6 +557,7 @@ function unreadableRefusals(server: ServerFacts, local: LocalSchema): Refusal[] 
   const clientModels = new Set<string>(Object.values(Prisma.ModelName));
   const sameModels = local.schemaModels.length === clientModels.size && local.schemaModels.every((model) => clientModels.has(model));
   const sameMigration = server.newestMigration !== null && server.newestMigration === local.newestMigration;
+  if (!server.seesEveryRow) return [refusal("cannot_see_every_row", 1)];
   return [
     refusal("cannot_see_every_row", server.seesEveryRow ? 0 : 1),
     refusal("schema_mismatch", sameModels && sameMigration ? 0 : 1),
