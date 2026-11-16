@@ -8,6 +8,8 @@
 //            chat-send      M3, POST /api/chat/send before its first word: the
 //                           larger of the round trips before the route builds
 //                           its stream and before it first calls the provider
+//            dashboard-idle M2, statements one open student dashboard costs
+//                           per minute while nobody touches it (see below)
 //
 // The last line of stdout is the count as a bare number, printed only when
 // the measurement ran clean. By default it is the cold count in estimated
@@ -33,6 +35,13 @@
 // wire round trips: good for comparing before and after, not a latency budget.
 // What else the estimate cannot see is listed in the support file's header.
 //
+// dashboard-idle is a rate, not one request's count. Its test polls every
+// endpoint the open dashboard refetches, at the dashboard's real interval, for
+// a simulated hour, and this prints the statements that carried a query (app
+// plus admin) divided by 60. It takes --client, and --unit=statements (the
+// default) or --unit=calls. It takes no --cache: over an hour every cache
+// fills and expires as it would in production, so there is no cold or warm.
+//
 // How it measures: it runs the path's test file under src/lib/readiness/ in a
 // child process and reads the QUERY_COUNT lines that test prints. It does not
 // call mock.module itself: the measurement and its fixture live in the test,
@@ -51,11 +60,19 @@ export const PATHS = {
   dashboard: { metric: "M1", test: "src/lib/readiness/dashboard-query-count.test.tsx" },
   "teacher-home": { metric: "M6", test: "src/lib/readiness/teacher-home-query-count.test.tsx" },
   "chat-send": { metric: "M3", test: "src/lib/readiness/chat-send-query-count.test.ts" },
+  "dashboard-idle": { metric: "M2", test: "src/lib/readiness/dashboard-idle-query-count.test.ts", idle: true },
 };
 const DEFAULT_CLIENT = "all";
 const CACHES = ["cold", "warm"];
 const CLIENTS = ["app", "admin", "all"];
 const UNITS = ["round-trips", "statements", "calls"];
+/** An idle rate is statements or calls per minute; it has no round-trip estimate. */
+const IDLE_UNITS = ["statements", "calls"];
+const IDLE_CYCLE_FIELDS = ["app", "admin", "appNested", "adminNested", "appStatements", "adminStatements"];
+const IDLE_FIELDS = ["intervalMs", "windowMinutes", "cycles", ...IDLE_CYCLE_FIELDS];
+const numbered = (fields) => fields.map((field) => `${field}=(\\d+)`).join(" ");
+const IDLE_LINE = new RegExp(`IDLE_COUNT path=(\\S+) ${numbered(IDLE_FIELDS)}`);
+const IDLE_CYCLE_LINE = new RegExp(`IDLE_CYCLE path=(\\S+) cache=cold ${numbered(IDLE_CYCLE_FIELDS)}`);
 const COUNT_FIELDS = [
   "app", "admin", "appNested", "adminNested", "appStatements", "adminStatements", "appRoundTrips", "adminRoundTrips", "read",
 ];
@@ -85,6 +102,8 @@ const USAGE = [
   "  --cache=cold (the default) or --cache=warm",
   "  --client=all (the default) counts app and admin; --client=app or --client=admin counts one",
   "  --unit=round-trips (the default), --unit=statements or --unit=calls",
+  "  dashboard-idle prints statements per minute over an idle hour: --unit=statements (its default)",
+  "  or --unit=calls, and no --cache",
   "",
   "What the round trips assume. 4 per app call (BEGIN, set_config, the query, COMMIT) is the case",
   "where both statements are already prepared on that connection; a cold statement adds a prepare",
@@ -101,16 +120,24 @@ function usage(problem) {
 const CHOICES = { "--cache": CACHES, "--client": CLIENTS, "--unit": UNITS };
 const OPTION_KEYS = { "--cache": "cache", "--client": "client", "--unit": "unit" };
 
+/** The idle path measures an hour, so it has no cache to choose and no round-trip estimate. */
+function refuseForIdle(name, key, value) {
+  if (key === "--cache") usage(`${name} does not take --cache: over its idle hour every cache fills and expires.`);
+  if (key === "--unit" && !IDLE_UNITS.includes(value)) usage(`${name} counts statements or calls per minute, not ${value}.`);
+}
+
 export function parseArguments(argv) {
   const [name, ...flags] = argv;
   if (!name || !Object.hasOwn(PATHS, name)) usage(`Unknown path "${name ?? ""}".`);
-  const options = { name, cache: "cold", client: DEFAULT_CLIENT, unit: "round-trips" };
+  const idle = PATHS[name].idle === true;
+  const options = { name, cache: "cold", client: DEFAULT_CLIENT, unit: idle ? "statements" : "round-trips" };
   for (const flag of flags) {
     const [key, value] = flag.split("=");
     const choices = Object.hasOwn(CHOICES, key) ? CHOICES[key] : undefined;
     if (!choices) usage(`Unknown option "${flag}".`);
     if (value === undefined) usage(`${key} needs a value: ${choices.map((choice) => `${key}=${choice}`).join(", ").replace(/, ([^,]*)$/, " or $1")}.`);
     if (!choices.includes(value)) usage(`Unknown value in "${flag}".`);
+    if (idle) refuseForIdle(name, key, value);
     options[OPTION_KEYS[key]] = value;
   }
   return options;
@@ -148,29 +175,77 @@ export function total(count, { client, unit }) {
   return app + admin + count.read;
 }
 
-function main() {
-  const options = parseArguments(process.argv.slice(2));
-  const target = PATHS[options.name];
-  const run = runTest(target.test);
-  const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
+function numbersFrom(pattern, fields, name, output) {
+  for (const line of output.split("\n")) {
+    const match = pattern.exec(line);
+    if (match && match[1] === name) return Object.fromEntries(fields.map((field, index) => [field, Number(match[index + 2])]));
+  }
+  return null;
+}
+
+/** The idle hour the test simulated: its interval, its length, and what it issued. */
+export function parseIdle(name, output) {
+  return numbersFrom(IDLE_LINE, IDLE_FIELDS, name, output);
+}
+
+/** Statements (or calls) per minute over the idle window, for the chosen client. */
+export function idleRate(idle, { client, unit }) {
+  const fields = UNIT_FIELDS[unit];
+  const app = client === "admin" ? 0 : idle[fields.app];
+  const admin = client === "app" ? 0 : idle[fields.admin];
+  return (app + admin) / idle.windowMinutes;
+}
+
+/** At most two decimal places, and none for a whole number: the scorecard reads the line as a plain number. */
+export function formatRate(rate) {
+  return String(Number(rate.toFixed(2)));
+}
+
+function nothingMeasured(run, problem) {
+  console.error(run.stdout ?? "");
+  console.error(run.stderr ?? "");
+  console.error(problem);
+  process.exit(2);
+}
+
+function stopIfTestFailed(run, target) {
+  if (run.status === 0) return;
+  console.error(`${target.test} failed: the measured count no longer matches the pinned value, or the path broke. Run it to see which. No number is reported.`);
+  process.exit(1);
+}
+
+const describeCounts = (count) =>
+  `calls app ${count.app}, admin ${count.admin};` +
+  ` nested loads app ${count.appNested}, admin ${count.adminNested};` +
+  ` statements app ${count.appStatements}, admin ${count.adminStatements}`;
+
+const clientLabel = (client) => (client === "all" ? "app + admin" : client);
+
+function reportIdle(options, target, run, output) {
+  const idle = parseIdle(options.name, output);
+  if (!idle) nothingMeasured(run, `No idle count was printed by ${target.test}.`);
+  console.log(`${target.metric} ${options.name}: measured by running ${target.test}`);
+  const cycle = numbersFrom(IDLE_CYCLE_LINE, IDLE_CYCLE_FIELDS, options.name, output);
+  if (cycle) console.log(`  one poll cycle, new process: ${describeCounts(cycle)}`);
+  console.log(
+    `  idle window: ${idle.windowMinutes} minutes, ${idle.cycles} poll cycles ${idle.intervalMs / 1000} seconds apart: ${describeCounts(idle)}`,
+  );
+  console.log(`reporting: ${options.unit} per minute over the window, ${clientLabel(options.client)}`);
+  stopIfTestFailed(run, target);
+  console.log(formatRate(idleRate(idle, options)));
+}
+
+function reportCounts(options, target, run, output) {
   const counts = parseCounts(options.name, output);
   const chosen = counts[options.cache];
-
-  if (!chosen) {
-    console.error(run.stdout ?? "");
-    console.error(run.stderr ?? "");
-    console.error(`No ${options.cache} count was printed by ${target.test}.`);
-    process.exit(2);
-  }
+  if (!chosen) nothingMeasured(run, `No ${options.cache} count was printed by ${target.test}.`);
 
   console.log(`${target.metric} ${options.name}: measured by running ${target.test}`);
   for (const cache of CACHES) {
     const count = counts[cache];
     if (!count) continue;
     console.log(
-      `  ${cache}: calls app ${count.app}, admin ${count.admin};` +
-        ` nested loads app ${count.appNested}, admin ${count.adminNested};` +
-        ` statements app ${count.appStatements}, admin ${count.adminStatements};` +
+      `  ${cache}: ${describeCounts(count)};` +
         ` round trips app ${count.appRoundTrips}, admin ${count.adminRoundTrips}` +
         ` (read not executed ${count.read})`,
     );
@@ -178,13 +253,18 @@ function main() {
   const boundaries = parseBoundaries(options.name, output);
   if (Object.keys(boundaries).length > 0) console.log("first-word boundaries, app + admin round trips:");
   for (const cache of CACHES) if (boundaries[cache]) console.log(describeBoundary(cache, boundaries[cache]));
-  const clientLabel = options.client === "all" ? "app + admin" : options.client;
-  console.log(`reporting: ${options.cache}, ${clientLabel}, in ${options.unit}`);
-  if (run.status !== 0) {
-    console.error(`${target.test} failed: the measured count no longer matches the pinned value, or the path broke. Run it to see which. No number is reported.`);
-    process.exit(1);
-  }
+  console.log(`reporting: ${options.cache}, ${clientLabel(options.client)}, in ${options.unit}`);
+  stopIfTestFailed(run, target);
   console.log(String(total(chosen, options)));
+}
+
+function main() {
+  const options = parseArguments(process.argv.slice(2));
+  const target = PATHS[options.name];
+  const run = runTest(target.test);
+  const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
+  if (target.idle) reportIdle(options, target, run, output);
+  else reportCounts(options, target, run, output);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

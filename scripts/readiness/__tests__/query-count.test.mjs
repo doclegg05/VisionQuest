@@ -70,3 +70,45 @@ test("reads both chat-send boundaries and says the gate takes the larger", async
   );
   assert.deepEqual(parseBoundaries("dashboard", "nothing"), {});
 });
+
+// M2: the idle path reports a rate over a simulated hour, not one render's count.
+const IDLE_OUTPUT = [
+  "# IDLE_CYCLE path=dashboard-idle cache=cold app=32 admin=2 appNested=3 adminNested=0 appStatements=35 adminStatements=2",
+  "# IDLE_COUNT path=dashboard-idle intervalMs=30000 windowMinutes=60 cycles=120 app=3840 admin=240 appNested=360 adminNested=0 appStatements=4200 adminStatements=240",
+  "# IDLE_COUNT path=somewhere-else intervalMs=1 windowMinutes=1 cycles=1 app=1 admin=1 appNested=1 adminNested=1 appStatements=1 adminStatements=1",
+].join("\n");
+
+test("the idle path reports statements per minute, app plus admin, by default", async () => {
+  const { parseArguments } = await queryCount();
+  const options = parseArguments(["dashboard-idle"]);
+  assert.equal(options.unit, "statements");
+  assert.equal(options.client, "all");
+});
+
+test("reads the idle hour and divides it by its minutes", async () => {
+  const { parseIdle, idleRate } = await queryCount();
+  const idle = parseIdle("dashboard-idle", IDLE_OUTPUT);
+  assert.equal(idle.intervalMs, 30000);
+  assert.equal(idle.cycles, 120);
+  assert.equal(idleRate(idle, { client: "all", unit: "statements" }), 74);
+  assert.equal(idleRate(idle, { client: "app", unit: "statements" }), 70);
+  assert.equal(idleRate(idle, { client: "admin", unit: "statements" }), 4);
+  assert.equal(idleRate(idle, { client: "all", unit: "calls" }), 68);
+  assert.equal(parseIdle("dashboard-idle", "nothing"), null);
+});
+
+test("a rate that is not whole is printed to two places, with no trailing zeros", async () => {
+  const { formatRate } = await queryCount();
+  assert.equal(formatRate(74), "74");
+  assert.equal(formatRate(7.5), "7.5");
+  assert.equal(formatRate(22 / 3), "7.33");
+});
+
+test("the idle path refuses a cache or a round-trip unit, which it does not measure", () => {
+  const cache = run("dashboard-idle", "--cache=warm");
+  assert.equal(cache.status, 2);
+  assert.match(cache.stderr, /dashboard-idle does not take --cache/);
+  const unit = run("dashboard-idle", "--unit=round-trips");
+  assert.equal(unit.status, 2);
+  assert.match(unit.stderr, /dashboard-idle counts statements or calls/);
+});
