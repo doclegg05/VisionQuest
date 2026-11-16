@@ -11,7 +11,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PrismaClient } from "@prisma/client";
-import { CLASS_COLUMNS, DELETE_STEPS, GUARDED_REFS, KEPT_ON_PURPOSE, UNMARKED_ON_DEMO_CLASS, tableOf } from "./closeout";
+import {
+  CLASS_COLUMNS, DELETE_STEPS, GUARDED_REFS, KEPT_ON_PURPOSE, NOT_A_PERSON_ID, RELATIONS_HANDLED_BY_NAME, SET_NULL_LINKS,
+  UNMARKED_ON_DEMO_CLASS, tableOf,
+} from "./closeout";
 import { EDGES, MODELS, modelNamed } from "./closeout.fixtures";
 
 const key = (model: string, column: string) => `${model}.${column}`;
@@ -79,15 +82,73 @@ describe("demo closeout inventory", () => {
     assert.deepEqual(unlisted, []);
   });
 
-  it("classifies every text column with 'student' in its name", () => {
-    // A column that holds a student id with no foreign key is invisible to the
-    // rules above. The name is the only clue the schema gives.
-    const unclassified = MODELS.filter((model) => model.name !== "Student")
-      .flatMap((model) => model.fields.filter((field) => field.kind === "scalar" && field.type === "String" && /student/i.test(field.name))
+  it("classifies every text column whose name reads like a person's id", () => {
+    // A column that holds an account id with no foreign key is invisible to
+    // the rules above. The name is the only clue the schema gives, so the net
+    // is wide: `student` anywhere, a `By` or `ById` ending, and the usual
+    // names for the person on a row. A column caught by the net that is not a
+    // person's id is listed in NOT_A_PERSON_ID with the reason.
+    const personLike = /student|(By|ById)$|^(actor|author|owner|user|recipient|advisor|subject|target|instructor|coordinator|teacher|staff|to|from)Id$/i;
+    const keysElsewhere = new Set(EDGES.filter((edge) => edge.parent !== "Student").flatMap((edge) => edge.from.map((column) => key(edge.child, column))));
+    const caught = MODELS.filter((model) => model.name !== "Student")
+      .flatMap((model) => model.fields.filter((field) => field.kind === "scalar" && field.type === "String" && !field.isList && personLike.test(field.name))
         .map((field) => key(model.name, field.name)))
-      .filter((column) => !ownedColumns.has(column) && !guardedColumns.has(column));
+      .filter((column) => !keysElsewhere.has(column));
+    const unclassified = caught.filter((column) => !ownedColumns.has(column) && !guardedColumns.has(column) && !Object.hasOwn(NOT_A_PERSON_ID, column));
 
+    assert.ok(caught.length > 90, `the net caught only ${caught.length} columns`);
     assert.deepEqual(unclassified, []);
+    for (const column of ["SageMemory.subjectId", "AuditLog.actorId", "AuditLog.targetId", "SageOperation.actorId", "OutboundMessage.toId", "LmsLink.createdBy", "SageSnippet.authorId"]) {
+      assert.ok(caught.includes(column), `${column} should be caught by the name net`);
+    }
+  });
+
+  it("gives a reason for every column it says is not a person's id, and lists none that is deleted or guarded", () => {
+    for (const [column, reason] of Object.entries(NOT_A_PERSON_ID)) {
+      const [model, name] = column.split(".");
+      assert.ok(modelNamed(model).fields.some((field) => field.name === name), `${column} is not in the schema`);
+      assert.ok(reason.trim().length > 20, `${column} needs a reason`);
+      assert.equal(ownedColumns.has(column) || guardedColumns.has(column), false, `${column} is already handled`);
+    }
+  });
+
+  it("accounts for every relation, of any delete rule, into a model the tool deletes from", () => {
+    // Cascade: the child must be deleted by a step of its own, so the row
+    // count check can tell a planned removal from an unplanned one. SetNull:
+    // the kept row would be blanked and no count would change, so the run
+    // itself must look (SET_NULL_LINKS). Anything else is named with a reason.
+    const blankGuarded = new Set(SET_NULL_LINKS.map((link) => key(link.child, link.column)));
+    const handling = (edge: (typeof EDGES)[number]): string | null => {
+      const column = key(edge.child, edge.from[0]);
+      if (Object.hasOwn(RELATIONS_HANDLED_BY_NAME, column)) return "named";
+      if (edge.onDelete === "SetNull") return blankGuarded.has(column) ? "blank guard" : null;
+      if (edge.parent === "Student") return ownedColumns.has(column) || guardedColumns.has(column) ? "account column" : null;
+      if (edge.parent === "SpokesClass") return classColumns.has(column) ? "class column" : null;
+      return edge.onDelete === "Cascade" && deletedModels.has(edge.child) ? "deleted with its parent" : null;
+    };
+    const into = EDGES.filter((edge) => deletedModels.has(edge.parent));
+
+    assert.ok(into.length > 90, `only ${into.length} relations found`);
+    assert.deepEqual(into.filter((edge) => handling(edge) === null).map((edge) => `${key(edge.child, edge.from[0])} -> ${edge.parent} (${edge.onDelete})`), []);
+    assert.deepEqual(into.filter((edge) => edge.from.length !== 1).map((edge) => key(edge.child, edge.from.join("+"))), []);
+  });
+
+  it("guards at run time every SetNull relation into a deleted model, and can read an id on both sides", () => {
+    const fromSchema = EDGES.filter((edge) => edge.onDelete === "SetNull" && deletedModels.has(edge.parent)).map((edge) => `${key(edge.child, edge.from[0])} -> ${edge.parent}`).sort();
+    const guarded = SET_NULL_LINKS.map((link) => `${key(link.child, link.column)} -> ${link.parent}`).sort();
+
+    assert.ok(fromSchema.length >= 20, `only ${fromSchema.length} SetNull relations found`);
+    assert.deepEqual(guarded, fromSchema);
+    for (const link of SET_NULL_LINKS) {
+      for (const model of [link.child, link.parent]) assert.ok(modelNamed(model).fields.some((field) => field.name === "id" && field.type === "String"), `${model} has no id`);
+    }
+  });
+
+  it("names only real relations in the list handled by name, each with a reason", () => {
+    for (const [column, reason] of Object.entries(RELATIONS_HANDLED_BY_NAME)) {
+      assert.ok(EDGES.some((edge) => key(edge.child, edge.from[0]) === column && deletedModels.has(edge.parent)), `${column} is not a relation into a deleted model`);
+      assert.ok(reason.trim().length > 20, `${column} needs a reason`);
+    }
   });
 
   it("names only columns the schema has, each a single text column", () => {

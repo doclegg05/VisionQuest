@@ -30,6 +30,7 @@ import {
   UNMARKED, chunksOf, countIn, idsOf, inList, tableOf, valuesWhere,
   type CloseoutClient, type CloseoutPlan, type CloseoutTx, type DemoEnv, type Ids, type Run, type Where,
 } from "./closeout.core";
+import { keptRowsThatWouldBeBlanked, recentDemoActivity, recordsAboutOthers, setNullLinksInto, type SetNullLink } from "./closeout.guards";
 import type { LocalSchema } from "./closeout.local";
 import { refusal, type Refusal, type RefusalCode } from "./closeout.report";
 import { readServerFacts, refuseFilteredReads, tryCreateLock, type CloseoutTarget, type ServerFacts } from "./closeout.server";
@@ -294,6 +295,27 @@ export const KEPT_ON_PURPOSE: Readonly<Partial<Record<Prisma.ModelName, string>>
   Pathway: "Shared pathway. A demo student's goals are deleted, the pathway stays.",
 };
 
+/**
+ * Text columns whose name reads like a person's id and that hold something
+ * else. closeout.inventory.test.ts casts a wide net over column names, and a
+ * column in that net is deleted by a step, guarded, or listed here with why.
+ */
+export const NOT_A_PERSON_ID: Readonly<Record<string, string>> = {
+  "Wager.targetId": "The thing the wager is about, such as a goal. The wager row is deleted with the student it belongs to.",
+  "ProgressionEdge.fromId": "A step in the shared progression map. It names a certification or a course, never a person.",
+  "ProgressionEdge.toId": "A step in the shared progression map. It names a certification or a course, never a person.",
+};
+
+/**
+ * Relations into a deleted model that are neither Cascade onto a deleted
+ * child nor SetNull. Each is handled by a rule that is named here.
+ */
+export const RELATIONS_HANDLED_BY_NAME: Readonly<Record<string, string>> = {
+  "Connection.jobLeadId":
+    "Restrict (L1260). A demo student's connection is deleted before the lead, because account steps run before class steps. "
+    + "An unmarked student's connection to a demo class lead is refused before any delete (UNMARKED_ON_DEMO_CLASS).",
+};
+
 /** Rows of unmarked accounts that hang off a demo class and would go, or change, with it. */
 export const UNMARKED_ON_DEMO_CLASS: ReadonlyArray<{ model: Prisma.ModelName; where: (classIds: Ids) => Where }> = [
   { model: "SpokesClassInstructor", where: (ids) => ({ classId: { in: ids }, instructor: UNMARKED }) },
@@ -385,17 +407,33 @@ class CloseoutRefused extends Error {
 
 const idsFor = (run: Run, scope: DeleteStep["scope"]): Ids => (scope === "account" ? run.plan.accountIds : run.plan.classIds);
 
-/** Rows several steps would delete from one model, each counted once. */
-async function countDistinct(run: Run, model: string, steps: readonly DeleteStep[]): Promise<number> {
+/** The ids of the rows the steps delete from one model, each once. The model must have an `id` column. */
+async function plannedIds(run: Run, model: string): Promise<ReadonlySet<string>> {
   const seen = new Set<string>();
-  for (const step of steps) {
+  for (const step of DELETE_STEPS.filter((candidate) => candidate.model === model)) {
     for (const chunk of chunksOf(idsFor(run, step.scope), run.chunk)) {
       const rows = await tableOf(run.tx, model).findMany({ where: step.where(chunk), select: { id: true } });
       idsOf(rows, "id").forEach((id) => seen.add(id));
     }
   }
-  return seen.size;
+  return seen;
 }
+
+/** `plannedIds`, read from the database once per model for the length of a run. */
+function plannedIdsFor(run: Run): (model: string) => Promise<ReadonlySet<string>> {
+  const loaded = new Map<string, Promise<ReadonlySet<string>>>();
+  return (model) => {
+    const known = loaded.get(model) ?? plannedIds(run, model);
+    loaded.set(model, known);
+    return known;
+  };
+}
+
+/**
+ * Every SetNull relation into a model the tool deletes from. Checked on every
+ * run by `keptRowsThatWouldBeBlanked`: see closeout.guards.ts.
+ */
+export const SET_NULL_LINKS: readonly SetNullLink[] = setNullLinksInto(new Set(DELETE_STEPS.map((step) => step.model)));
 
 async function plannedRows(run: Run): Promise<Record<string, number>> {
   const byModel = new Map<string, DeleteStep[]>();
@@ -403,7 +441,7 @@ async function plannedRows(run: Run): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const [model, steps] of byModel) {
     const [only] = steps;
-    counts[model] = steps.length === 1 ? await countIn(run, model, only.where, idsFor(run, only.scope)) : await countDistinct(run, model, steps);
+    counts[model] = steps.length === 1 ? await countIn(run, model, only.where, idsFor(run, only.scope)) : (await plannedIds(run, model)).size;
   }
   return counts;
 }
@@ -499,7 +537,7 @@ async function prewriteRefusals(run: Run, gate: Gate, enrolledInDemoClass: numbe
   for (const entry of UNMARKED_ON_DEMO_CLASS) attached += await countIn(run, entry.model, entry.where, run.plan.classIds);
   const found = [
     refusal("demo_mode_on", isCohortDemoEnabled(gate.env) ? 1 : 0),
-    refusal("demo_recently_active", gate.lockFree ? 0 : 1),
+    refusal("demo_recently_active", (await recentDemoActivity(run)) + (gate.lockFree ? 0 : 1)),
     refusal("expected_accounts_mismatch", gate.countDiffers ? 1 : 0),
     refusal("demo_class_not_owned", withDemoCode - ownedByDemoInstructor),
     refusal("plan_includes_unmarked", await countIn(run, "Student", (ids) => ({ id: { in: ids }, ...UNMARKED }), run.plan.accountIds)),
@@ -507,6 +545,8 @@ async function prewriteRefusals(run: Run, gate: Gate, enrolledInDemoClass: numbe
     refusal("unmarked_rows_on_demo_class", attached),
     refusal("marked_staff_over_unmarked_students", await unmarkedUnderPlannedStaff(run)),
     refusal("marked_account_on_kept_rows", await keptRowsNamingAccounts(run)),
+    refusal("marked_account_on_records_about_others", await recordsAboutOthers(run)),
+    refusal("kept_rows_would_be_blanked", await keptRowsThatWouldBeBlanked(run, SET_NULL_LINKS, plannedIdsFor(run))),
   ];
   return found.filter((entry) => entry.count > 0);
 }

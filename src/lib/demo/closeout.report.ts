@@ -18,6 +18,8 @@ export const REFUSALS = {
   unmarked_rows_on_demo_class: "Rows that belong to accounts not marked as demo are attached to a demo class. Nothing was deleted.",
   marked_staff_over_unmarked_students: "A marked demo account teaches or coordinates a class or region that has unmarked students. Nothing was deleted.",
   marked_account_on_kept_rows: "A marked demo account is named on rows that belong to other people or to the program. Nothing was deleted.",
+  marked_account_on_records_about_others: "A marked demo account is on audit, Sage or message records about a person or a class that is not part of the demo. Deleting them would erase the record of what happened. Nothing was deleted.",
+  kept_rows_would_be_blanked: "Rows that are kept point at rows that would be deleted, and the database would blank that link on the kept rows. Nothing was deleted.",
   rows_left_pointing: "Rows would be left pointing at a deleted account or class. Nothing was deleted.",
   unlisted_rows_removed: "The deletion would remove rows the preview did not list. Nothing was deleted.",
 } as const;

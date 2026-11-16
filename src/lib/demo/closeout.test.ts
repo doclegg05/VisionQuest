@@ -320,9 +320,10 @@ const REFUSAL_CASES: readonly RefusalCase[] = [
   },
   {
     name: "a row would be left naming a deleted account", code: "rows_left_pointing", count: 1, expectAccounts: 1,
-    // The plan is a marked subset: the marked teacher stays, with a goal that names the deleted student.
+    // The plan is a marked subset: the marked teacher stays, with an insight that names the deleted student
+    // in a column that has no foreign key. No check made before the deletes looks at a marked account's own rows.
     rule: ({ demo }) => async () => ({ accountIds: [demo.studentId], classIds: [] }),
-    arrange: ({ db, demo }) => void copyOf(db, "Goal", "dm-", { studentId: demo.staffId, confirmedBy: demo.studentId, parentId: null }),
+    arrange: ({ db, demo }) => void copyOf(db, "SageInsight", "dm-", { studentId: demo.staffId, dismissedBy: demo.studentId }),
   },
   {
     name: "a cascade would remove a row the plan does not list", code: "unlisted_rows_removed", count: 1,
@@ -336,6 +337,8 @@ const REFUSALS_TESTED_ELSEWHERE: Readonly<Partial<Record<RefusalCode, string>>> 
   schema_mismatch: "closeout.server.test.ts",
   expected_accounts_mismatch: "closeout.server.test.ts",
   demo_recently_active: "closeout.server.test.ts",
+  marked_account_on_records_about_others: "closeout.guards.test.ts",
+  kept_rows_would_be_blanked: "closeout.guards.test.ts",
 };
 
 describe("demo closeout refusals", () => {
