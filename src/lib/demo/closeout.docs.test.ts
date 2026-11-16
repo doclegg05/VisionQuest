@@ -82,3 +82,112 @@ describe("demo closeout backup commands in DEPLOY.md", () => {
     assert.match(backups, /session|direct/i);
   });
 });
+
+describe("demo closeout procedure in DEPLOY.md", () => {
+  const deploy = read("DEPLOY.md");
+  const closeout = section(deploy, "Turn it off after Dec 18, 2026");
+  /** The numbered steps, each from its number to the next one. */
+  const steps = closeout.split(/\n(?=\d+\. \*\*)/).slice(1);
+  const stepWith = (text: string): number => steps.findIndex((step) => step.includes(text));
+
+  it("is a list of numbered steps, in order, each with what success looks like and what to do if not", () => {
+    assert.ok(steps.length >= 10, `only ${steps.length} steps`);
+    assert.deepEqual(steps.map((step) => Number(step.match(/^(\d+)\./)?.[1])), steps.map((_, index) => index + 1));
+    for (const [index, step] of steps.entries()) {
+      assert.match(step, /\*\*Success:\*\*/, `step ${index + 1} does not say what success looks like`);
+      assert.match(step, /\*\*If not:\*\*/, `step ${index + 1} does not say what to do if it fails`);
+    }
+    assert.match(closeout, /stop, keep the output,? and ask a developer|stop, keep the output, ask a developer/i);
+  });
+
+  it("uses no dash characters", () => {
+    assert.doesNotMatch(closeout, /[‒-―]/);
+    assert.doesNotMatch(closeout, / - /);
+  });
+
+  it("starts from the main checkout, brought up to date, in a terminal used only for this", () => {
+    const first = steps[0];
+
+    for (const command of ["git switch main", "git pull", "npm ci", "npx prisma generate"]) assert.ok(first.includes(command), command);
+    assert.match(first, /new terminal window/);
+    assert.match(first, /main checkout/);
+  });
+
+  it("turns demo mode off, keeps AI_LOCAL_ONLY in that same step, and waits 15 minutes after the deploy is live", () => {
+    const off = steps[stepWith("delete the key `COHORT_DEMO_MODE`")];
+
+    assert.ok(off, "no step deletes COHORT_DEMO_MODE");
+    assert.match(off, /`AI_LOCAL_ONLY`[^.]*`true`/);
+    assert.match(off, /Live/);
+    assert.ok(stepWith("15 minutes") > stepWith("delete the key `COHORT_DEMO_MODE`") - 1);
+    assert.match(closeout, /15 minutes/);
+    assert.ok(stepWith("15 minutes") < stepWith("scripts/demo-closeout.ts"), "the wait must come before the tool is run");
+  });
+
+  it("reads the connection string into a variable, clears the clipboard, and names where the value lives", () => {
+    const paste = steps[stepWith("read -rs ADMIN_DATABASE_URL")];
+
+    assert.ok(paste, "no step reads the connection string");
+    assert.match(paste, /pbcopy < \/dev\/null/);
+    assert.match(paste, /Render dashboard, service `visionquest`, \*\*Environment\*\* tab/);
+    assert.match(paste, /key `ADMIN_DATABASE_URL`/);
+    assert.doesNotMatch(closeout, /postgres(ql)?:\/\//);
+    assert.doesNotMatch(closeout, /ADMIN_DATABASE_URL=/);
+  });
+
+  it("confirms the backup right before the apply and says what a restore loses", () => {
+    const apply = stepWith("--apply --confirm-demo-disabled --expect-accounts=");
+    const backup = steps[apply - 1];
+
+    assert.ok(apply > 0, "no step runs the apply");
+    assert.match(backup, /backup/i);
+    assert.match(backup, /every change made after/i);
+  });
+
+  it("previews before the apply, passes the previewed count, and previews again after", () => {
+    const previews = steps.map((step, index) => (/scripts\/demo-closeout\.ts\n/.test(step) ? index : -1)).filter((index) => index >= 0);
+    const apply = stepWith("--apply --confirm-demo-disabled --expect-accounts=");
+
+    assert.ok(previews.some((index) => index < apply), "no preview before the apply");
+    assert.ok(previews.some((index) => index > apply), "no preview after the apply");
+  });
+
+  it("makes the test for success both that marked is 0 and that unmarked students is the expected number", () => {
+    assert.doesNotMatch(closeout, /`unmarked` is the people it leaves alone/);
+    assert.match(closeout, /`marked` is 0[^.]*AND `unmarked\.students` is the number you expect/);
+    assert.match(closeout, /above 0 means mock accounts may still be in the database/);
+    assert.match(closeout, /`rowsPointingAtNothing\.total` is 0/);
+  });
+
+  it("sets REAL_STUDENT_DATA only after the apply and the second preview", () => {
+    const declare = stepWith("add the key `REAL_STUDENT_DATA`");
+
+    assert.ok(declare > stepWith("--apply --confirm-demo-disabled --expect-accounts="), "REAL_STUDENT_DATA must come after the apply");
+    assert.match(steps[stepWith("delete the key `COHORT_DEMO_MODE`")], /Do not add `REAL_STUDENT_DATA` yet/);
+  });
+
+  it("closes the terminal, and comes back the next day for one more preview", () => {
+    assert.match(closeout, /Close the terminal window/);
+    const nextDay = steps[stepWith("next day")];
+
+    assert.ok(nextDay, "no step for the next day");
+    assert.match(nextDay, /`marked` is still 0/);
+    assert.ok(stepWith("next day") > stepWith("Close the terminal window"));
+  });
+
+  it("says the stored files may be real visitors' documents, that the tool leaves them, and that removing them is not built", () => {
+    assert.match(closeout, /may hold real visitors' documents/);
+    assert.match(closeout, /The tool does not remove them/);
+    assert.match(closeout, /a separate step that is not built yet/);
+  });
+
+  it("does not promise that a failure deleted nothing", () => {
+    assert.doesNotMatch(closeout, /rolled back, and nothing was deleted|the transaction was rolled back/i);
+    assert.match(closeout, /does not know whether the closeout was saved/);
+    assert.match(closeout, /Do not change the database by hand/);
+  });
+
+  it("lists REAL_STUDENT_DATA in the environment table", () => {
+    assert.match(section(deploy, "Optional"), /\| `REAL_STUDENT_DATA` \|/);
+  });
+});

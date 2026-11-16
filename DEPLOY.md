@@ -198,6 +198,7 @@ If you do not use the blueprint:
 | `NEXT_PUBLIC_SENTRY_DSN` | Client error tracking |
 | `LOG_LEVEL` | Logging verbosity |
 | `COHORT_DEMO_MODE` | `true` opens the sign-in page to demo students and a shared demo instructor. See [Cohort demo mode](#cohort-demo-mode) |
+| `REAL_STUDENT_DATA` | Set to exactly `true` once real students are in the database, and only after the demo closeout has finished. From then on a production start is refused while `COHORT_DEMO_MODE` is on. See [Turn it off after Dec 18, 2026](#turn-it-off-after-dec-18-2026) |
 
 Render dashboard note:
 
@@ -378,45 +379,133 @@ Two limits are fixed in code. One network can start 10 new demo students an hour
 
 ### Turn it off after Dec 18, 2026
 
-Closing the demo has seven steps. Do them in this order. Steps 3 and 4 run a tool from this checkout. The others are done in the Render dashboard, service `visionquest`, **Environment** tab, or in Supabase.
+Closing the demo removes the demo accounts from the live database before real students use it. There are 13 steps. Do them in order and do not skip one. Steps 2, 5 and 11 are done in a web browser, and step 4 starts in one. The rest are typed into a terminal.
 
-The tool deletes every account marked as demo, which means the demo students and the shared demo instructor. It deletes the "Cohort Demo Class". It deletes every row attached to them: chats, goals, upload records, forms, alerts, appointments, case notes, Sage memories, and the audit log entries that name them. All of it happens in one transaction, and the tool then writes one audit log entry that holds counts only.
+Three rules for the whole procedure:
 
-What the tool does not remove:
+* Each step has a **Success** line and an **If not** line. If a step does not end the way its **Success** line says, do what its **If not** line says. When that line says stop, do not go on to the next step. For any refusal you cannot fix yourself: stop, keep the output, ask a developer.
+* Never type or paste the database connection string into a command. The value is stored in the Render dashboard, service `visionquest`, **Environment** tab, key `ADMIN_DATABASE_URL`. Step 4 puts it where the commands can read it.
+* The tool has no option that skips a refusal. A refusal means something is not what the tool expects, and the fix is never to force it. Do not change the database by hand.
 
-* **Mock students that are not marked as demo.** An account made before demo mode, or made by hand, has no demo mark. The preview counts these under `unmarked` and the tool never deletes one. Decide what to do with them yourself before real students start.
-* **Public credential pages of those unmarked accounts.** The preview counts them as `publicCredentialPages`, and counts the ones anyone can open at `/credentials/...` as `publicCredentialPagesSwitchedOn`. An older page address is the same as the student's login name.
-* **Uploaded files in storage.** The tool deletes the database row for each demo upload. The stored file stays in the bucket named by `STORAGE_BUCKET`. The preview gives the number as `uploadedFilesLeftInStorage`.
+What the tool deletes: every account marked as demo, which means the demo students and the shared demo instructor. It deletes the "Cohort Demo Class". It deletes every row attached to them: chats, goals, upload records, forms, alerts, appointments, case notes, Sage memories, queued jobs that name them, and audit log entries about them. All of it happens in one transaction, and the tool then writes one audit log entry that holds counts only.
+
+What the tool does not delete. It only counts these, and the preview shows the counts:
+
+* **Accounts that are not marked as demo.** An account made before demo mode, or made by hand, has no demo mark. The tool cannot tell a mock account from a real one, so it never deletes one. The preview counts them under `unmarked`. A number above 0 means mock accounts may still be in the database, where they look like real students. Decide about each one yourself before real students start.
+* **Public credential pages of those accounts.** The preview counts them as `publicCredentialPages`, and counts the ones anyone can open at `/credentials/...` as `publicCredentialPagesSwitchedOn`. An older page address is the same as the student's login name.
+* **Uploaded files in storage.** The tool deletes the database row of each demo upload. The files themselves stay in the bucket named by `STORAGE_BUCKET`. Demo visitors could upload their own files, so these files may hold real visitors' documents. The tool does not remove them. Removing them is a separate step that is not built yet. The preview gives the numbers as `uploadedFilesLeftInStorage` and `storageFoldersLeftInStorage`. Ask a developer about these files before real students start.
+* **Rows that still mention the demo.** A program setting that holds the demo class id, such as a pilot class list. A notification to a real staff member that has a demo student's name in it. An opportunity listing copied from a job lead of the demo class. The preview counts each under `leftBehind`.
 * **Shared program content** that a demo account only pointed at: employers, events, form templates, program documents, regions, and job listings of other classes.
-* **Counters and queued jobs** that hold no student record: rate limit rows and background jobs. A class id saved in a program setting, such as a pilot class list, also stays.
 
-1. **Take a backup and confirm it.** In the Supabase dashboard open the project, then Database, then Backups. Confirm that a backup from today exists, or that point in time recovery is on. If neither is true, make an export yourself with the `pg_dump` command under [Backups](#backups) and check that the file is not empty. Without a backup the closeout cannot be undone. `docs/runbooks/backup-restore.md` has the detail.
-2. **Turn demo mode off and let the deploy finish.** In the Render dashboard, service `visionquest`, **Environment** tab, delete `COHORT_DEMO_MODE`. Delete the three limit variables too if you added them. Save, and wait until the deploy is live. Open the page where people sign in and check that the demo buttons are gone and the Google block is back. From then on the demo endpoints answer 404, and a demo session that is still open stops working on its next request. Demo accounts have no password, so nobody can sign in to one again.
-3. **Run the preview and read the counts.** Open a terminal in this checkout. The tool needs the admin connection string in the variable `ADMIN_DATABASE_URL` of that shell. Copy its value from the Render dashboard, service `visionquest`, **Environment** tab, key `ADMIN_DATABASE_URL`. Then run this line, paste the value, and press Return. Nothing shows as you paste, and the value is not saved in your shell history:
+1. **Bring the main checkout up to date.** Open a new terminal window and use it only for this procedure. Go to the main checkout of VisionQuest, not a worktree copy, and run these four lines one at a time:
+
+   ```sh
+   git switch main
+   git pull
+   npm ci
+   npx prisma generate
+   ```
+
+   **Success:** no line ends in an error, and `git status` says the branch is up to date with `origin/main`.
+
+   **If not:** stop, keep the output, ask a developer. The tool refuses to run from a checkout that does not match the database.
+2. **Turn demo mode off.** In the Render dashboard, service `visionquest`, **Environment** tab, delete the key `COHORT_DEMO_MODE`. Delete `COHORT_DEMO_STUDENTS_PER_HOUR`, `COHORT_DEMO_STUDENTS_PER_DAY` and `COHORT_DEMO_SAGE_PER_DAY` too if they are there. Do not delete `AI_LOCAL_ONLY`: it must stay set to `true`, because it is the switch that blocks cloud AI for every account. Do not add `REAL_STUDENT_DATA` yet. Save.
+
+   **Success:** the new deploy shows as Live. The page where people sign in has no demo buttons. The **Environment** tab still shows `AI_LOCAL_ONLY` with the value `true`.
+
+   **If not:** stop. Do not go on while a demo button still shows.
+3. **Wait 15 minutes.** Count from the moment the deploy showed Live. An older copy of the server can keep answering for a short while, and an open demo session stops working only on its next request. The tool cannot see the server. It refuses when a demo account was created or used in the last 30 minutes, so a longer wait does no harm.
+
+   **Success:** 15 minutes have passed and the page where people sign in still has no demo buttons.
+
+   **If not:** go back to step 2.
+4. **Give the terminal the connection string.** In the Render dashboard, service `visionquest`, **Environment** tab, copy the value of the key `ADMIN_DATABASE_URL`. In the terminal, run the first line below, paste the value, and press Return. Then run the second line, which clears the clipboard.
+
    ```sh
    read -rs ADMIN_DATABASE_URL && export ADMIN_DATABASE_URL
+   pbcopy < /dev/null
    ```
-   The tool reads no file for the value and never prints it. `COHORT_DEMO_MODE` must not be set in that shell. Now run the preview:
+
+   Nothing shows as you paste, and the value is not saved in your shell history. The tool reads no file for the value and never prints it.
+
+   **Success:** the terminal shows an empty prompt after each line, and nothing you pasted is on the screen.
+
+   **If not:** if the value shows on the screen, close this terminal window, open a new one, go to the main checkout and do this step again.
+5. **Confirm that a backup exists.** In the Supabase dashboard open the project, then Database, then Backups. Look for a backup from today, or for point in time recovery being on. If you find neither, make an export now, in this same terminal, with the commands in step 2 of [Backups](#backups).
+
+   **Success:** you can say which backup you would restore: its date and its time.
+
+   **If not:** stop. Without a backup the closeout cannot be undone.
+6. **Run the preview.** It only reads and deletes nothing.
+
    ```sh
    node --import tsx scripts/demo-closeout.ts
    ```
-   The preview prints counts only and changes nothing. Read four parts of it. `marked` is the accounts it will delete. `rowsToDelete` is the rows that go, table by table. `unmarked` is the people it leaves alone. `refusals` is the list of reasons it would stop. An empty `refusals` list means the apply will run. Each entry in a list that is not empty is one sentence and a count. Fix the cause and preview again. The tool has no option that skips a refusal.
-4. **Run the apply.**
-   ```sh
-   node --import tsx scripts/demo-closeout.ts --apply --confirm-demo-disabled
-   ```
-   `--confirm-demo-disabled` is your word that step 2 is finished. The tool can see only the shell it runs in, not Render. Exit code 0 means done, and the output lists the rows deleted in each table. Exit code 2 means it refused and nothing was deleted. Exit code 1 means it failed, the transaction was rolled back, and nothing was deleted.
-5. **Set `REAL_STUDENT_DATA` to `true`.** In the Render dashboard, service `visionquest`, **Environment** tab, add the key `REAL_STUDENT_DATA` with the value `true`. Do it only after step 4 has succeeded, and before the first real student gets an account. From then on production refuses to start if `COHORT_DEMO_MODE` is ever turned on again.
-6. **Keep `AI_LOCAL_ONLY` set to `true`.** It is on the same tab. Do not delete it along with the demo variables. It is the switch that blocks cloud AI for every account. See [Cloud AI block](#cloud-ai-block-check-before-deploying).
-7. **Check afterwards.**
-   * Run the preview again. `marked` shows 0 students, 0 instructors and 0 demo classes.
-   * The Render log of the next start has no line named `boot_probe_demo_closeout_unfinished` and none named `boot_probe_demo_rows_beside_real_data`.
-   * Sign in as a teacher. The class list has no "Cohort Demo Class", and the queue of students who need attention has no demo student.
-   * Send Sage one message and check that it answers.
-   * Decide what to do with the unmarked mock accounts the preview counted.
-   * Close the terminal you used, or run `unset ADMIN_DATABASE_URL` in it.
 
-The tool refuses, and deletes nothing, in these cases: demo mode is on in its shell; its connection is limited by row level security; an account with no demo mark is enrolled in the demo class or teaches it; a marked account teaches or coordinates a class or region that has unmarked students; a marked account is named on a row that belongs to someone else or to the program; a class has the demo class code but the demo instructor does not own it. It also checks its own work before it commits. If any row would be left pointing at a deleted account, or any table would lose a row the preview did not count, it rolls everything back and reports a refusal.
+   It prints a line that starts with `Target:`, then the counts, then plain sentences about the counts.
+
+   **Success:** one of the last lines starts with `To apply, use --expect-accounts=`.
+
+   **If not:** a line that starts with `Refused:` or `An apply would be refused:` gives the reason in one sentence. If it says demo mode may still be on, go back to step 2 and wait again. If it says the checkout and the database are not at the same migration, go back to step 1. For any other reason: stop, keep the output, ask a developer.
+7. **Read the preview.** Check these four things and write the numbers down.
+
+   * The `Target:` line names the database the tool read. For this project the database is named `postgres`, and the host in brackets is the host inside the connection string. This line cannot tell two Supabase projects apart by name, so the counts below are the real check.
+   * `marked` is what will be deleted: the demo students, the demo instructor and the demo class. The numbers should look like the demo you ran.
+   * `unmarked.students` is the student accounts the tool will not delete. It should be the number of real students you expect, and that is 0 if no real student has an account yet. A number above 0 means mock accounts may still be in the database.
+   * `rowsPointingAtNothing.total` is rows that point at an account or a class that does not exist. It should be 0.
+
+   **Success:** the target is the production database, `marked` looks like your demo, and `rowsPointingAtNothing.total` is 0.
+
+   **If not:** if the target is not the production database, close the terminal window and start again from step 1. If `rowsPointingAtNothing.total` is above 0, stop, keep the output, ask a developer: those rows are older than the closeout. If `unmarked.students` is higher than you expect, you may go on, because the tool does not touch those accounts. The database is not clean until you have decided about each of them.
+8. **Confirm the backup again, right before the apply.** Restoring a backup puts the whole database back to the moment the backup was taken. Every change made after that moment is lost, for every person who uses the site. So the backup should be recent, and nobody should be working in the site while you do steps 8 to 10.
+
+   **Success:** the backup from step 5 is still listed and is from today.
+
+   **If not:** stop.
+9. **Run the apply.** Use the number from the preview's line `To apply, use --expect-accounts=` in place of `N`.
+
+   ```sh
+   node --import tsx scripts/demo-closeout.ts --apply --confirm-demo-disabled --expect-accounts=N
+   ```
+
+   `--confirm-demo-disabled` is your word that steps 2 and 3 are done. `--expect-accounts` makes the tool refuse when the number of demo accounts has changed since the preview.
+
+   **Success:** the output has a line that starts with `Deleted:` and the line `Checked again after the closeout was saved: 0 accounts are marked as demo.`
+
+   **If not:** find the line that matches what you see.
+
+   * A line that starts with `Refused:` means nothing was deleted. If it says the number given is not the number of marked demo accounts, go back to step 6. For any other reason: stop, keep the output, ask a developer.
+   * `The tool stopped.` means the tool does not know whether the closeout was saved. Run the preview from step 6 again. If `marked` is 0, the closeout finished: go on to step 10. If `marked` is the same as before, nothing was deleted: wait a minute and do step 9 again. If this keeps happening, stop and ask a developer.
+   * `The database cancelled the closeout` means nothing was deleted. Wait one minute and run the same command again.
+   * `Not finished:` or `Not checked:` means the closeout was saved but demo accounts may remain. Go back to step 2.
+10. **Run the preview again and check the result.**
+
+    ```sh
+    node --import tsx scripts/demo-closeout.ts
+    ```
+
+    **Success:** `marked` is 0 students, 0 instructors and 0 demo classes, AND `unmarked.students` is the number you expect and the number you wrote down in step 7, AND `rowsPointingAtNothing.total` is 0. All three must hold. `marked` being 0 on its own does not mean the database is clean.
+
+    **If not:** stop, keep the output, ask a developer. Do not do step 11. If `marked` is above 0, demo mode is still on somewhere.
+11. **Declare that real students are in the database.** Do this only after step 10 succeeded, and before the first real student gets an account. In the Render dashboard, service `visionquest`, **Environment** tab, add the key `REAL_STUDENT_DATA` with the value `true`. Check that `AI_LOCAL_ONLY` is still `true`. Save and let it deploy. From then on production refuses to start if `COHORT_DEMO_MODE` is ever turned on again.
+
+    **Success:** the deploy shows as Live. The Render log of that start has no line named `boot_probe_demo_closeout_unfinished` and none named `boot_probe_demo_rows_beside_real_data`. Signed in as a teacher, the class list has no "Cohort Demo Class". Sage answers one message.
+
+    **If not:** stop, keep the log, ask a developer.
+12. **Close the terminal window.** Close the terminal window you used. That removes the connection string from the computer's memory.
+
+    **Success:** the window is closed.
+
+    **If not:** run `unset ADMIN_DATABASE_URL` in it, then close it.
+13. **Check once more the next day.** Open a new terminal window, go to the main checkout, and do step 4 and step 6 again. Then close that window as in step 12.
+
+    **Success:** `marked` is still 0, and `rowsPointingAtNothing.total` is still 0.
+
+    **If not:** stop, keep the output, ask a developer. A demo account that appears a day later means a server still has demo mode on. A row that points at nothing means something wrote about a demo account after it was deleted.
+
+Why the tool refuses. It deletes nothing in any of these cases: `COHORT_DEMO_MODE` is on in its terminal; a demo account was created or used in the last 30 minutes, or one is being created at that moment; the number given with `--expect-accounts` is not the number of demo accounts in the database; its connection is limited by row level security; the checkout and the database are not at the same migration; an account with no demo mark is enrolled in the demo class or teaches it; a marked account teaches or coordinates a class or region that has unmarked students; a marked account is named on a row that belongs to someone else or to the program; a marked account is on an audit, Sage or message record about a real person or a real class; a row that is kept points at a row that would be deleted; a class has the demo class code but the demo instructor does not own it. The tool also checks its own work before it saves. If any row would be left pointing at a deleted account, or any table would lose a row the preview did not count, it undoes everything and reports a refusal.
+
+For a developer: exit code 0 means done, 2 means refused, 1 means the tool stopped and the result is not known until the next preview, and 3 means the closeout was saved but demo accounts remain or could not be counted.
 
 ### Reset the fictional roster (owner operation)
 
