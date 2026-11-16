@@ -13,7 +13,7 @@
  * Everything here only reads, and returns numbers.
  */
 import { Prisma } from "@prisma/client";
-import { chunksOf, idsOf, tableOf, type CloseoutTx, type Ids, type Run } from "./closeout.core";
+import { UNMARKED, chunksOf, countIn, idsOf, tableOf, type CloseoutTx, type Ids, type Run } from "./closeout.core";
 
 /** A column that holds an account id or a class id with no foreign key behind it. */
 export interface SoftRef {
@@ -162,4 +162,44 @@ export async function auditRowsByOtherActors(run: Run): Promise<number> {
     total += idsOf(rows, "actorId").filter((actor) => !planned.has(actor)).length;
   }
   return total;
+}
+
+/** The accounts, by whether they carry the demo mark. */
+export interface PeopleCounts {
+  readonly marked: { readonly students: number; readonly instructors: number; readonly demoClasses: number };
+  /** People and pages the tool does not touch. It only counts them, and cannot tell a mock account from a real one. */
+  readonly unmarked: {
+    readonly students: number;
+    readonly staffByRole: { readonly teacher: number; readonly admin: number; readonly coordinator: number; readonly other: number };
+    readonly enrolledInDemoClass: number;
+    readonly publicCredentialPages: number;
+    readonly publicCredentialPagesSwitchedOn: number;
+  };
+}
+
+const KNOWN_STAFF_ROLES = ["teacher", "admin", "coordinator"] as const;
+
+export async function countPeople(run: Run): Promise<PeopleCounts> {
+  const students = tableOf(run.tx, "Student");
+  const pages = tableOf(run.tx, "PublicCredentialPage");
+  const staff = (role: string) => students.count({ where: { ...UNMARKED, role } });
+  return {
+    marked: {
+      students: await students.count({ where: { demoAccount: "student" } }),
+      instructors: await students.count({ where: { demoAccount: "instructor" } }),
+      demoClasses: run.plan.classIds.length,
+    },
+    unmarked: {
+      students: await staff("student"),
+      staffByRole: {
+        teacher: await staff("teacher"),
+        admin: await staff("admin"),
+        coordinator: await staff("coordinator"),
+        other: await students.count({ where: { ...UNMARKED, role: { notIn: ["student", ...KNOWN_STAFF_ROLES] } } }),
+      },
+      enrolledInDemoClass: await countIn(run, "StudentClassEnrollment", (ids) => ({ classId: { in: ids }, student: UNMARKED }), run.plan.classIds),
+      publicCredentialPages: await pages.count({ where: { student: UNMARKED } }),
+      publicCredentialPagesSwitchedOn: await pages.count({ where: { student: UNMARKED, isPublic: true } }),
+    },
+  };
 }

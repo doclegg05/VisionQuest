@@ -5,24 +5,39 @@
  *
  * What it deletes is decided by a selection rule (the marked demo accounts and
  * the demo class), kept apart from the deletion so a second rule could be added
- * without touching it. The deletion then follows three rules of its own:
+ * without touching it. The deletion then follows four rules of its own:
  *
  *   1. Every removal is an explicit step in DELETE_STEPS, children before
  *      parents. No removal is left to a database cascade. Each step's comment
  *      cites the schema line whose rule it stands in for.
  *   2. Before an account or a class is deleted, nothing may still name it.
  *      GUARDED_REFS and CLASS_COLUMNS list every column that could.
- *   3. Afterwards every table in the schema must have lost exactly the rows
+ *   3. A row that is kept must not be changed. A kept row that points at a
+ *      deleted one through a SetNull relation would be blanked without any
+ *      count changing, so SET_NULL_LINKS is checked on every run. A record a
+ *      demo account is on that is about a real person is not deleted either:
+ *      the run is refused (closeout.guards.ts).
+ *   4. Afterwards every table in the schema must have lost exactly the rows
  *      the preview counted. A cascade that took a row no step listed shows up
  *      as a difference, and the transaction is rolled back.
  *
+ * Before any of that the run asks the server which database this is, whether
+ * the role sees every row, and whether the checkout matches the database
+ * (closeout.server.ts). Any doubt is a refusal, never a guess.
+ *
  * Table and column names are plain strings here, so the compiler cannot check
  * them. closeout.inventory.test.ts checks every one against the schema, and
- * fails when the schema gains a link to Student or SpokesClass that these
- * lists do not mention.
+ * fails when the schema gains a relation into a deleted model, or a column
+ * named like a person's id, that these lists do not mention.
  *
- * Nothing in this file prints, logs or returns a name, a login, an email or an
- * id. Counts and fixed sentences only.
+ * The files beside this one: closeout.core.ts (the database as the tool sees
+ * it), closeout.server.ts (the raw statements), closeout.guards.ts and
+ * closeout.leftovers.ts (the checks and the counts), closeout.report.ts (every
+ * word it prints), closeout.command.ts (the arguments) and closeout.local.ts
+ * (the checkout).
+ *
+ * Nothing in these files prints, logs or returns a name, a login, an email or
+ * an id. Counts, fixed sentences, the database name and the host only.
  */
 import { Prisma } from "@prisma/client";
 import { DEMO_CLASS_CODE, DEMO_INSTRUCTOR_LOGIN, isCohortDemoEnabled, isRealStudentDataDeclared } from "./config";
@@ -32,8 +47,8 @@ import {
 } from "./closeout.core";
 import { keptRowsThatWouldBeBlanked, recentDemoActivity, recordsAboutOthers, setNullLinksInto, type SetNullLink } from "./closeout.guards";
 import {
-  auditRowsByOtherActors, countLeftBehind, countOrphans, isForeignKey, storageFolders,
-  type LeftBehind, type OrphanCounts, type SoftRef,
+  auditRowsByOtherActors, countLeftBehind, countOrphans, countPeople, isForeignKey, storageFolders,
+  type LeftBehind, type OrphanCounts, type PeopleCounts, type SoftRef,
 } from "./closeout.leftovers";
 import type { LocalSchema } from "./closeout.local";
 import { refusal, type Refusal, type RefusalCode } from "./closeout.report";
@@ -358,18 +373,9 @@ export const UNMARKED_ON_DEMO_CLASS: ReadonlyArray<{ model: Prisma.ModelName; wh
   { model: "Connection", where: (ids) => ({ student: UNMARKED, OR: [{ classId: { in: ids } }, { jobLead: { classId: { in: ids } } }] }) }, // L1260 Restrict, L1275 SetNull
 ];
 
-export interface CloseoutPreview {
+export interface CloseoutPreview extends PeopleCounts {
   readonly demoModeOn: boolean;
   readonly realStudentDataDeclared: boolean;
-  readonly marked: { readonly students: number; readonly instructors: number; readonly demoClasses: number };
-  /** People and pages the tool does not touch. It only counts them. */
-  readonly unmarked: {
-    readonly students: number;
-    readonly staffByRole: { readonly teacher: number; readonly admin: number; readonly coordinator: number; readonly other: number };
-    readonly enrolledInDemoClass: number;
-    readonly publicCredentialPages: number;
-    readonly publicCredentialPagesSwitchedOn: number;
-  };
   /** Rows that would go, by model. Every model a step deletes from is listed, zero included. */
   readonly rowsToDelete: Readonly<Record<string, number>>;
   /** Uploads whose database row goes while the stored file stays in storage, and the folders they are in. */
@@ -431,7 +437,6 @@ export interface CloseoutOptions {
 const ID_CHUNK = 5_000;
 /** Ten minutes: thousands of demo accounts, each with rows in sixty tables, one statement per table. */
 const TRANSACTION = { isolationLevel: "Serializable", maxWait: 10_000, timeout: 600_000 } as const;
-const KNOWN_STAFF_ROLES = ["teacher", "admin", "coordinator"] as const;
 
 class CloseoutRefused extends Error {
   constructor(readonly refused: Refusal, readonly preview: CloseoutPreview, readonly target?: CloseoutTarget) {
@@ -516,31 +521,6 @@ async function unmarkedUnderPlannedStaff(run: Run): Promise<number> {
   return tableOf(run.tx, "StudentClassEnrollment").count({
     where: { student: UNMARKED, OR: [{ classId: { in: classIds } }, { class: { regionId: { in: regionIds } } }] },
   });
-}
-
-async function countPeople(run: Run): Promise<Pick<CloseoutPreview, "marked" | "unmarked">> {
-  const students = tableOf(run.tx, "Student");
-  const pages = tableOf(run.tx, "PublicCredentialPage");
-  const staff = (role: string) => students.count({ where: { ...UNMARKED, role } });
-  return {
-    marked: {
-      students: await students.count({ where: { demoAccount: "student" } }),
-      instructors: await students.count({ where: { demoAccount: "instructor" } }),
-      demoClasses: run.plan.classIds.length,
-    },
-    unmarked: {
-      students: await staff("student"),
-      staffByRole: {
-        teacher: await staff("teacher"),
-        admin: await staff("admin"),
-        coordinator: await staff("coordinator"),
-        other: await students.count({ where: { ...UNMARKED, role: { notIn: ["student", ...KNOWN_STAFF_ROLES] } } }),
-      },
-      enrolledInDemoClass: await countIn(run, "StudentClassEnrollment", (ids) => ({ classId: { in: ids }, student: UNMARKED }), run.plan.classIds),
-      publicCredentialPages: await pages.count({ where: { student: UNMARKED } }),
-      publicCredentialPagesSwitchedOn: await pages.count({ where: { student: UNMARKED, isPublic: true } }),
-    },
-  };
 }
 
 /** What the run was asked to do and what it holds, for the checks that depend on it. */
