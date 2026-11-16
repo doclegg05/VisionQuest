@@ -29,6 +29,11 @@
  *   `--conditions=react-server`: `react-dom/static` is not served there.
  * - The process cache `cached()` (src/lib/cache.ts) IS live, including its
  *   in-flight coalescing, which is why the warm render differs from the cold.
+ * - The per-request reads (src/lib/dashboard/request-reads.ts) ARE live. They
+ *   are keyed on the object `headers()` resolves to, which Next keeps one of
+ *   per request. This test hands each render its own, so one render is one
+ *   request: the layout and the page share reads, and the warm render shares
+ *   nothing with the cold one through it.
  *
  * Read, not executed: 0 queries. `src/proxy.ts` and the root layout
  * (`src/app/layout.tsx:45-47`) run on every request and read only cookies and
@@ -60,34 +65,48 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
 // The 2026-11-10 review estimated about 39 app queries by reading. It missed
 // the mood check-in gate (1) and counted the reader block as 24, not 25.
 // H6 (Sage notice gate in the student layout) added 1: 40 to 41.
-const DASHBOARD_APP_QUERIES_COLD = 41;
+// F2 step 2 (2026-11-15) took out the seven exact repeats, 41 to 34: the
+// planning-goal count was read three times, and the progression row, the
+// orientation-done count, the resume row, the application count and the
+// visible-alert count twice each. The layout and the page now share them
+// through src/lib/dashboard/request-reads.ts.
+const DASHBOARD_APP_QUERIES_COLD = 34;
 /** The session lookup and its revocation check; both cached for seconds. */
 const DASHBOARD_ADMIN_QUERIES_COLD = 2;
 /** Nothing on the app client is cached today, so warm equals cold. */
-const DASHBOARD_APP_QUERIES_WARM = 41;
+const DASHBOARD_APP_QUERIES_WARM = 34;
 const DASHBOARD_ADMIN_QUERIES_WARM = 0;
 /** [app, admin] nested relation loads, counted only below a level that returned rows. */
 const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
 /**
  * M1: app plus admin round trips, what `node scripts/readiness/query-count.mjs dashboard` prints.
  * An admin call costs a round trip too, so both clients count.
+ * 167 before F2. Step 2: 139 (seven fewer app calls at 4 round trips each).
  */
-const DASHBOARD_ROUND_TRIPS_COLD = 167;
-const DASHBOARD_ROUND_TRIPS_WARM = 165;
+const DASHBOARD_ROUND_TRIPS_COLD = 139;
+const DASHBOARD_ROUND_TRIPS_WARM = 137;
 /** "file › function" -> [app, admin] for the cold render. */
 const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/session-revocation.ts › (anonymous)": [0, 1],
   "src/lib/auth.ts › (anonymous)": [0, 1],
-  "src/app/(student)/layout.tsx › StudentLayout": [4, 0],
+  // Read once per request, for the layout and the page both.
+  "src/lib/dashboard/request-reads.ts › readPlanningGoalCount": [1, 0],
+  "src/lib/dashboard/request-reads.ts › readProgression": [1, 0],
+  "src/lib/dashboard/request-reads.ts › readOrientationDoneCount": [1, 0],
+  "src/lib/dashboard/request-reads.ts › readResume": [1, 0],
+  "src/lib/dashboard/request-reads.ts › readApplicationCount": [1, 0],
+  "src/app/(student)/layout.tsx › StudentLayout": [1, 0],
   "src/lib/consent.ts › hasAcknowledgedSageNotice": [1, 0],
-  "src/app/(student)/dashboard/page.tsx › DashboardPage": [2, 0],
-  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [8, 0],
-  "src/lib/dashboard/readers.ts › readOverview": [7, 0],
+  "src/app/(student)/dashboard/page.tsx › DashboardPage": [1, 0],
+  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [5, 0],
+  "src/lib/dashboard/readers.ts › readOverview": [5, 0],
   "src/lib/dashboard/readers.ts › readActivity": [1, 0],
   "src/lib/dashboard/tasks.ts › (anonymous)": [2, 0],
   "src/lib/dashboard/support.ts › readSupport": [2, 0],
-  "src/lib/progression/student-next-step.ts › getStudentNextStep": [9, 0],
-  "src/lib/student-alerts.ts › countStudentVisibleAlerts": [2, 0],
+  "src/lib/progression/student-next-step.ts › readGoalSignals": [3, 0],
+  "src/lib/progression/student-next-step.ts › readDiscoverySignals": [2, 0],
+  "src/lib/progression/student-next-step.ts › readFollowUpSignals": [2, 0],
+  "src/lib/student-alerts.ts › countStudentVisibleAlerts": [1, 0],
   "src/lib/student-alerts.ts › countStudentVisibleAlertsOfType": [1, 0],
   "src/lib/sage/panel-data.ts › getLatestPanelSpec": [1, 0],
   "src/lib/mood.ts › hasMoodEntryToday": [1, 0],
@@ -101,13 +120,16 @@ const DASHBOARD_UNANSWERED_WITH_NESTED: UnansweredAllowances = {};
 
 const counter = createQueryCounter(DASHBOARD_FIXTURES);
 
+/** The current render's request headers: one object per render, as Next keeps one per request. */
+let requestHeaders = new Headers();
+
 mock.module("@/lib/db", { exports: counter.dbModule });
 mock.module("next/headers", {
   exports: {
     cookies: async () => ({
       get: (name: string) => (name === SESSION_COOKIE ? { name, value: sessionToken } : undefined),
     }),
-    headers: async () => new Headers(),
+    headers: async () => requestHeaders,
   },
 });
 mock.module("next/navigation", {
@@ -172,6 +194,7 @@ async function renderDashboard(
   DashboardPage: typeof import("@/app/(student)/dashboard/page").default,
 ): Promise<Render> {
   const errors: unknown[] = [];
+  requestHeaders = new Headers();
   const section = await counter.section(async () => {
     const { prelude } = await prerenderToNodeStream(
       <StudentLayout><DashboardPage /></StudentLayout>,

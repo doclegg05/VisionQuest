@@ -11,15 +11,21 @@ export interface DashboardActivity {
   fetchedAt: string;
 }
 
+/** Rows the caller already reads in this request, handed in so they are not read twice. */
+export interface OverviewReads {
+  resume?: () => Promise<{ id: string } | null>;
+  applicationCount?: () => Promise<number>;
+}
+
 /** Read-only: no certification ensure/recompute, progression awards, or visit inference. */
-export async function readOverview(studentId: string): Promise<DashboardOverview> {
+export async function readOverview(studentId: string, reads: OverviewReads = {}): Promise<DashboardOverview> {
   const [certs, templates, enrollment, applications, resume, educationPlan, linkedGoals] = await Promise.all([
     prisma.certification.findMany({ where: { studentId }, include: { requirements: true } }),
     prisma.certTemplate.findMany({ where: { certType: "ready-to-work" } }),
     prisma.studentClassEnrollment.findFirst({ where: { studentId, status: "active" }, orderBy: [{ enrolledAt: "desc" }, { id: "asc" }],
       select: { class: { select: { requirements: { where: { itemType: "certification", itemId: "ready-to-work" }, select: { status: true } } } } } }),
-    prisma.application.count({ where: { studentId } }),
-    prisma.resumeData.findUnique({ where: { studentId }, select: { id: true } }),
+    reads.applicationCount?.() ?? prisma.application.count({ where: { studentId } }),
+    reads.resume?.() ?? prisma.resumeData.findUnique({ where: { studentId }, select: { id: true } }),
     prisma.formSubmission.findFirst({ where: { studentId, formId: "education-career-plan" }, orderBy: { createdAt: "desc" }, select: { status: true } }),
     prisma.goal.count({ where: { studentId, confirmedAt: { not: null }, status: { notIn: ["abandoned", "proposed"] }, pathway: { active: true } } }),
   ]);

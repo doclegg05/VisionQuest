@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { GOAL_PLANNING_STATUSES } from "@/lib/goals";
 import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { getWelcomeCompletedAt } from "@/lib/progression/welcome-completion";
 import { shouldEnterWelcome } from "@/lib/progression/welcome-routing";
@@ -10,6 +9,7 @@ import DashboardClient from "./DashboardClient";
 import { MoodCheckIn } from "@/components/dashboard/MoodCheckIn";
 import { readOverview, readActivity } from "@/lib/dashboard/readers";
 import { readSupport } from "@/lib/dashboard/support";
+import { studentRequestReads } from "@/lib/dashboard/request-reads";
 import { readTasks } from "@/lib/dashboard/tasks";
 import { taskQuerySchema } from "@/lib/dashboard/task-schemas";
 import { SagePanels } from "@/components/dashboard/sage/SagePanels";
@@ -23,9 +23,12 @@ import { SmsReconsentNotice } from "@/components/student/SmsReconsentNotice";
 export default async function DashboardPage() {
   const session = await getSession();
   if (!session) return null;
+  // Rows the layout above has already read for this request, and rows two
+  // readers below both need: each is read once (src/lib/dashboard/request-reads.ts).
+  const reads = await studentRequestReads(session.id);
   const [goalCount, readinessData, smsPreference] = await Promise.all([
-    prisma.goal.count({ where: { studentId: session.id, status: { in: [...GOAL_PLANNING_STATUSES] } } }),
-    fetchStudentReadinessData(session.id),
+    reads.planningGoalCount(),
+    fetchStudentReadinessData(session.id, { progression: reads.progression, orientationDoneCount: reads.orientationDoneCount, resumeData: reads.resume }),
     // Read here, on the student's own page: DashboardClient is also mounted by
     // the teacher's student-detail dashboard, where "your" preferences would
     // mean the teacher's (upstream f801ed69, W4).
@@ -53,8 +56,10 @@ export default async function DashboardPage() {
 
   // Independent failures never erase other regions. API retries share these readers.
   const [overview, activity, taskPage, support, sagePanel] = await Promise.allSettled([
-    readOverview(session.id), readActivity(session.id), readTasks(session.id, taskQuerySchema.parse({})),
-    readSupport(session.id, readinessData), getLatestPanelSpec(session.id),
+    readOverview(session.id, { resume: reads.resume, applicationCount: reads.applicationCount }),
+    readActivity(session.id), readTasks(session.id, taskQuerySchema.parse({})),
+    readSupport(session.id, readinessData, { goalCount: reads.planningGoalCount, applicationCount: reads.applicationCount, openAlertCount: reads.visibleAlertCount }),
+    getLatestPanelSpec(session.id),
   ]);
   return <div className={`${styles.workspace} page-shell page-shell-wide min-w-0 space-y-6`}>
     <SmsReconsentNotice show={smsAwaitingConfirmation} />

@@ -58,3 +58,14 @@ it("charts current tasks across all statuses and excludes unknown dates and reop
   assert.equal(data.statuses.find((s) => s.status === "completed")?.count, 3);
   assert.equal(data.statuses.find((s) => s.status === "legacy")?.count, 1);
 });
+it("does not read the resume or count applications again when the caller hands them in", async () => {
+  failApplications = true; // A second count would throw.
+  try {
+    const result = await readers.readOverview("student", {
+      resume: async () => ({ id: "resume-1" }),
+      applicationCount: async () => 5,
+    });
+    assert.equal(result.outcomes[2].value, "5 applications recorded");
+    assert.match(result.outcomes[2].detail, /Resume preparation is on file/);
+  } finally { failApplications = false; }
+});

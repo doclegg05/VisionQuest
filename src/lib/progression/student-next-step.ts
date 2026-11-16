@@ -305,50 +305,42 @@ export function nextStepShortLabel(result: StudentNextStepResult): string | null
   return result.steps.find((step) => step.key === result.currentStepKey)?.label ?? null;
 }
 
-export async function getStudentNextStep(
-  studentId: string,
-  /**
-   * Readiness data the caller already fetched (or is fetching) for its own
-   * render — passing it avoids a duplicate 8-query readiness fetch.
-   */
-  preloadedReadinessData?: StudentReadinessData | Promise<StudentReadinessData>,
-): Promise<StudentNextStepResult> {
+/**
+ * Counts a caller already reads for its own use in the same request, handed in
+ * so they are not counted twice. Each is a function, called only when this
+ * loader reaches that signal, and it replaces the query of the same name.
+ * Nothing is cached here.
+ */
+export interface NextStepReads {
+  /** Goals in a planning status. */
+  goalCount?: () => Promise<number>;
+  applicationCount?: () => Promise<number>;
+  /** Open alerts the student may see: `countStudentVisibleAlerts`. */
+  openAlertCount?: () => Promise<number>;
+}
+
+type GoalSignals = Pick<
+  StudentNextStepSignals,
+  "goalCount" | "monthlyGoalCount" | "sageProposedUnconfirmedGoalCount" | "completedMilestoneCount"
+>;
+type DiscoverySignals = Pick<StudentNextStepSignals, "hasCompletedDiscovery" | "discoveryAssistantTurnCount">;
+type FollowUpSignals = Pick<
+  StudentNextStepSignals,
+  "savedJobCount" | "applicationCount" | "openAlertCount" | "jobsReadyAlertCount" | "openTaskCount"
+>;
+
+async function readGoalSignals(studentId: string, reads: NextStepReads): Promise<GoalSignals> {
   // Planning statuses that can still be awaiting instructor confirmation —
   // "confirmed" and "completed" goals are settled by definition.
   const unconfirmablePlanningStatuses = GOAL_PLANNING_STATUSES.filter(
     (status) => status !== "confirmed" && status !== "completed",
   );
-
-  // Run ALL queries in parallel, including readiness data if not preloaded.
-  // This reduces waterfall from (readiness → 10 queries) to (readiness + 10 queries).
-  const [
-    readinessData,
-    careerDiscovery,
-    goalCount,
-    monthlyGoalsCount,
-    sageProposedUnconfirmedCount,
-    discoveryAssistantTurns,
-    completedMilestonesCount,
-    savedJobsCount,
-    applicationsCount,
-    openAlertsCount,
-    jobsReadyAlertsCount,
-    openTasksCount,
-  ] = await Promise.all([
-    preloadedReadinessData ?? fetchStudentReadinessData(studentId),
-    prisma.careerDiscovery.findUnique({
-      where: { studentId },
-      select: { status: true },
-    }),
-    prisma.goal.count({
+  const [goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, completedMilestoneCount] = await Promise.all([
+    reads.goalCount?.() ?? prisma.goal.count({
       where: { studentId, status: { in: [...GOAL_PLANNING_STATUSES] } },
     }),
     prisma.goal.count({
-      where: {
-        studentId,
-        level: "monthly",
-        status: { in: [...GOAL_PLANNING_STATUSES] },
-      },
+      where: { studentId, level: "monthly", status: { in: [...GOAL_PLANNING_STATUSES] } },
     }),
     prisma.goal.count({
       where: {
@@ -358,27 +350,52 @@ export async function getStudentNextStep(
         confirmedAt: null,
       },
     }),
-    prisma.message.count({
-      where: {
-        studentId,
-        role: "assistant",
-        conversation: { stage: "discovery" },
-      },
-    }),
     prisma.goal.count({
       where: { studentId, level: { in: ["weekly", "task", "daily"] }, status: "completed" },
     }),
-    prisma.studentSavedJob.count({
-      where: { studentId },
+  ]);
+  return { goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, completedMilestoneCount };
+}
+
+async function readDiscoverySignals(studentId: string): Promise<DiscoverySignals> {
+  const [careerDiscovery, discoveryAssistantTurnCount] = await Promise.all([
+    prisma.careerDiscovery.findUnique({ where: { studentId }, select: { status: true } }),
+    prisma.message.count({
+      where: { studentId, role: "assistant", conversation: { stage: "discovery" } },
     }),
-    prisma.application.count({
-      where: { studentId },
-    }),
-    countStudentVisibleAlerts(studentId),
+  ]);
+  return { hasCompletedDiscovery: careerDiscovery?.status === "complete", discoveryAssistantTurnCount };
+}
+
+async function readFollowUpSignals(studentId: string, reads: NextStepReads): Promise<FollowUpSignals> {
+  const [savedJobCount, applicationCount, openAlertCount, jobsReadyAlertCount, openTaskCount] = await Promise.all([
+    prisma.studentSavedJob.count({ where: { studentId } }),
+    reads.applicationCount?.() ?? prisma.application.count({ where: { studentId } }),
+    reads.openAlertCount?.() ?? countStudentVisibleAlerts(studentId),
     countStudentVisibleAlertsOfType(studentId, "connect_weekly_jobs_ready"),
     prisma.studentTask.count({
       where: { studentId, status: { in: ["open", "in_progress"] } },
     }),
+  ]);
+  return { savedJobCount, applicationCount, openAlertCount, jobsReadyAlertCount, openTaskCount };
+}
+
+export async function getStudentNextStep(
+  studentId: string,
+  /**
+   * Readiness data the caller already fetched (or is fetching) for its own
+   * render — passing it avoids a duplicate 8-query readiness fetch.
+   */
+  preloadedReadinessData?: StudentReadinessData | Promise<StudentReadinessData>,
+  reads: NextStepReads = {},
+): Promise<StudentNextStepResult> {
+  // Every group starts at once, readiness included when it is not preloaded:
+  // one wait for all the signals, not a wait per group.
+  const [readinessData, goals, discovery, followUp] = await Promise.all([
+    preloadedReadinessData ?? fetchStudentReadinessData(studentId),
+    readGoalSignals(studentId, reads),
+    readDiscoverySignals(studentId),
+    readFollowUpSignals(studentId, reads),
   ]);
 
   const { state, bhagCompleted } = readinessData;
@@ -389,20 +406,5 @@ export async function getStudentNextStep(
   const orientationComplete =
     state.orientationComplete || readinessData.orientationProgress.total === 0;
 
-  return resolveStudentNextStep({
-    state,
-    orientationComplete,
-    bhagCompleted,
-    hasCompletedDiscovery: careerDiscovery?.status === "complete",
-    goalCount,
-    monthlyGoalCount: monthlyGoalsCount,
-    sageProposedUnconfirmedGoalCount: sageProposedUnconfirmedCount,
-    discoveryAssistantTurnCount: discoveryAssistantTurns,
-    completedMilestoneCount: completedMilestonesCount,
-    savedJobCount: savedJobsCount,
-    applicationCount: applicationsCount,
-    openAlertCount: openAlertsCount,
-    jobsReadyAlertCount: jobsReadyAlertsCount,
-    openTaskCount: openTasksCount,
-  });
+  return resolveStudentNextStep({ state, orientationComplete, bhagCompleted, ...goals, ...discovery, ...followUp });
 }

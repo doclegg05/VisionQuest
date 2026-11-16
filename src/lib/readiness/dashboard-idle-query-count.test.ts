@@ -54,10 +54,11 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
  * First measured 2026-11-15 at 74: 37 statements a cycle, 2 cycles a minute.
  * The 2026-11-10 review's "about 64" is the 32 app calls alone; it left out
  * the 3 nested loads and the 2 session lookups every cycle also pays.
+ * F2 step 2: 72. The support poll counted the visible alerts twice; once now.
  */
-const IDLE_STATEMENTS_PER_MINUTE = 74;
-/** One poll cycle in a new process: support 22, overview 7, tasks 2, activity 1. */
-const IDLE_COLD_CYCLE_APP_CALLS = 32;
+const IDLE_STATEMENTS_PER_MINUTE = 72;
+/** One poll cycle in a new process: support 21, overview 7, tasks 2, activity 1. */
+const IDLE_COLD_CYCLE_APP_CALLS = 31;
 /**
  * The session lookup and its revocation check. Both are cached for 10 seconds,
  * which is shorter than any poll interval, so every cycle pays them once (the
@@ -73,9 +74,11 @@ const IDLE_COLD_CYCLE_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/dashboard/readers.ts › readOverview": [7, 0],
   "src/lib/dashboard/readers.ts › readActivity": [1, 0],
   "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [8, 0],
-  "src/lib/student-alerts.ts › countStudentVisibleAlerts": [2, 0],
+  "src/lib/progression/student-next-step.ts › readGoalSignals": [4, 0],
+  "src/lib/progression/student-next-step.ts › readDiscoverySignals": [2, 0],
+  "src/lib/progression/student-next-step.ts › readFollowUpSignals": [3, 0],
+  "src/lib/student-alerts.ts › countStudentVisibleAlerts": [1, 0],
   "src/lib/student-alerts.ts › countStudentVisibleAlertsOfType": [1, 0],
-  "src/lib/progression/student-next-step.ts › getStudentNextStep": [9, 0],
   "src/lib/dashboard/support.ts › readSupport": [2, 0],
   "src/lib/dashboard/tasks.ts › (anonymous)": [2, 0],
 };

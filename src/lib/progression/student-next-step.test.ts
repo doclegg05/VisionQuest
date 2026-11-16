@@ -230,8 +230,9 @@ test("dashboard renders StudentNextStepResult, not a second engine", () => {
   );
   const supportSource = readFileSync(join(testDir, "../dashboard/support.ts"), "utf8");
   const clientSource = readFileSync(join(testDir, "../../app/(student)/dashboard/DashboardClient.tsx"), "utf8");
-  assert.ok(dashboardSource.includes("readSupport(session.id, readinessData)"));
-  assert.ok(supportSource.includes("getStudentNextStep(studentId, readiness)"));
+  // Both calls also hand on reads the request already made (the third argument).
+  assert.ok(dashboardSource.includes("readSupport(session.id, readinessData, "));
+  assert.ok(supportSource.includes("getStudentNextStep(studentId, readiness, "));
   assert.ok(clientSource.includes("<PathToEmployment {...support.data.nextStep}"));
   assert.ok(!clientSource.includes("findNextGap") && !clientSource.includes("const nextStep ="));
 });

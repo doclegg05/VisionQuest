@@ -11,6 +11,18 @@ export interface StudentReadinessData {
 }
 
 /**
+ * Rows a caller already reads for its own use in the same request, handed in
+ * so they are not read twice. Each is a function, called only when this
+ * loader reaches that fact, and it replaces the query of the same name.
+ * Nothing is cached here: a caller that hands in nothing gets eight reads.
+ */
+export interface ReadinessReads {
+  progression?: () => Promise<{ state: string } | null>;
+  orientationDoneCount?: () => Promise<number>;
+  resumeData?: () => Promise<{ id: string } | null>;
+}
+
+/**
  * No `hasProgressionRecord` here on purpose. The Progression row is created as
  * a side effect of the daily check-in that GET /api/progression awards on every
  * student page mount, so its existence describes the app's own behaviour, not
@@ -18,7 +30,10 @@ export interface StudentReadinessData {
  * see src/lib/progression/welcome-routing.ts.
  */
 
-export async function fetchStudentReadinessData(studentId: string): Promise<StudentReadinessData> {
+export async function fetchStudentReadinessData(
+  studentId: string,
+  reads: ReadinessReads = {},
+): Promise<StudentReadinessData> {
   const [
     progression,
     orientationDoneCount,
@@ -29,8 +44,8 @@ export async function fetchStudentReadinessData(studentId: string): Promise<Stud
     resumeData,
     publicPage,
   ] = await Promise.all([
-    prisma.progression.findUnique({ where: { studentId }, select: { state: true } }),
-    prisma.orientationProgress.count({ where: { studentId, completed: true } }),
+    reads.progression?.() ?? prisma.progression.findUnique({ where: { studentId }, select: { state: true } }),
+    reads.orientationDoneCount?.() ?? prisma.orientationProgress.count({ where: { studentId, completed: true } }),
     prisma.orientationItem.count(),
     prisma.goal.findFirst({
       where: { studentId, level: "bhag", status: "completed" },
@@ -38,7 +53,7 @@ export async function fetchStudentReadinessData(studentId: string): Promise<Stud
     }),
     prisma.certification.count({ where: { studentId, status: "completed" } }),
     prisma.portfolioItem.count({ where: { studentId } }),
-    prisma.resumeData.findUnique({ where: { studentId }, select: { id: true } }),
+    reads.resumeData?.() ?? prisma.resumeData.findUnique({ where: { studentId }, select: { id: true } }),
     prisma.publicCredentialPage.findUnique({
       where: { studentId },
       select: { isPublic: true },

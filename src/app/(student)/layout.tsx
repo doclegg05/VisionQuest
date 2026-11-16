@@ -4,10 +4,10 @@ import { getRoleHomePath } from "@/lib/role-home";
 import { prisma } from "@/lib/db";
 import { parseState, createInitialState } from "@/lib/progression/engine";
 import { computeNavPhase, type NavPhase } from "@/lib/nav-progression";
-import { GOAL_PLANNING_STATUSES } from "@/lib/goals";
 import { needsRecoverySetup } from "@/lib/security-questions";
 import { hasAcknowledgedSageNotice } from "@/lib/consent";
 import { needsSageNotice, SAGE_NOTICE_ACK_PATH, SAGE_NOTICE_VERSION } from "@/lib/about-sage/notice";
+import { studentRequestReads } from "@/lib/dashboard/request-reads";
 import NavBar from "@/components/ui/NavBar";
 import NotificationProvider from "@/components/ui/NotificationProvider";
 import ProgressionProvider from "@/components/progression/ProgressionProvider";
@@ -28,11 +28,13 @@ export default async function StudentLayout({
     redirect(getRoleHomePath(session.role));
   }
 
-  // Lightweight fetch for nav phase (cached by Next.js request dedup)
+  // The nav phase needs three rows the page below often needs too. They come
+  // from the request's shared reads, so the page does not read them again.
+  const reads = await studentRequestReads(session.id);
   const [goalCount, progression, orientationDone, securityKeys, noticeAcknowledged] = await Promise.all([
-    prisma.goal.count({ where: { studentId: session.id, status: { in: [...GOAL_PLANNING_STATUSES] } } }),
-    prisma.progression.findUnique({ where: { studentId: session.id }, select: { state: true } }),
-    prisma.orientationProgress.count({ where: { studentId: session.id, completed: true } }),
+    reads.planningGoalCount(),
+    reads.progression(),
+    reads.orientationDoneCount(),
     prisma.securityQuestionAnswer.findMany({
       where: { studentId: session.id },
       select: { questionKey: true },
