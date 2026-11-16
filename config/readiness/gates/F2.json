@@ -5,6 +5,7 @@
   "title": "Dashboard read diet",
   "doneWhen": "M1 and M2 at target. A test proves a write clears the cache.",
   "check": {
-    "type": "pending"
+    "type": "command",
+    "run": "( node --import tsx --experimental-test-module-mocks --test --test-reporter=tap src/lib/dashboard/write-through.real-client.test.ts src/lib/dashboard/student-signals.test.ts > /dev/null && node scripts/readiness/scorecard.mjs --only=M1,M2 --strict --no-write > /dev/null ) || { echo 'a cache-clearing test failed, or M1 or M2 is above its target (see their rows)' >&2; exit 1; }"
   }
 }
