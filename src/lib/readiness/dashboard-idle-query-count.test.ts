@@ -59,9 +59,11 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
  * in ten minutes, not once a cycle.
  * F2 step 5: 24. The slow signals and the overview's records are kept for the
  * student for ten minutes, so most cycles are 11 statements, not 31.
+ * F2 step 6: 7.5. The dashboard polls every two minutes, not every 30
+ * seconds: 30 cycles an hour, 24 of them 11 statements and 6 of them 31.
  * Pinned as the hour's total so a rate that is not whole compares exactly.
  */
-const IDLE_STATEMENTS_PER_HOUR = 1440;
+const IDLE_STATEMENTS_PER_HOUR = 450;
 /**
  * One poll cycle in a new process, when nothing is kept yet: support 16,
  * overview 7, tasks 2, activity 1. A cycle that finds the student's entry

@@ -9,13 +9,15 @@ import { QueryClient, QueryClientProvider, useIsMutating, useMutation, useQuery,
 import type { DashboardActivity, DashboardOverview } from "@/lib/dashboard/readers";
 import type { TaskDto, TaskPage } from "@/lib/dashboard/tasks";
 import { taskQuerySchema, type TaskDetails, type TaskQuery } from "@/lib/dashboard/task-schemas";
-import { dashboardFetch, dashboardKey, freshness, optimisticTasks, shouldShowMutationNotice, taskKey } from "@/lib/dashboard/query";
+import { dashboardFetch, dashboardKey, freshness, isNewerThanLoaded, optimisticTasks, pollIntervalLabel, shouldShowMutationNotice, taskKey } from "@/lib/dashboard/query";
+import { useNotifications } from "@/components/ui/NotificationProvider";
 import { TaskTable } from "@/components/dashboard/TaskTable";
 import type { DashboardSupport } from "@/lib/dashboard/support";
 import { PathToEmployment } from "@/components/progression/PathToEmployment";
 import type { ReactNode } from "react";
 import styles from "@/components/dashboard/dashboard.module.css";
 
+const POLL_INTERVAL_LABEL = pollIntervalLabel(freshness.refetchInterval);
 const TaskCharts = dynamic(() => import("@/components/dashboard/TaskCharts"), { ssr: false, loading: () => <p role="status">Loading task charts…</p> });
 export interface DashboardClientProps {
   sessionId: string;
@@ -41,7 +43,7 @@ function RegionStatus({ loading, error, refreshing, hasData, fetchedAt, retry }:
   loading: boolean; error: boolean; refreshing: boolean; hasData: boolean; fetchedAt?: string; retry: () => void;
 }) {
   return <div className="my-3 text-sm text-[var(--ink-muted)]" aria-live="polite">
-    {loading ? "Loading your records…" : error ? <><span>{hasData ? "Showing last saved data. Refresh failed; these records may be out of date." : "This section could not load. Other sections are still available."}</span> <button className="min-h-11 underline" onClick={retry}>Try again</button></> : refreshing ? "Refreshing…" : fetchedAt ? `Updated ${new Date(fetchedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC · checks every 30 seconds while visible` : null}
+    {loading ? "Loading your records…" : error ? <><span>{hasData ? "Showing last saved data. Refresh failed; these records may be out of date." : "This section could not load. Other sections are still available."}</span> <button className="min-h-11 underline" onClick={retry}>Try again</button></> : refreshing ? "Refreshing…" : fetchedAt ? `Updated ${new Date(fetchedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC · checks every ${POLL_INTERVAL_LABEL} while visible` : null}
   </div>;
 }
 function DashboardWorkspace({ sessionId, initialOverview, initialActivity, initialTasks, initialSupport, moodContent, intro }: DashboardClientProps) {
@@ -57,6 +59,15 @@ function DashboardWorkspace({ sessionId, initialOverview, initialActivity, initi
   const support = useQuery({ ...options, queryKey: [...root, "support"], queryFn: ({ signal }) => dashboardFetch<DashboardSupport>("/api/dashboard/support", { signal }), initialData: initialSupport, initialDataUpdatedAt: initialSupport ? Date.parse(initialSupport.fetchedAt) : undefined });
   const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
   const isDefault = JSON.stringify(query) === JSON.stringify(taskQuerySchema.parse({}));
+  // A notification means something changed for this student (a new task, an
+  // appointment, an advising follow-up). Refetch at once when one arrives that
+  // is newer than what is on screen; do not wait for the poll.
+  const { notifications } = useNotifications();
+  const newestNotificationAt = notifications[0]?.createdAt;
+  const loadedAt = support.data?.fetchedAt;
+  useEffect(() => {
+    if (isNewerThanLoaded(newestNotificationAt, loadedAt)) void client.invalidateQueries({ queryKey: dashboardKey(sessionId) });
+  }, [newestNotificationAt, loadedAt, client, sessionId]);
   const tasks = useQuery({ ...options, queryKey: [...taskKey(sessionId), query], queryFn: ({ signal }) => dashboardFetch<TaskPage>(`/api/tasks?${params}`, { signal }), initialData: isDefault ? initialTasks : undefined, initialDataUpdatedAt: initialTasks ? Date.parse(initialTasks.fetchedAt) : undefined });
   type Mutation = { url: string; method: string; body: unknown; updates?: { id: string; patch: Partial<TaskDto> }[]; quietConflicts?: boolean };
   const mutation = useMutation({

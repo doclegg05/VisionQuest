@@ -29,6 +29,17 @@ const support: DashboardSupport = {
 let DashboardClient: typeof import("./DashboardClient").default;
 before(async () => { DashboardClient = (await import("./DashboardClient")).default; });
 
+describe("DashboardClient status line", () => {
+  it("tells the student how often it really checks", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    // Loaded just now, so the region is not refreshing and the status line shows.
+    const html = renderToString(<DashboardClient sessionId="s1" initialSupport={{ ...support, fetchedAt: new Date().toISOString() }} />);
+
+    assert.match(html, /checks every 2 minutes while visible/);
+    assert.doesNotMatch(html, /every 30 seconds/);
+  });
+});
+
 describe("DashboardClient layout", () => {
   // The 2026-08-20 mobile review: at 375px a student must see their next step
   // without scrolling, so nothing the page adds may sit above it.
