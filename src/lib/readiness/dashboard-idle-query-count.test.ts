@@ -55,8 +55,11 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
  * The 2026-11-10 review's "about 64" is the 32 app calls alone; it left out
  * the 3 nested loads and the 2 session lookups every cycle also pays.
  * F2 step 2: 72. The support poll counted the visible alerts twice; once now.
+ * F2 step 4: 70.1. The overview poll's Ready-to-Work templates are read once
+ * in ten minutes, not once a cycle.
+ * Pinned as the hour's total so a rate that is not whole compares exactly.
  */
-const IDLE_STATEMENTS_PER_MINUTE = 72;
+const IDLE_STATEMENTS_PER_HOUR = 4206;
 /** One poll cycle in a new process: support 21, overview 7, tasks 2, activity 1. */
 const IDLE_COLD_CYCLE_APP_CALLS = 31;
 /**
@@ -71,7 +74,8 @@ const IDLE_COLD_CYCLE_NESTED_LOADS = 3;
 const IDLE_COLD_CYCLE_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/session-revocation.ts › (anonymous)": [0, 1],
   "src/lib/auth.ts › (anonymous)": [0, 1],
-  "src/lib/dashboard/readers.ts › readOverview": [7, 0],
+  "src/lib/dashboard/readers.ts › readOverview": [6, 0],
+  "src/lib/dashboard/global-rows.ts › findReadyToWorkTemplates": [1, 0],
   "src/lib/dashboard/readers.ts › readActivity": [1, 0],
   "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [8, 0],
   "src/lib/progression/student-next-step.ts › readGoalSignals": [4, 0],
@@ -195,16 +199,16 @@ describe("M2: open dashboard, statements per minute at idle", () => {
     assert.deepEqual(countsByFunction(cold.queries), IDLE_COLD_CYCLE_BY_FUNCTION);
   });
 
-  it("an idle hour costs the pinned statements per minute", (t) => {
+  it("an idle hour costs the pinned statements", (t) => {
     const queries = cycles.flatMap((cycle) => cycle.queries);
     const transactions = cycles.flatMap((cycle) => cycle.transactions);
     const { app, admin, total } = statements(queries, transactions);
-    const perMinute = total / WINDOW_MINUTES;
     t.diagnostic(
       `IDLE_COUNT path=dashboard-idle intervalMs=${freshness.refetchInterval} windowMinutes=${WINDOW_MINUTES}` +
         ` cycles=${cycles.length} app=${app.calls} admin=${admin.calls} appNested=${app.nestedLoads}` +
         ` adminNested=${admin.nestedLoads} appStatements=${app.statements} adminStatements=${admin.statements}`,
     );
-    assert.equal(perMinute, IDLE_STATEMENTS_PER_MINUTE);
+    t.diagnostic(`M2 = ${total} statements / ${WINDOW_MINUTES} minutes = ${Number((total / WINDOW_MINUTES).toFixed(2))} a minute`);
+    assert.equal(total, IDLE_STATEMENTS_PER_HOUR);
   });
 });

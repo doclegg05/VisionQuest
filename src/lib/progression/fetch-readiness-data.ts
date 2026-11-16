@@ -19,6 +19,8 @@ export interface StudentReadinessData {
 export interface ReadinessReads {
   progression?: () => Promise<{ state: string } | null>;
   orientationDoneCount?: () => Promise<number>;
+  /** How many orientation items the program has. The same for every student. */
+  orientationTotalCount?: () => Promise<number>;
   resumeData?: () => Promise<{ id: string } | null>;
 }
 
@@ -46,7 +48,7 @@ export async function fetchStudentReadinessData(
   ] = await Promise.all([
     reads.progression?.() ?? prisma.progression.findUnique({ where: { studentId }, select: { state: true } }),
     reads.orientationDoneCount?.() ?? prisma.orientationProgress.count({ where: { studentId, completed: true } }),
-    prisma.orientationItem.count(),
+    reads.orientationTotalCount?.() ?? prisma.orientationItem.count(),
     prisma.goal.findFirst({
       where: { studentId, level: "bhag", status: "completed" },
       select: { id: true },

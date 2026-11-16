@@ -77,8 +77,10 @@ const DASHBOARD_ADMIN_QUERIES_COLD = 2;
  * F2 step 3: the two one-time gates (recovery questions, Sage notice) are
  * remembered once satisfied, so a warm render skips both reads: 34 to 32.
  * A new process still asks once, so the cold count does not move.
+ * F2 step 4: the orientation item count and the Ready-to-Work templates are
+ * the same for every student, and are kept for ten minutes: 32 to 30.
  */
-const DASHBOARD_APP_QUERIES_WARM = 32;
+const DASHBOARD_APP_QUERIES_WARM = 30;
 const DASHBOARD_ADMIN_QUERIES_WARM = 0;
 /** [app, admin] nested relation loads, counted only below a level that returned rows. */
 const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
@@ -88,8 +90,8 @@ const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
  * 167 before F2. Step 2: 139 (seven fewer app calls at 4 round trips each).
  */
 const DASHBOARD_ROUND_TRIPS_COLD = 139;
-/** 165 before F2. Step 2: 137. Step 3: 129 (the two gate reads). */
-const DASHBOARD_ROUND_TRIPS_WARM = 129;
+/** 165 before F2. Step 2: 137. Step 3: 129 (the two gate reads). Step 4: 121 (the two global reads). */
+const DASHBOARD_ROUND_TRIPS_WARM = 121;
 /** "file › function" -> [app, admin] for the cold render. */
 const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/session-revocation.ts › (anonymous)": [0, 1],
@@ -104,8 +106,11 @@ const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/dashboard/one-time-gates.ts › findRecoveryQuestionKeys": [1, 0],
   "src/lib/consent.ts › hasAcknowledgedSageNotice": [1, 0],
   "src/app/(student)/dashboard/page.tsx › DashboardPage": [1, 0],
-  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [5, 0],
-  "src/lib/dashboard/readers.ts › readOverview": [5, 0],
+  // Rows that are the same for everyone, kept for ten minutes: cold-only.
+  "src/lib/dashboard/global-rows.ts › countOrientationItems": [1, 0],
+  "src/lib/dashboard/global-rows.ts › findReadyToWorkTemplates": [1, 0],
+  "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [4, 0],
+  "src/lib/dashboard/readers.ts › readOverview": [4, 0],
   "src/lib/dashboard/readers.ts › readActivity": [1, 0],
   "src/lib/dashboard/tasks.ts › (anonymous)": [2, 0],
   "src/lib/dashboard/support.ts › readSupport": [2, 0],

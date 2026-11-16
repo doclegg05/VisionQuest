@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getCertificationProgress } from "@/lib/certifications";
 import { CERTIFICATIONS } from "@/lib/spokes/certifications";
+import { readReadyToWorkTemplates } from "./global-rows";
 
 export interface OutcomeSummary { label: string; value: string; detail: string; href: string }
 export interface DashboardOverview { outcomes: OutcomeSummary[]; fetchedAt: string }
@@ -21,7 +22,7 @@ export interface OverviewReads {
 export async function readOverview(studentId: string, reads: OverviewReads = {}): Promise<DashboardOverview> {
   const [certs, templates, enrollment, applications, resume, educationPlan, linkedGoals] = await Promise.all([
     prisma.certification.findMany({ where: { studentId }, include: { requirements: true } }),
-    prisma.certTemplate.findMany({ where: { certType: "ready-to-work" } }),
+    readReadyToWorkTemplates(),
     prisma.studentClassEnrollment.findFirst({ where: { studentId, status: "active" }, orderBy: [{ enrolledAt: "desc" }, { id: "asc" }],
       select: { class: { select: { requirements: { where: { itemType: "certification", itemId: "ready-to-work" }, select: { status: true } } } } } }),
     reads.applicationCount?.() ?? prisma.application.count({ where: { studentId } }),

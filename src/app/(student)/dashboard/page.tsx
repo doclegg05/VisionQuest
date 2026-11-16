@@ -10,6 +10,7 @@ import { MoodCheckIn } from "@/components/dashboard/MoodCheckIn";
 import { readOverview, readActivity } from "@/lib/dashboard/readers";
 import { readSupport } from "@/lib/dashboard/support";
 import { studentRequestReads } from "@/lib/dashboard/request-reads";
+import { readOrientationItemCount } from "@/lib/dashboard/global-rows";
 import { readTasks } from "@/lib/dashboard/tasks";
 import { taskQuerySchema } from "@/lib/dashboard/task-schemas";
 import { SagePanels } from "@/components/dashboard/sage/SagePanels";
@@ -28,7 +29,7 @@ export default async function DashboardPage() {
   const reads = await studentRequestReads(session.id);
   const [goalCount, readinessData, smsPreference] = await Promise.all([
     reads.planningGoalCount(),
-    fetchStudentReadinessData(session.id, { progression: reads.progression, orientationDoneCount: reads.orientationDoneCount, resumeData: reads.resume }),
+    fetchStudentReadinessData(session.id, { progression: reads.progression, orientationDoneCount: reads.orientationDoneCount, orientationTotalCount: readOrientationItemCount, resumeData: reads.resume }),
     // Read here, on the student's own page: DashboardClient is also mounted by
     // the teacher's student-detail dashboard, where "your" preferences would
     // mean the teacher's (upstream f801ed69, W4).

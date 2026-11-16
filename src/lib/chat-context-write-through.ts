@@ -35,6 +35,7 @@ import {
   invalidateAllChatContext,
   invalidateChatContext,
 } from "@/lib/cache";
+import { invalidateGlobalRows } from "@/lib/dashboard/invalidation";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
 
@@ -237,6 +238,10 @@ export function applyChatContextWriteThrough(
     if (invalidation.scope === "none") return;
     if (invalidation.scope === "all") {
       invalidateAllChatContext();
+      // The dashboard keeps its own copy of the global rows (orientation
+      // items, certification templates). Every write that resolves to "all"
+      // drops it: a few re-reads cost less than a stale program total.
+      invalidateGlobalRows();
       return;
     }
     for (const studentId of invalidation.studentIds) {
