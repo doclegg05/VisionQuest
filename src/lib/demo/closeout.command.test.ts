@@ -259,6 +259,49 @@ describe("demo closeout sentences about what is left", () => {
     assert.ok(stdout.includes("1 public credential page of an account with no demo mark is switched on. Anyone who has its address can open it. This tool does not change it."), stdout.join("\n"));
   });
 
+  it("says the files in storage stay, may be real visitors' documents, and that removing them is not built", async () => {
+    const { db, demo } = await scene();
+    db.insert("FileUpload", { studentId: demo.studentId, filename: "f.pdf", mimeType: "application/pdf", sizeBytes: 1, storageKey: `${demo.studentId}/one.pdf` });
+    db.insert("FileUpload", { studentId: demo.studentId, filename: "g.pdf", mimeType: "application/pdf", sizeBytes: 1, storageKey: `${demo.studentId}/two.pdf` });
+    const sentence = "3 uploaded files in 2 storage folders belong to the marked accounts. They may hold documents that real visitors uploaded. This tool deletes their database rows and does not remove the files. Removing the files is a separate step that is not built yet.";
+
+    const previewed = await command(db, []).result;
+    const applied = await command(db, APPLY).result;
+
+    assert.ok(previewed.stdout.includes(sentence), previewed.stdout.join("\n"));
+    assert.ok(applied.stdout.includes(sentence), applied.stdout.join("\n"));
+  });
+
+  it("always says how many rows point at nothing, and what to do when it is not 0", async () => {
+    const { db } = await scene();
+    const clean = await command(db, []).result;
+    db.insert("AuditLog", { actorId: "an-account-that-does-not-exist", action: "a", targetType: "system" });
+
+    const { stdout } = await command(db, []).result;
+
+    assert.ok(clean.stdout.includes("0 rows point at an account or a class that does not exist."), clean.stdout.join("\n"));
+    assert.ok(stdout.includes("1 row points at an account or a class that does not exist. The list `rowsPointingAtNothing` above says in which column. After an apply this must be 0. If it is not, stop and ask a developer."), stdout.join("\n"));
+  });
+
+  it("names each kind of row it keeps that still mentions the demo, and stays quiet about a kind with none", async () => {
+    const { db, demo, real } = await scene();
+    const quiet = await command(db, []).result;
+    db.insert("SystemConfig", { key: "connect_enabled_classes", value: JSON.stringify([demo.classId]) });
+    db.insert("Notification", { studentId: real.staffId, type: "wellbeing", title: "Wellbeing check-in needed", body: "dm- student Name may need support." });
+    db.insert("Opportunity", { title: "t", company: "c", sourceJobLeadId: "dm-JobLead" });
+
+    const { stdout } = await command(db, []).result;
+
+    for (const line of [
+      "1 program setting holds the id of the demo class. This tool does not change it.",
+      "1 notification to staff with no demo mark holds the name of a demo student. This tool does not delete it.",
+      "1 opportunity listing was copied from a job lead of the demo class. This tool does not delete it.",
+    ]) {
+      assert.ok(stdout.includes(line), `${line}\n${stdout.join("\n")}`);
+    }
+    assert.equal(quiet.stdout.some((line) => /program setting|notification to staff|opportunity listing/.test(line)), false);
+  });
+
   it("gives a preview with no refusal the number to pass to the apply", async () => {
     const { db } = await scene();
 

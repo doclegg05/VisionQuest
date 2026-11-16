@@ -31,9 +31,13 @@ import {
   type CloseoutClient, type CloseoutPlan, type CloseoutTx, type DemoEnv, type Ids, type Run, type Where,
 } from "./closeout.core";
 import { keptRowsThatWouldBeBlanked, recentDemoActivity, recordsAboutOthers, setNullLinksInto, type SetNullLink } from "./closeout.guards";
+import {
+  auditRowsByOtherActors, countLeftBehind, countOrphans, isForeignKey, storageFolders,
+  type LeftBehind, type OrphanCounts, type SoftRef,
+} from "./closeout.leftovers";
 import type { LocalSchema } from "./closeout.local";
 import { refusal, type Refusal, type RefusalCode } from "./closeout.report";
-import { readServerFacts, refuseFilteredReads, tryCreateLock, type CloseoutTarget, type ServerFacts } from "./closeout.server";
+import { jobIdsNaming, readServerFacts, refuseFilteredReads, tryCreateLock, type CloseoutTarget, type ServerFacts } from "./closeout.server";
 
 export { tableOf, type CloseoutClient, type CloseoutPlan, type CloseoutTx, type Where } from "./closeout.core";
 export { REFUSALS, type Refusal, type RefusalCode } from "./closeout.report";
@@ -64,8 +68,8 @@ export const markedDemoAccountsRule: SelectionRule = async (tx) => {
 
 export interface DeleteStep {
   readonly model: Prisma.ModelName;
-  /** Which ids the step is given: the plan's accounts or its classes. */
-  readonly scope: "account" | "class";
+  /** Which ids the step is given: the plan's accounts, its classes or its queued jobs. */
+  readonly scope: "account" | "class" | "job";
   /** The column that holds the id, or null for a row reached through its parent. */
   readonly column: string | null;
   readonly where: (ids: Ids) => Where;
@@ -172,6 +176,13 @@ const CLASS_STEPS: readonly DeleteStep[] = [
   ofClass("AuditLog", "targetId"), // no foreign key
 ];
 
+/**
+ * Jobs whose payload names a planned account. The payload is JSON text with no
+ * foreign key, so the ids come from one statement in closeout.server.ts and
+ * the rows are then deleted by id like any other.
+ */
+const JOB_STEPS: readonly DeleteStep[] = [{ model: "BackgroundJob", scope: "job", column: "id", where: inList("id") }];
+
 const CLASS_ROOT: DeleteStep = ofClass("SpokesClass", "id");
 /** The marker is repeated here so this statement can never remove an unmarked account. */
 const ACCOUNT_ROOT: DeleteStep = {
@@ -179,7 +190,7 @@ const ACCOUNT_ROOT: DeleteStep = {
 };
 
 /** Every removal, in the order it runs. The demo class goes just before the accounts. */
-export const DELETE_STEPS: readonly DeleteStep[] = [...ACCOUNT_STEPS, ...CLASS_STEPS, CLASS_ROOT, ACCOUNT_ROOT];
+export const DELETE_STEPS: readonly DeleteStep[] = [...JOB_STEPS, ...ACCOUNT_STEPS, ...CLASS_STEPS, CLASS_ROOT, ACCOUNT_ROOT];
 
 /** Which rows that name an account are NOT deleted by the plan, and so must not exist. */
 export type Survives =
@@ -278,6 +289,22 @@ export const CLASS_COLUMNS: readonly ClassColumn[] = [
   { model: "AuditLog", column: "targetId" },
 ];
 
+/** Columns that hold more than one kind of id: the column that says which kind, and its values for an account and for a class. */
+const KIND_COLUMNS: Readonly<Record<string, { by: string; account: readonly string[]; class: readonly string[] }>> = {
+  "SageMemory.subjectId": { by: "subjectType", account: ["student", "teacher"], class: ["class"] },
+  "AuditLog.targetId": { by: "targetType", account: ["student"], class: ["class"] },
+  "FormAssignment.targetId": { by: "scope", account: ["student"], class: ["class"] },
+  "SageOperation.actorId": { by: "actorType", account: ["student", "teacher", "admin", "coordinator"], class: [] },
+  "OutboundMessage.toId": { by: "toKind", account: ["student", "staff"], class: [] },
+};
+
+function softRefs(columns: readonly ClassColumn[], points: SoftRef["points"]): SoftRef[] {
+  return columns.filter(({ model, column }) => !isForeignKey(model, column)).map(({ model, column }) => {
+    const kind = KIND_COLUMNS[`${model}.${column}`];
+    return kind ? { model, column, points, when: { column: kind.by, in: kind[points] } } : { model, column, points };
+  });
+}
+
 /**
  * Models with a relation to Student whose rows stay. Each is shared program
  * content that an account can only be the creator of. The tool deletes none of
@@ -345,8 +372,15 @@ export interface CloseoutPreview {
   };
   /** Rows that would go, by model. Every model a step deletes from is listed, zero included. */
   readonly rowsToDelete: Readonly<Record<string, number>>;
-  /** Uploads whose database row goes while the stored file stays in storage. */
+  /** Uploads whose database row goes while the stored file stays in storage, and the folders they are in. */
   readonly uploadedFilesLeftInStorage: number;
+  readonly storageFoldersLeftInStorage: number;
+  /** Rows the tool keeps that still mention the demo. See closeout.leftovers.ts. */
+  readonly leftBehind: LeftBehind;
+  /** Audit rows that go with the demo data although a person with no demo mark made them. */
+  readonly auditRowsToDeleteByUnmarkedActors: number;
+  /** Rows that point at an account or a class that does not exist. Must read 0 after an apply. */
+  readonly rowsPointingAtNothing: OrphanCounts;
 }
 
 interface OutcomeBase {
@@ -405,7 +439,8 @@ class CloseoutRefused extends Error {
   }
 }
 
-const idsFor = (run: Run, scope: DeleteStep["scope"]): Ids => (scope === "account" ? run.plan.accountIds : run.plan.classIds);
+const SCOPE_IDS = { account: "accountIds", class: "classIds", job: "jobIds" } as const satisfies Record<DeleteStep["scope"], keyof CloseoutPlan>;
+const idsFor = (run: Run, scope: DeleteStep["scope"]): Ids => run.plan[SCOPE_IDS[scope]];
 
 /** The ids of the rows the steps delete from one model, each once. The model must have an `id` column. */
 async function plannedIds(run: Run, model: string): Promise<ReadonlySet<string>> {
@@ -561,6 +596,10 @@ async function survey(run: Run, gate: Gate): Promise<{ preview: CloseoutPreview;
     ...people,
     rowsToDelete,
     uploadedFilesLeftInStorage: rowsToDelete.FileUpload ?? 0,
+    storageFoldersLeftInStorage: await storageFolders(run),
+    leftBehind: await countLeftBehind(run),
+    auditRowsToDeleteByUnmarkedActors: await auditRowsByOtherActors(run),
+    rowsPointingAtNothing: await countOrphans(run.tx, SOFT_REFS),
   };
   return { preview, refusals: await prewriteRefusals(run, gate, people.unmarked.enrolledInDemoClass) };
 }
@@ -582,6 +621,12 @@ const ACCOUNT_COLUMNS: readonly ClassColumn[] = [
   ...GUARDED_REFS.map((ref) => ({ model: ref.model, column: ref.column })),
 ];
 
+/**
+ * Every account column and class column that has no foreign key, so the
+ * database lets it point at a row that is gone. The preview counts such rows.
+ */
+export const SOFT_REFS: readonly SoftRef[] = [...softRefs(ACCOUNT_COLUMNS, "account"), ...softRefs(CLASS_COLUMNS, "class")];
+
 /** Rows that still hold one of these ids in any column that could. */
 async function rowsStillNaming(run: Run, columns: readonly ClassColumn[], ids: Ids): Promise<number> {
   let total = 0;
@@ -598,13 +643,28 @@ function unlistedChanges(before: Record<string, number>, after: Record<string, n
   return Object.keys(before).reduce((sum, model) => sum + Math.abs(before[model] - after[model] - (planned[model] ?? 0)), 0);
 }
 
+/** What the closeout's own audit entry keeps: counts and the migration name, and no id. */
+function auditMetadata(run: Run, preview: CloseoutPreview, newestMigration: string | null): Record<string, unknown> {
+  return {
+    accounts: run.plan.accountIds.length,
+    classes: run.plan.classIds.length,
+    jobs: run.plan.jobIds.length,
+    rows: Object.values(preview.rowsToDelete).reduce((sum, count) => sum + count, 0),
+    byModel: preview.rowsToDelete,
+    filesLeftInStorage: preview.uploadedFilesLeftInStorage,
+    storageFoldersLeftInStorage: preview.storageFoldersLeftInStorage,
+    newestMigration,
+    auditRowsByUnmarkedActors: preview.auditRowsToDeleteByUnmarkedActors,
+  };
+}
+
 /**
  * Deletes the plan. Runs inside the caller's transaction: a refusal or any
  * other throw from here rolls every statement back.
  */
-async function applyPlan(run: Run, preview: CloseoutPreview): Promise<AppliedCounts> {
+async function applyPlan(run: Run, preview: CloseoutPreview, newestMigration: string | null): Promise<AppliedCounts> {
   const before = await tableCounts(run.tx);
-  for (const step of [...ACCOUNT_STEPS, ...CLASS_STEPS]) await deleteStep(run, step);
+  for (const step of [...JOB_STEPS, ...ACCOUNT_STEPS, ...CLASS_STEPS]) await deleteStep(run, step);
   refuseIf(await rowsStillNaming(run, CLASS_COLUMNS, run.plan.classIds), "rows_left_pointing", preview);
   await deleteStep(run, CLASS_ROOT);
   refuseIf(await rowsStillNaming(run, ACCOUNT_COLUMNS, run.plan.accountIds), "rows_left_pointing", preview);
@@ -621,12 +681,11 @@ async function applyPlan(run: Run, preview: CloseoutPreview): Promise<AppliedCou
   if (remaining.markedAccounts > 0 || remaining.rowsPointingAtDeleted > 0) {
     throw new Error("Demo rows remain after the deletion. The transaction is rolled back.");
   }
-  const rows = Object.values(preview.rowsToDelete).reduce((sum, count) => sum + count, 0);
   await tableOf(run.tx, "AuditLog").create({
     data: {
       actorRole: "owner", action: "demo.closeout", targetType: "demo",
       summary: "Demo closeout deleted the marked demo accounts, the demo class and their rows.",
-      metadata: JSON.stringify({ accounts: run.plan.accountIds.length, classes: run.plan.classIds.length, rows }),
+      metadata: JSON.stringify(auditMetadata(run, preview, newestMigration)),
     },
   });
   // The preview's counts are the deleted counts: the row-count check above
@@ -649,13 +708,14 @@ async function inTransaction(tx: CloseoutTx, options: CloseoutOptions): Promise<
   if (unreadable.length > 0) return { kind: "unreadable", target, refusals: unreadable };
 
   const selection = await (options.rule ?? markedDemoAccountsRule)(tx);
-  const run: Run = { tx, plan: { ...selection, jobIds: [] }, chunk: options.chunkSize ?? ID_CHUNK, now: server.now };
+  const chunk = options.chunkSize ?? ID_CHUNK;
+  const run: Run = { tx, plan: { ...selection, jobIds: await jobIdsNaming(tx, selection.accountIds, chunk) }, chunk, now: server.now };
   const countDiffers = options.apply && options.expectAccounts !== run.plan.accountIds.length;
   const { preview, refusals } = await survey(run, { env: options.env ?? process.env, lockFree, countDiffers });
   if (!options.apply) return { kind: "preview", target, preview, refusals };
   if (refusals.length > 0) return { kind: "refused", target, preview, refusals };
   try {
-    return { kind: "applied", target, preview, refusals: [], ...(await applyPlan(run, preview)) };
+    return { kind: "applied", target, preview, refusals: [], ...(await applyPlan(run, preview, server.newestMigration)) };
   } catch (error) {
     if (error instanceof CloseoutRefused) throw new CloseoutRefused(error.refused, error.preview, target);
     throw error;

@@ -526,6 +526,9 @@ async function seedSoftReferences(seeder: UniverseSeeder): Promise<void> {
   await seeder.extra("FormAssignment", { assignedById: staffId, scope: "student", targetId: studentId });
   await seeder.extra("FormAssignment", { assignedById: staffId, scope: "class", targetId: classId });
   await seeder.extra("GrantKpiSnapshot", { classId });
+  // A queued job and a finished one that name the student in their payload, as `enqueueJob` writes it.
+  await seeder.extra("BackgroundJob", { payload: JSON.stringify({ studentId }), status: "pending" });
+  await seeder.extra("BackgroundJob", { payload: JSON.stringify({ studentId, conversationId: `${seeder.options.prefix}Conversation` }), status: "completed" });
   const memory = (id: string, subjectType: string, subjectId: string) => seeder.extra("SageMemory", { id, subjectType, subjectId });
   const { prefix } = seeder.options;
   await memory(`${prefix}memory-student`, "student", studentId);

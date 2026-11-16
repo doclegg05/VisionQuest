@@ -205,18 +205,15 @@ describe("demo closeout apply", () => {
     }
   });
 
-  it("records the closeout in the audit log with counts only", async () => {
+  it("records the closeout in the audit log once, with no actor and no target", async () => {
+    // What the entry's metadata holds is checked in closeout.leftovers.test.ts.
     const { db } = await scene();
 
-    const outcome = await apply(db);
+    await apply(db);
 
-    const [entry, ...others] = db.rows("AuditLog").filter((row) => row.action === "demo.closeout");
-    assert.equal(others.length, 0);
-    assert.equal(entry.actorId, null);
-    assert.equal(entry.targetId, null);
-    const rows = Object.values(appliedOf(outcome).deleted).reduce((sum, count) => sum + count, 0);
-    assert.ok(rows > 70);
-    assert.deepEqual(JSON.parse(String(entry.metadata)), { accounts: 2, classes: 1, rows });
+    const entries = db.rows("AuditLog").filter((row) => row.action === "demo.closeout");
+    assert.equal(entries.length, 1);
+    assert.deepEqual([entries[0].actorId, entries[0].targetId, entries[0].actorRole], [null, null, "owner"]);
   });
 
   it("does nothing the second time", async () => {

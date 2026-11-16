@@ -102,6 +102,14 @@ export interface ReportCounts {
     readonly publicCredentialPagesSwitchedOn: number;
   };
   readonly rowsToDelete: Readonly<Record<string, number>>;
+  readonly uploadedFilesLeftInStorage: number;
+  readonly storageFoldersLeftInStorage: number;
+  readonly leftBehind: {
+    readonly settingsNamingDemoClass: number;
+    readonly staffNotificationsNamingDemoStudents: number;
+    readonly opportunitiesFromDemoJobLeads: number;
+  };
+  readonly rowsPointingAtNothing: { readonly total: number };
 }
 
 function markedLine(counts: ReportCounts, applied: boolean): string {
@@ -131,7 +139,29 @@ export function leftBehindLines(counts: ReportCounts): string[] {
   }
   if (pages === 1) lines.push("1 public credential page of an account with no demo mark is switched on. Anyone who has its address can open it. This tool does not change it.");
   if (pages > 1) lines.push(`${pages} public credential pages of accounts with no demo mark are switched on. Anyone who has an address can open that page. This tool does not change them.`);
+  return [...lines, ...keptRowLines(counts), ...storageLines(counts), orphanLine(counts.rowsPointingAtNothing.total)];
+}
+
+/** Rows the tool keeps that still mention the demo. A kind with none is not mentioned. */
+function keptRowLines(counts: ReportCounts): string[] {
+  const { settingsNamingDemoClass: settings, staffNotificationsNamingDemoStudents: notes, opportunitiesFromDemoJobLeads: listings } = counts.leftBehind;
+  const lines: string[] = [];
+  if (settings > 0) lines.push(`${many(settings, "program setting holds", "program settings hold")} the id of the demo class. This tool does not change ${settings === 1 ? "it" : "them"}.`);
+  if (notes > 0) lines.push(`${many(notes, "notification to staff with no demo mark holds", "notifications to staff with no demo mark hold")} the name of a demo student. This tool does not delete ${notes === 1 ? "it" : "them"}.`);
+  if (listings > 0) lines.push(`${many(listings, "opportunity listing was", "opportunity listings were")} copied from a job lead of the demo class. This tool does not delete ${listings === 1 ? "it" : "them"}.`);
   return lines;
+}
+
+function storageLines(counts: ReportCounts): string[] {
+  const files = counts.uploadedFilesLeftInStorage;
+  if (files === 0) return [];
+  const where = `${many(files, "uploaded file", "uploaded files")} in ${many(counts.storageFoldersLeftInStorage, "storage folder", "storage folders")}`;
+  return [`${where} ${files === 1 ? "belongs" : "belong"} to the marked accounts. They may hold documents that real visitors uploaded. This tool deletes their database rows and does not remove the files. Removing the files is a separate step that is not built yet.`];
+}
+
+function orphanLine(orphans: number): string {
+  if (orphans === 0) return "0 rows point at an account or a class that does not exist.";
+  return `${many(orphans, "row points", "rows point")} at an account or a class that does not exist. The list \`rowsPointingAtNothing\` above says in which column. After an apply this must be 0. If it is not, stop and ask a developer.`;
 }
 
 /** The sentences under a preview: what would go, what stays, and how to apply. */
