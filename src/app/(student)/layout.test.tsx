@@ -17,6 +17,9 @@ let questionKeys: string[];
 // Scopes of the student's open ConsentRecord rows (the Sage notice is one).
 let consentScopes: string[];
 const CURRENT_NOTICE = `sage_notice:${SAGE_NOTICE_VERSION}`;
+// How many times each gate asked the database.
+let questionReads = 0;
+let noticeReads = 0;
 
 mock.module("@/lib/auth", { exports: { getSession: async () => session } });
 
@@ -35,13 +38,15 @@ mock.module("@/lib/db", {
       progression: { findUnique: async () => null },
       orientationProgress: { count: async () => 0 },
       securityQuestionAnswer: {
-        findMany: async () => questionKeys.map((questionKey) => ({ questionKey })),
+        findMany: async () => { questionReads += 1; return questionKeys.map((questionKey) => ({ questionKey })); },
       },
       consentRecord: {
-        findFirst: async ({ where }: { where: { studentId: string; scope: string; revokedAt: null } }) =>
-          where.studentId === session?.id && where.revokedAt === null && consentScopes.includes(where.scope)
+        findFirst: async ({ where }: { where: { studentId: string; scope: string; revokedAt: null } }) => {
+          noticeReads += 1;
+          return where.studentId === session?.id && where.revokedAt === null && consentScopes.includes(where.scope)
             ? { id: "ack" }
-            : null,
+            : null;
+        },
       },
     },
   },
@@ -57,9 +62,20 @@ mock.module("@/components/progression/ProgressionProvider", {
 });
 
 let Layout: typeof import("./layout").default;
+let forgetStudentGates: typeof import("@/lib/dashboard/one-time-gates").forgetStudentGates;
 
 before(async () => {
   Layout = (await import("./layout")).default;
+  ({ forgetStudentGates } = await import("@/lib/dashboard/one-time-gates"));
+});
+
+// A satisfied gate is remembered for its student (src/lib/dashboard/one-time-gates.ts).
+// Every case below is its own student who happens to share the id "stu-1", so
+// each starts with nothing remembered.
+beforeEach(() => {
+  forgetStudentGates("stu-1");
+  questionReads = 0;
+  noticeReads = 0;
 });
 
 async function redirectTarget(): Promise<string | null> {
@@ -176,5 +192,55 @@ describe("student layout Sage notice gate", () => {
 
     session = { ...session!, role: "coordinator" };
     assert.equal(await redirectTarget(), "/coordinator");
+  });
+});
+
+// Both gates are one-time. Once a student is past one, the layout must stop
+// paying a database read for it on every page; until then it must keep asking,
+// so the student gets in on the first request after they satisfy it.
+describe("student layout one-time gates, once satisfied", () => {
+  beforeEach(() => {
+    session = { id: "stu-1", studentId: "student1", displayName: "Test Student", role: "student" };
+    questionKeys = SECURITY_QUESTIONS.map((question) => question.key);
+    consentScopes = [CURRENT_NOTICE];
+  });
+
+  it("does not ask the database about either gate again on the next page", async () => {
+    assert.equal(await redirectTarget(), null);
+    assert.deepEqual([questionReads, noticeReads], [1, 1]);
+
+    assert.equal(await redirectTarget(), null);
+    assert.equal(await redirectTarget(), null);
+    assert.deepEqual([questionReads, noticeReads], [1, 1]);
+  });
+
+  it("asks about the notice on every page until it is acknowledged, then lets the student in at once", async () => {
+    consentScopes = [];
+    assert.equal(await redirectTarget(), "/sage-notice");
+    assert.equal(await redirectTarget(), "/sage-notice");
+    assert.equal(noticeReads, 2);
+
+    consentScopes = [CURRENT_NOTICE];
+    assert.equal(await redirectTarget(), null);
+  });
+
+  it("asks about recovery questions on every page until they are set, then lets the student in at once", async () => {
+    questionKeys = [];
+    assert.equal(await redirectTarget(), "/recovery-setup");
+    assert.equal(await redirectTarget(), "/recovery-setup");
+    assert.equal(questionReads, 2);
+
+    questionKeys = SECURITY_QUESTIONS.map((question) => question.key);
+    assert.equal(await redirectTarget(), null);
+  });
+
+  it("does not let a second student past on the first student's answers", async () => {
+    assert.equal(await redirectTarget(), null);
+
+    session = { id: "stu-2", studentId: "student2", displayName: "Other Student", role: "student" };
+    questionKeys = [];
+    consentScopes = [];
+    assert.equal(await redirectTarget(), "/sage-notice");
+    forgetStudentGates("stu-2");
   });
 });

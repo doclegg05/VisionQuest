@@ -1,12 +1,11 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getRoleHomePath } from "@/lib/role-home";
-import { prisma } from "@/lib/db";
 import { parseState, createInitialState } from "@/lib/progression/engine";
 import { computeNavPhase, type NavPhase } from "@/lib/nav-progression";
 import { needsRecoverySetup } from "@/lib/security-questions";
-import { hasAcknowledgedSageNotice } from "@/lib/consent";
 import { needsSageNotice, SAGE_NOTICE_ACK_PATH, SAGE_NOTICE_VERSION } from "@/lib/about-sage/notice";
+import { readRecoveryQuestionKeys, readSageNoticeAcknowledged } from "@/lib/dashboard/one-time-gates";
 import { studentRequestReads } from "@/lib/dashboard/request-reads";
 import NavBar from "@/components/ui/NavBar";
 import NotificationProvider from "@/components/ui/NotificationProvider";
@@ -30,16 +29,15 @@ export default async function StudentLayout({
 
   // The nav phase needs three rows the page below often needs too. They come
   // from the request's shared reads, so the page does not read them again.
+  // The two gate reads are remembered once satisfied, and asked of the
+  // database on every request until then (src/lib/dashboard/one-time-gates.ts).
   const reads = await studentRequestReads(session.id);
-  const [goalCount, progression, orientationDone, securityKeys, noticeAcknowledged] = await Promise.all([
+  const [goalCount, progression, orientationDone, questionKeys, noticeAcknowledged] = await Promise.all([
     reads.planningGoalCount(),
     reads.progression(),
     reads.orientationDoneCount(),
-    prisma.securityQuestionAnswer.findMany({
-      where: { studentId: session.id },
-      select: { questionKey: true },
-    }),
-    hasAcknowledgedSageNotice(session.id, SAGE_NOTICE_VERSION),
+    readRecoveryQuestionKeys(session.id),
+    readSageNoticeAcknowledged(session.id, SAGE_NOTICE_VERSION),
   ]);
 
   // One-time Sage notice gate (H6): a student reads what Sage keeps and who
@@ -56,10 +54,7 @@ export default async function StudentLayout({
   // Force setup before any student page renders (the setup route is outside
   // this layout's group, so this redirect cannot loop). Demo accounts have no
   // password to forget, so they skip it.
-  if (needsRecoverySetup({
-    demoAccount: session.demoAccount,
-    questionKeys: securityKeys.map((k) => k.questionKey),
-  })) {
+  if (needsRecoverySetup({ demoAccount: session.demoAccount, questionKeys })) {
     redirect("/recovery-setup");
   }
 

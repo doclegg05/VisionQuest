@@ -73,8 +73,12 @@ import { DASHBOARD_FIXTURES, SESSION_COOKIE, sessionToken } from "./dashboard-fi
 const DASHBOARD_APP_QUERIES_COLD = 34;
 /** The session lookup and its revocation check; both cached for seconds. */
 const DASHBOARD_ADMIN_QUERIES_COLD = 2;
-/** Nothing on the app client is cached today, so warm equals cold. */
-const DASHBOARD_APP_QUERIES_WARM = 34;
+/**
+ * F2 step 3: the two one-time gates (recovery questions, Sage notice) are
+ * remembered once satisfied, so a warm render skips both reads: 34 to 32.
+ * A new process still asks once, so the cold count does not move.
+ */
+const DASHBOARD_APP_QUERIES_WARM = 32;
 const DASHBOARD_ADMIN_QUERIES_WARM = 0;
 /** [app, admin] nested relation loads, counted only below a level that returned rows. */
 const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
@@ -84,7 +88,8 @@ const DASHBOARD_NESTED_LOADS_COLD: [number, number] = [3, 0];
  * 167 before F2. Step 2: 139 (seven fewer app calls at 4 round trips each).
  */
 const DASHBOARD_ROUND_TRIPS_COLD = 139;
-const DASHBOARD_ROUND_TRIPS_WARM = 137;
+/** 165 before F2. Step 2: 137. Step 3: 129 (the two gate reads). */
+const DASHBOARD_ROUND_TRIPS_WARM = 129;
 /** "file › function" -> [app, admin] for the cold render. */
 const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/session-revocation.ts › (anonymous)": [0, 1],
@@ -95,7 +100,8 @@ const DASHBOARD_COLD_BY_FUNCTION: Record<string, [number, number]> = {
   "src/lib/dashboard/request-reads.ts › readOrientationDoneCount": [1, 0],
   "src/lib/dashboard/request-reads.ts › readResume": [1, 0],
   "src/lib/dashboard/request-reads.ts › readApplicationCount": [1, 0],
-  "src/app/(student)/layout.tsx › StudentLayout": [1, 0],
+  // The two one-time gates. A satisfied answer is remembered, so these are cold-only.
+  "src/lib/dashboard/one-time-gates.ts › findRecoveryQuestionKeys": [1, 0],
   "src/lib/consent.ts › hasAcknowledgedSageNotice": [1, 0],
   "src/app/(student)/dashboard/page.tsx › DashboardPage": [1, 0],
   "src/lib/progression/fetch-readiness-data.ts › fetchStudentReadinessData": [5, 0],
