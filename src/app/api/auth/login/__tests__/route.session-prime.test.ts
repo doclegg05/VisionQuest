@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { before, beforeEach, describe, it, mock } from "node:test";
-import { mockRequest } from "@/lib/test-helpers";
+import { NextRequest } from "next/server";
 
 // ---------------------------------------------------------------------------
 // Sign-in primes the session cache (readiness F1)
@@ -135,7 +135,11 @@ function freshAccount(overrides: Partial<AccountRow> = {}): AccountRow {
 
 async function signIn(row: AccountRow, password: string = PASSWORD): Promise<number> {
   const res = await loginRoute.POST(
-    mockRequest("/api/auth/login", { method: "POST", body: { studentId: row.studentId, password } }) as never,
+    new NextRequest("http://localhost:3000/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ studentId: row.studentId, password }),
+      headers: { "Content-Type": "application/json" },
+    }),
   );
   return res.status;
 }

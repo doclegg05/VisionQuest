@@ -46,6 +46,29 @@ export interface ResetLinkRow {
 
 type Columns = Readonly<Record<string, unknown>>;
 
+interface WhereArgs {
+  where: Columns;
+}
+
+interface WriteArgs extends WhereArgs {
+  data: Columns;
+}
+
+/** Where account reads come from and where account writes go. */
+interface AccountView {
+  rows(): AccountRow[];
+  put(row: AccountRow): Promise<void>;
+}
+
+/** Everything the stand-in holds. Only committed rows live here. */
+interface Store {
+  readonly accounts: Map<string, AccountRow>;
+  readonly revokedTokens: Set<string>;
+  resetLinks: ResetLinkRow[];
+  /** Armed by the test; run once, at the last moment before a write is visible. */
+  beforeCommit: (() => Promise<void>) | null;
+}
+
 function isColumns(value: unknown): value is Columns {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
 }
@@ -80,20 +103,6 @@ function withChanges(row: AccountRow, data: Columns): AccountRow {
   return { ...row, ...rest, sessionVersion: next };
 }
 
-/** Where account reads come from and where account writes go. */
-interface AccountView {
-  rows(): AccountRow[];
-  put(row: AccountRow): Promise<void>;
-}
-
-interface WhereArgs {
-  where: Columns;
-}
-
-interface WriteArgs extends WhereArgs {
-  data: Columns;
-}
-
 function studentTable(view: AccountView) {
   const find = (where: Columns): AccountRow | null => view.rows().find((row) => matches(row, where)) ?? null;
   const copyOf = (row: AccountRow | null): AccountRow | null => (row ? { ...row } : null);
@@ -115,99 +124,108 @@ function studentTable(view: AccountView) {
   };
 }
 
-export function createFakeDatabase() {
-  const accounts = new Map<string, AccountRow>();
-  let resetLinks: ResetLinkRow[] = [];
-  const revokedTokens = new Set<string>();
-  let beforeCommit: (() => Promise<void>) | null = null;
-
-  /** Runs the armed callback once, at the last moment before a write is visible. */
-  async function lastMomentBeforeCommit(): Promise<void> {
-    const land = beforeCommit;
-    beforeCommit = null;
-    if (land) await land();
-  }
-
-  function tables(view: AccountView) {
-    return {
-      student: studentTable(view),
-      passwordResetToken: {
-        findUnique: async ({ where }: WhereArgs) => {
-          const link = resetLinks.find((row) => matches(row, where));
-          if (!link) return null;
-          const student = accounts.get(link.studentId);
-          return { ...link, student: student ? { ...student } : null };
-        },
-        updateMany: async ({ where, data }: WriteArgs) => {
-          const hits = resetLinks.filter((row) => matches(row, where));
-          resetLinks = resetLinks.map((row) => (hits.includes(row) ? { ...row, ...data } : row));
-          return { count: hits.length };
-        },
-        deleteMany: async ({ where }: WhereArgs) => {
-          const kept = resetLinks.filter((row) => !matches(row, where));
-          const count = resetLinks.length - kept.length;
-          resetLinks = kept;
-          return { count };
-        },
-      },
-      sageConfirmationUse: {
-        findUnique: async ({ where }: WhereArgs) =>
-          typeof where.tokenHash === "string" && revokedTokens.has(where.tokenHash)
-            ? { tokenHash: where.tokenHash }
-            : null,
-        create: async ({ data }: { data: { tokenHash: string } }) => {
-          revokedTokens.add(data.tokenHash);
-          return data;
-        },
-      },
-    };
-  }
-
-  /** A write outside a transaction commits on its own. */
-  const committed: AccountView = {
-    rows: () => [...accounts.values()],
-    put: async (row) => {
-      await lastMomentBeforeCommit();
-      accounts.set(row.id, row);
+function resetLinkTable(store: Store) {
+  return {
+    findUnique: async ({ where }: WhereArgs) => {
+      const link = store.resetLinks.find((row) => matches(row, where));
+      if (!link) return null;
+      const student = store.accounts.get(link.studentId);
+      return { ...link, student: student ? { ...student } : null };
+    },
+    updateMany: async ({ where, data }: WriteArgs) => {
+      const hits = store.resetLinks.filter((row) => matches(row, where));
+      store.resetLinks = store.resetLinks.map((row) => (hits.includes(row) ? { ...row, ...data } : row));
+      return { count: hits.length };
+    },
+    deleteMany: async ({ where }: WhereArgs) => {
+      const kept = store.resetLinks.filter((row) => !matches(row, where));
+      const count = store.resetLinks.length - kept.length;
+      store.resetLinks = kept;
+      return { count };
     },
   };
+}
 
-  async function transaction(work: unknown): Promise<unknown> {
-    // The array form: each statement was issued on its own, above.
-    if (Array.isArray(work)) return Promise.all(work);
-    if (typeof work !== "function") throw new Error("This stand-in does not know that $transaction form");
+function revocationTable(revokedTokens: Set<string>) {
+  return {
+    findUnique: async ({ where }: WhereArgs) =>
+      typeof where.tokenHash === "string" && revokedTokens.has(where.tokenHash) ? { tokenHash: where.tokenHash } : null,
+    create: async ({ data }: { data: { tokenHash: string } }) => {
+      revokedTokens.add(data.tokenHash);
+      return data;
+    },
+  };
+}
 
-    const written = new Map<string, AccountRow>();
-    const inTransaction: AccountView = {
-      rows: () => [...accounts.values()].map((row) => written.get(row.id) ?? row),
-      put: async (row) => {
-        written.set(row.id, row);
-      },
-    };
-    const result: unknown = await work(tables(inTransaction));
-    await lastMomentBeforeCommit();
-    for (const row of written.values()) accounts.set(row.id, row);
-    return result;
-  }
+function tables(store: Store, view: AccountView) {
+  return {
+    student: studentTable(view),
+    passwordResetToken: resetLinkTable(store),
+    sageConfirmationUse: revocationTable(store.revokedTokens),
+  };
+}
+
+/** Runs the armed callback once, at the last moment before a write is visible. */
+async function lastMomentBeforeCommit(store: Store): Promise<void> {
+  const land = store.beforeCommit;
+  store.beforeCommit = null;
+  if (land) await land();
+}
+
+/** A write outside a transaction commits on its own. */
+function committedView(store: Store): AccountView {
+  return {
+    rows: () => [...store.accounts.values()],
+    put: async (row) => {
+      await lastMomentBeforeCommit(store);
+      store.accounts.set(row.id, row);
+    },
+  };
+}
+
+/** `$transaction`: the callback's account writes become visible together, when it returns. */
+async function runTransaction(store: Store, work: unknown): Promise<unknown> {
+  // The array form: each statement was already issued on its own.
+  if (Array.isArray(work)) return Promise.all(work);
+  if (typeof work !== "function") throw new Error("This stand-in does not know that $transaction form");
+
+  const written = new Map<string, AccountRow>();
+  const inTransaction: AccountView = {
+    rows: () => [...store.accounts.values()].map((row) => written.get(row.id) ?? row),
+    put: async (row) => {
+      written.set(row.id, row);
+    },
+  };
+  const result: unknown = await work(tables(store, inTransaction));
+  await lastMomentBeforeCommit(store);
+  for (const row of written.values()) store.accounts.set(row.id, row);
+  return result;
+}
+
+export function createFakeDatabase() {
+  const store: Store = { accounts: new Map(), revokedTokens: new Set(), resetLinks: [], beforeCommit: null };
 
   return {
     /** What both `prisma` and `prismaAdmin` are in the test. */
-    client: { ...tables(committed), $transaction: transaction },
+    client: {
+      ...tables(store, committedView(store)),
+      $transaction: (work: unknown) => runTransaction(store, work),
+    },
     addAccount(row: AccountRow): AccountRow {
-      accounts.set(row.id, row);
+      store.accounts.set(row.id, row);
       return row;
     },
     account(id: string): AccountRow {
-      const row = accounts.get(id);
+      const row = store.accounts.get(id);
       if (!row) throw new Error("The test asked for an account it never made");
       return { ...row };
     },
     addResetLink(link: ResetLinkRow): void {
-      resetLinks = [...resetLinks, link];
+      store.resetLinks = [...store.resetLinks, link];
     },
     /** Arms `land` to run once, just before the next account write commits. */
     beforeNextCommit(land: () => Promise<void>): void {
-      beforeCommit = land;
+      store.beforeCommit = land;
     },
   };
 }
