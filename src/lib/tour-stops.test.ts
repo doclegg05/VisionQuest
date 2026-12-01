@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { ROUTE_SEGMENTS } from "@/lib/route-segments.generated";
+import { PLAIN_LANGUAGE_IDEAL_GRADE, assessReadability } from "@/lib/sage/readability";
+import { TOUR_STOPS } from "./tour-stops";
+
+/**
+ * The welcome tour's stops (FS2, decision V1). The order is the order a new
+ * student lives the program in, and the tour ends at orientation, so the
+ * list itself is the product decision these tests pin.
+ */
+
+const STUDENT_APP = path.join(process.cwd(), "src", "app", "(student)");
+
+function sentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+describe("TOUR_STOPS", () => {
+  it("has at most six stops", () => {
+    assert.ok(TOUR_STOPS.length > 0 && TOUR_STOPS.length <= 6, `got ${TOUR_STOPS.length}`);
+  });
+
+  it("walks the program in the order a student lives it, starting with orientation", () => {
+    assert.deepEqual(
+      TOUR_STOPS.map((stop) => stop.route),
+      ["/orientation", "/career", "/chat", "/learning", "/portfolio", "/jobs"],
+    );
+  });
+
+  it("gives every stop a unique id", () => {
+    const ids = TOUR_STOPS.map((stop) => stop.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  it("gives every stop one heading and exactly two short sentences", () => {
+    for (const stop of TOUR_STOPS) {
+      assert.ok(stop.heading.trim().length > 0, `${stop.id} has no heading`);
+      const parts = sentences(stop.body);
+      assert.equal(parts.length, 2, `${stop.id} body should be two sentences: ${stop.body}`);
+      for (const part of parts) {
+        assert.ok(part.split(/\s+/).length <= 20, `${stop.id} sentence is too long: ${part}`);
+      }
+    }
+  });
+
+  it("gives every stop a drawn icon component, not an emoji", () => {
+    for (const stop of TOUR_STOPS) {
+      assert.notEqual(typeof stop.icon, "string", `${stop.id} icon should be a component`);
+      assert.ok(stop.icon, `${stop.id} has no icon`);
+    }
+  });
+
+  it("tells the student that Sage is an AI and can be wrong", () => {
+    const sage = TOUR_STOPS.find((stop) => stop.route === "/chat");
+    assert.ok(sage, "no stop describes Sage");
+    assert.match(sage.body, /\bAI\b/);
+    assert.match(sage.body, /mistake|wrong/i);
+  });
+
+  it("names a live student route behind every stop", () => {
+    for (const stop of TOUR_STOPS) {
+      const segments = stop.route.split("/").filter(Boolean);
+      assert.ok(segments.length > 0, `${stop.id} route is empty`);
+      for (const segment of segments) {
+        assert.ok(
+          ROUTE_SEGMENTS.includes(segment),
+          `${stop.id}: "${segment}" is not a route segment under src/app`,
+        );
+      }
+      const page = path.join(STUDENT_APP, ...segments, "page.tsx");
+      assert.ok(existsSync(page), `${stop.id}: no student page at ${page}`);
+    }
+  });
+
+  it("reads at or below a sixth-grade level", () => {
+    for (const stop of TOUR_STOPS) {
+      for (const text of [stop.heading, stop.body]) {
+        const result = assessReadability(text, { maxGrade: PLAIN_LANGUAGE_IDEAL_GRADE });
+        if (!result.scorable) continue;
+        assert.ok(
+          result.grade <= PLAIN_LANGUAGE_IDEAL_GRADE,
+          `${stop.id} reads at grade ${result.grade.toFixed(1)}: ${text}`,
+        );
+      }
+    }
+  });
+});
