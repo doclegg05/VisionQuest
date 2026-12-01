@@ -12,7 +12,7 @@ This plan runs under the [deployment readiness plan](2026-11-10-deployment-readi
 
 Six things differ:
 
-1. Sage prompt text and assembly change in SG2, SG11 and FS11 only, each under the `sage-prompt-engineering` skill, with a `SAGE_PROMPT_REVISION` bump and green evals. A task that changes what Sage is given without editing prompt text follows the same skill: IH2b (the alerts staff Sage reads), DB4 (the certification count in the coaching arc) and FS1 (a next-step quote) are the known ones.
+1. Sage prompt text and assembly change in SG2, SG11 and FS11 only, each under the `sage-prompt-engineering` skill, with a `SAGE_PROMPT_REVISION` bump and green evals. A task that changes what Sage is given without editing prompt text follows the same skill: IH2b (the alerts staff Sage reads), DB4 (the certification count in the coaching arc) and SG14 (the goal count in Sage's snapshot) are the known ones. FS1 was checked on 2026-12-01 and changes nothing Sage is given: nothing under `src/lib/sage` imports or quotes the next step.
 2. The orchestrator, never a builder, edits `.claude/`, `CLAUDE.md`, `PRODUCT.md` and `.impeccable.md` for the PM tasks. Britt reviews each diff.
 3. Four readiness tasks are respecified here. IH1 replaces C4, SH1 replaces D4, DB2 carries F4's transaction work, and SG6 is E4. When the new task merges, point the old gate file in `config/readiness/gates/` at the new tests.
 4. Progress is the table at the end of this file. The orchestrator adds one row per merged task, and one `decisions.tsv` row as before.
@@ -79,7 +79,7 @@ Wave 1 changes what the live demo shows on merge. Britt names the day it merges.
 | 0b | DB2 | Only if DB1's first test is red. It then runs before every other wave. | DB1 |
 | 1 | FS2, FS7, FS10, FS1, FS4, FS5, FS6, SH2, SH3 | The first session: safety steps, the tour, then orientation, which unlocks the rest when an instructor approves it. Before the three-student observation. | V1 and V7, decided |
 | 2 | SH1, IH1, IH2b, IH2c, RH1, FS11, FS12, FS8, FS9, SH4 | Student home, instructor home, alert levels, permissions, the ECP draft, signed paperwork on file, copy. | V2, V7a, V7b, V8, and Britt's sign-off on IH2a's table |
-| 3 | SG2, SG1, SG9, SG10, SG11, SG13, SG3, SG5, SG4, SG6, then SG12 if needed | Sage is tested as it is served, reaches the tool-selection floor, and holds up on one host. | V4, decided |
+| 3 | SG2, SG1, SG9, SG10, SG11, SG13, SG14, SG3, SG5, SG4, SG6, then SG12 if needed | Sage is tested as it is served, reaches the tool-selection floor, and holds up on one host. | V4, decided |
 | 4 | DB3, DB4, DB5, DB6, DB7, DB8, TS4a, TS5, TS4b, RH3, RH4, RH5, MON4 | Status values, fresh-deploy safety, tests on the real auth path, then every route, page and Sage tool on the permission table. | RH1 merged and Britt's approval of its table |
 | 5 | DS1, DS2, DS6, DS7, DS5, DS4, DS3 | Shared components and one spelling per token. | Nothing |
 | Any time | PM5, PM1, PM6 | Memory in layers. Orchestrator work, with Britt reviewing each diff. | V6 |
@@ -149,6 +149,7 @@ Columns follow the readiness plan. **Src** is `seen` when the reviewer re-read t
 | SG11 | Tool names and descriptions that a small model can tell apart. | The eval's failures show which tools are confused with which. | pass | The confusion table is in the pull request. Each description has a "Use when" and a "Not when" line. `SAGE_PROMPT_REVISION` is bumped and the evals are green. The score before and after is recorded. | S | SG10 | none |
 | SG12 | Choose the tool, then fill it, in two requests. Only if SG10 and SG11 leave the score under the floor. | Research: a closed-list choice under a schema removes malformed calls, and Ollama's `format` should not share a request with `tools`. | pass | Unit tests cover "none", a valid choice and a refused choice. The eval score and the added latency are recorded. | M | SG11 | none |
 | SG13 | One owner-run script compares models and servers on our own cases. This is also readiness E0 and the bake-off that was never run. | No local-model run has a recorded host. The candidates' published scores are self-reported. | seen | The script writes one artifact under `reports/` with the host recorded, the eval score, and time to first text at 1, 5 and 15 chats, for each model and server pair. Britt runs it. | S | SG1 | none |
+| SG14 | Sage knows about a goal it wrote down. | `src/lib/sage/situational-snapshot.ts:141` counts only `GOAL_PLANNING_STATUSES`, which leaves out `proposed`, the status Sage's own goals are saved with. A student whose only goal is a proposed one gets "No active goals set yet." in Sage's context, and the `no_goals` nudge tells Sage to offer to set a goal together. Found by FS1's builder on 2026-12-01; FS1 fixes the same gap on the student's screens only. | pass | Under the `sage-prompt-engineering` skill: a unit test gives Sage's snapshot a student with one proposed goal and finds the goal described as waiting for the instructor and no `no_goals` nudge. `SAGE_PROMPT_REVISION` is bumped and the gating evals are green. | S | FS1, SG2 | none |
 
 ### Stream DB: data layer
 
