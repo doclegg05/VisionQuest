@@ -13,6 +13,7 @@ import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
 import BrandLockup from "@/components/ui/BrandLockup";
 import { StarterChips } from "./StarterChips";
+import { GoalReceipt, useGoalReceipts } from "./GoalReceipt";
 import type { ChatRole } from "@/lib/chat/commands";
 import { prepareRetry } from "@/lib/chat/send-outcome";
 import { readChatStream, formatToolName, type AgentEventItem } from "./chat-stream";
@@ -191,7 +192,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const [streamingEvents, setStreamingEvents] = useState<AgentEventItem[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
-  const [goalToast, setGoalToast] = useState<string | null>(null);
+  const { receipts: goalReceipts, noteLive: noteGoalReceipt, restore: restoreGoalReceipts } = useGoalReceipts();
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
   const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
   /**
@@ -231,12 +232,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     };
   }, []);
 
-  useEffect(() => {
-    if (!goalToast) return;
-    const timer = setTimeout(() => setGoalToast(null), 4000);
-    return () => clearTimeout(timer);
-  }, [goalToast]);
-
   // The wait words at five seconds, then at two minutes that Stop works (E7); per send.
   useEffect(() => {
     if (!waitingForWord) return;
@@ -271,16 +266,18 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           }))
         );
         setFailedTurn(null);
+        // FS4: a goal Sage wrote down in this chat keeps its receipt after a reload.
+        if (role === "student") void restoreGoalReceipts(data.messages.map((m: { id: string }) => m.id));
       }
     } catch (err) {
       console.error("Failed to load conversation:", err instanceof Error ? err.message : "Unknown error");
     }
     setShowSidebar(false);
-  }, []);
+  }, [role, restoreGoalReceipts]);
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, streamingContent, streamingEvents, scrollToBottom]);
+  }, [messages, streamingContent, streamingEvents, goalReceipts, scrollToBottom]);
 
   useEffect(() => {
     async function loadActiveConversation() {
@@ -352,21 +349,13 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     setShowSidebar(false);
   };
 
-  const pollForGoals = useCallback((prevGoalCount: number) => {
+  /** FS4: a goal Sage writes down leaves a lasting receipt under the reply it followed. */
+  const pollForGoals = useCallback((prevGoalCount: number, replyId: string | null) => {
     cancelGoalPollRef.current?.();
     // A chat response may finish after navigation has already unmounted us.
-    if (!mountedRef.current) return;
-    cancelGoalPollRef.current = startGoalPolling(prevGoalCount, (level) => {
-      const levelLabels: Record<string, string> = {
-        bhag: "Big Hairy Audacious Goal",
-        monthly: "Monthly Goal",
-        weekly: "Weekly Goal",
-        daily: "Daily Goal",
-        task: "Action Task",
-      };
-      setGoalToast(`${levelLabels[level] || level} captured!`);
-    });
-  }, []);
+    if (!mountedRef.current || !replyId) return;
+    cancelGoalPollRef.current = startGoalPolling(prevGoalCount, (level) => noteGoalReceipt(replyId, level));
+  }, [noteGoalReceipt]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
@@ -418,10 +407,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     clearOptimisticGreeting();
   }, [clearOptimisticGreeting]);
 
-  /** A finished turn's bubbles, and its Try again when the reply came back empty or cut off. */
+  /** A finished turn's bubbles, and its Try again when the reply came back empty or cut off. Returns the reply's id. */
   const showTurnResult = useCallback((shown: { messages: ChatMessage[]; failedTurn: FailedTurn | null }) => {
     setMessages((prev) => [...prev, ...shown.messages]);
     if (shown.failedTurn) setFailedTurn(shown.failedTurn);
+    return shown.messages[0]?.id ?? null;
   }, []);
 
   /**
@@ -469,8 +459,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
         });
         const result = await readChatStream(res, turn.handlers);
         const { savedUserMessageId, crisisBlock } = turn.sent();
-        showTurnResult(turnResultMessages({ result, id: `msg-${Date.now()}`, savedUserMessageId, crisisBlock }));
-        pollForGoals(await prevGoalCountPromise);
+        const replyId = showTurnResult(turnResultMessages({ result, id: `msg-${Date.now()}`, savedUserMessageId, crisisBlock }));
+        pollForGoals(await prevGoalCountPromise, replyId);
         setTimeout(() => checkProgression(), 2000); // XP, achievement and level changes
       } catch (err) {
         showSendFailure(err, turn.sent(), text, noteConversation);
@@ -613,6 +603,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                   textId={failedTurn?.messageId === msg.id ? `failed-text-${msg.id}` : undefined}
                 />
                 {msg.events?.length ? <AgentEventList events={msg.events} /> : null}
+                {goalReceipts[msg.id] && <GoalReceipt section={goalReceipts[msg.id]} />}
                 {failedTurn?.messageId === msg.id && (
                   <FailedReplyActions
                     retryRef={retryButtonRef}
@@ -649,15 +640,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             <div ref={messagesEndRef} />
           </div>
         </div>
-
-        {goalToast && (
-          <div className="absolute left-1/2 top-4 z-50 -translate-x-1/2" role="alert">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--toast-celebration-border)] bg-[var(--toast-celebration-bg)] px-4 py-2 text-sm font-semibold text-[var(--toast-celebration-text)] shadow-sm">
-              <CheckCircle size={16} weight="bold" aria-hidden="true" />
-              <span>{goalToast} · +50 XP</span>
-            </div>
-          </div>
-        )}
 
         <ChatInput
           onSend={handleSend}
