@@ -13,6 +13,7 @@ import { isDemoLocalOnlyRequired } from "@/lib/ai/demo-local-only";
 import { prisma } from "@/lib/db";
 import { embedTextsWithModel, toVectorLiteral } from "@/lib/ai/embeddings";
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { sanitizeForPrompt } from "../system-prompts";
 import { looksLikeStudentReference } from "./staff-privacy";
@@ -110,9 +111,10 @@ export async function retrieveMemories(
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
   } catch (error) {
+    // The subject is a student id on student turns, so key it for the log.
     logger.warn("Memory retrieval failed (non-fatal)", {
       subjectType,
-      subjectId,
+      subjectKey: studentLogKey(subjectId),
       error: errorForLog(error),
     });
     return [];

@@ -23,6 +23,13 @@ mock.module("@/lib/ai/embedding-provider", {
   },
 });
 
+const mockLogWarn = mock.fn() as any;
+mock.module("@/lib/logger", {
+  namedExports: {
+    logger: { debug: mock.fn(), info: mock.fn(), warn: mockLogWarn, error: mock.fn() },
+  },
+});
+
 mock.module("../system-prompts", {
   namedExports: { sanitizeForPrompt: (text: string) => text.replaceAll("[", "(").replaceAll("]", ")") },
 });
@@ -103,6 +110,22 @@ describe("retrieveMemories", () => {
       throw new Error("embed down");
     });
     assert.deepEqual(await retrieveMemories("student", "stu-1", "q"), []);
+  });
+
+  it("logs a failure with a keyed subject, never the raw student id", async () => {
+    const rawId = "cm_student_raw_id_123";
+    const { studentLogKey } = await import("@/lib/log-keys");
+    mockLogWarn.mock.resetCalls();
+    mockQueryRaw.mock.mockImplementationOnce(async () => {
+      throw new Error("sql down");
+    });
+
+    assert.deepEqual(await retrieveMemories("student", rawId, "q"), []);
+
+    assert.equal(mockLogWarn.mock.callCount(), 1);
+    const serialized = JSON.stringify(mockLogWarn.mock.calls[0].arguments);
+    assert.ok(!serialized.includes(rawId), `raw student id reached the log: ${serialized}`);
+    assert.ok(serialized.includes(studentLogKey(rawId)), `expected the keyed subject in: ${serialized}`);
   });
 });
 
