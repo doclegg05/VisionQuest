@@ -133,7 +133,7 @@ The page reached at `/dashboard` is called "Home" everywhere a student reads its
 17. Help. The crisis lines in English and Spanish sit at the top for every student. Below them, the names of the student's instructors from current enrollments, or "ask your program staff" when there are none. No contact details. The links to Appointments and Sage are hidden while locked.
 18. Words. The wizard's end screens and the tour's first stop say that the instructor opens the rest of VisionQuest, and the end screens offer no "Go to Home" while locked. `.claude/rules/ui-patterns.md` is brought up to date with the menu.
 19. Seeds and specs. Approval rows are written by the e2e seed (which also removes the day-one student's row and ends that student's sessions when it resets them), the benchmark cohort, the developer preview seed, and the three demo paths (`create-student.ts`, `reset.ts`, and `createStarter` in `bootstrap.ts`). `e2e/placement-bridge.spec.ts` and `e2e/orientation-student-profile.spec.ts` make their own students and need the same.
-20. Subtract. A locked student can no longer see home, so the waiting state FS7 drew on home's Orientation step has no reader. Remove it if the build confirms that, and keep the instructor's "waiting for you" line.
+20. Home's waiting state stays. Under the lock a locked student cannot see home, but one rare state still can: an approval that was saved while the student's progress did not update. That student is let in, because the lock reads the approval, and home still shows orientation as waiting until an instructor presses "Finish the approval". The queue tells the instructor, with "Orientation approval did not finish". Seeds and the demo write the approval and the milestone together, so test and demo accounts never sit in that state.
 
 **Proved by, added by the scout and the reviews.**
 
@@ -144,7 +144,7 @@ The page reached at `/dashboard` is called "Home" everywhere a student reads its
 - Route tests mock `@/lib/db`, never the gate. A refused call writes no audit row.
 - The first-day spec ends with an instructor approving and the student reaching home. Every spec that signs in as a student still does.
 
-**Left out on purpose.** Scheduled messages still reach a locked student and point at closed pages (daily coaching, the Sage daily briefing). That is its own task, FS14. An approval cannot be undone in the app.
+**Left out on purpose.** Scheduled messages still reach a locked student and point at closed pages (daily coaching, the Sage daily briefing). That is its own task, FS14. Which staff alerts a student's Sage should hear about is task SG15; FS10 keeps only its own new alert out of the briefing. An approval cannot be undone in the app.
 
 **Open for Britt.**
 

@@ -4,7 +4,7 @@ Britt asked for a whole-project review after a month's pause, then for a plan a 
 
 ## What was written
 
-- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 71 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
+- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 72 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
 - `docs/plans/2026-12-01-review-findings-specs.md`: one section per larger task, with the research sources.
 - Five rows in `docs/decisions/engineering-log.md` for Britt's decisions.
 
