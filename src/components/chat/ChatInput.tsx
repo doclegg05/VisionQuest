@@ -313,7 +313,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
   return (
-    <div className={compact ? "p-2" : "px-1 pb-1 pt-1 sm:px-4 sm:pb-4"}>
+    // chat-composer-area: a hook for globals.css's no-:has() phone fallback only; it carries no style of its own.
+    <div className={compact ? "p-2" : "chat-composer-area px-1 pb-1 pt-1 sm:px-4 sm:pb-4"}>
       <div className={compact ? "" : "mx-auto max-w-3xl"}>
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">

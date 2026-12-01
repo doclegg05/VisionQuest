@@ -616,6 +616,17 @@ select.theme-input::placeholder {
     [data-chat-page] [role="log"] {
       min-height: 20rem;
     }
+
+    /*
+     * Here the document scrolls, and without :has() it cannot be told it holds a chat page, so the
+     * scroll padding above cannot be scoped to one. The same clearance goes on what gets scrolled
+     * into view instead: the message box area and its textarea, on chat pages only.
+     */
+    [data-chat-page] .chat-composer-area,
+    [data-chat-page] .chat-composer-area textarea {
+      scroll-margin-top: calc(5.5rem + 2px);
+      scroll-margin-bottom: calc(max(3.35rem + 23px, 4.5rem) + 0.75rem + env(safe-area-inset-bottom, 0px));
+    }
   }
 }
 
