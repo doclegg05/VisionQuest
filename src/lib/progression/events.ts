@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
+import { studentLogKey } from "@/lib/log-keys";
 import { updateProgression } from "./service";
 import type { ProgressionState } from "./engine";
 
@@ -76,10 +77,12 @@ export async function awardEvent({
     ) {
       return false;
     }
+    // No sourceId: for some events it is the student's own id. The one-way
+    // key still correlates two failures for one student.
     logger.error("Failed to create progression event", {
       eventType,
       sourceType,
-      sourceId,
+      studentKey: studentLogKey(studentId),
       error: errorForLog(err),
     });
     if (rethrowOnFailure) throw err;
@@ -104,7 +107,7 @@ export async function awardEvent({
           logger.error("Failed to roll back progression event after update failure", {
             eventType,
             sourceType,
-            sourceId,
+            studentKey: studentLogKey(studentId),
             error: errorForLog(rollbackErr),
           }),
         );
