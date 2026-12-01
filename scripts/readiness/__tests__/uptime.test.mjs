@@ -97,7 +97,7 @@ test("checkUptime keeps the health and Sage checks and then checks the commit", 
   };
   await checkUptime("https://example.test/api/health", { fetchImpl, now: NOW });
   assert.equal(calls.length, 2);
-  assert.match(calls[1], /\/compare\/abc1234\.\.\.main$/);
+  assert.match(calls[1], /\/compare\/abc1234\.\.\.main\?per_page=100$/, 'one page of up to 100 commits, not the default page size');
 });
 
 test("checkUptime still fails when Sage is down or the app is unhealthy", async () => {

@@ -23,9 +23,11 @@ export const MAX_BEHIND_MS = 30 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 const COMMIT_PATTERN = /^[0-9a-f]{7,40}$/i;
 const DEFAULT_REPOSITORY = "doclegg05/VisionQuest";
+/** GitHub pages the compare API's commits; 100 is its largest page. More than that fails as too far to walk. */
+const COMPARE_PAGE_SIZE = 100;
 
 function compareUrl(repository, commit) {
-  return `https://api.github.com/repos/${repository}/compare/${commit}...main`;
+  return `https://api.github.com/repos/${repository}/compare/${commit}...main?per_page=${COMPARE_PAGE_SIZE}`;
 }
 
 async function fetchCompare(commit, { fetchImpl, repository, token }) {
