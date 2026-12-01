@@ -68,7 +68,8 @@ describe("orientation_ready_for_approval", () => {
     const alert = readyAlert(alertsFor({ orientationChecklist: checklist("done", "done") }));
     assert.ok(alert);
     assert.equal(alert.title, "Orientation ready for your approval");
-    assert.equal(alert.summary, "Every required orientation step is done. Approve orientation to open the rest of VisionQuest.");
+    // True whether or not the program has required steps.
+    assert.equal(alert.summary, "Approve orientation to open the rest of VisionQuest to the student.");
     assert.equal(alert.severity, "medium");
     assert.equal(alert.alertKey, "orientation_ready_for_approval:student-1");
     assert.equal(alert.sourceType, "student");
@@ -129,7 +130,7 @@ describe("orientation_ready_for_approval", () => {
   // Otherwise those students would be locked with no instructor told.
   it("is raised when the program has no required items at all", () => {
     const none = { totalRequired: 0, completedRequired: 0, incompleteRequired: [], pendingVerification: [] };
-    assert.ok(readyAlert(alertsFor({ orientationChecklist: none })));
+    assert.equal(readyAlert(alertsFor({ orientationChecklist: none }))?.summary, "Approve orientation to open the rest of VisionQuest to the student.");
   });
 
   it("is never shown to the student", () => {

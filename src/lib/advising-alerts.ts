@@ -129,7 +129,7 @@ function orientationApprovalAlert(
   return {
     ...base,
     title: "Orientation ready for your approval",
-    summary: "Every required orientation step is done. Approve orientation to open the rest of VisionQuest.",
+    summary: "Approve orientation to open the rest of VisionQuest to the student.",
     sourceType: "student",
   };
 }

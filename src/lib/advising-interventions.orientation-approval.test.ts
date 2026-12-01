@@ -40,7 +40,7 @@ const READY: AlertDescriptor = {
   type: "orientation_ready_for_approval",
   severity: "medium",
   title: "Orientation ready for your approval",
-  summary: "Every required orientation step is done. Approve orientation to open the rest of VisionQuest.",
+  summary: "Approve orientation to open the rest of VisionQuest to the student.",
   sourceType: "student",
   sourceId: "student-1",
 };
