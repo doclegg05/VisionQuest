@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative } from "node:path";
+import ts from "typescript";
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs"]);
 
@@ -39,6 +40,42 @@ const EVENT_NAME = /(["'`])orientation_complete\1/;
 /** `x.orientationComplete = ...`, `x.orientationComplete ||= ...` and the like; not `==` or `===`. */
 const FLAG_ASSIGNMENT = /\.orientationComplete\s*(?:[-+*/%&|^]|\|\||&&|\?\?)?=(?!=)/;
 
+/**
+ * An object that sets `orientationComplete` the way a progression write does:
+ * an object literal that spreads something (`{ ...state, orientationComplete:
+ * true }`), or one handed to `Object.assign`. A value that only passes the
+ * same field on (`x.orientationComplete`, `x?.orientationComplete`) is a read.
+ * Report objects that build their own shape with no spread are not writes.
+ * Returns the 1-based lines.
+ */
+export function flagObjectWrites(source: string, fileName = "file.ts"): number[] {
+  const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : fileName.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
+  const lines: number[] = [];
+  const passesOn = (value: ts.Expression) =>
+    ts.isPropertyAccessExpression(value) && value.name.text === "orientationComplete";
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const spreads = node.properties.some(ts.isSpreadAssignment);
+      const parent = node.parent;
+      const assignArg =
+        ts.isCallExpression(parent) && parent.expression.getText(file) === "Object.assign" && parent.arguments.includes(node);
+      if (spreads || assignArg) {
+        for (const property of node.properties) {
+          const named = (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+            property.name.getText(file).replace(/["']/g, "") === "orientationComplete";
+          if (!named) continue;
+          if (ts.isPropertyAssignment(property) && passesOn(property.initializer)) continue;
+          lines.push(file.getLineAndCharacterOfPosition(property.getStart(file)).line + 1);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return lines;
+}
+
 /** Files under src/, scripts/ and e2e/ (tests excepted) that match, other than `except`. */
 function matching(pattern: RegExp, except: readonly string[] = []): string[] {
   return files.filter((path) => pattern.test(read(path))).map(rel).filter((path) => !except.includes(path));
@@ -61,6 +98,13 @@ describe("only the orientation approval awards the milestone (FS10)", () => {
     assert.deepEqual(matching(FLAG_ASSIGNMENT, [ENGINE]), []);
   });
 
+  it("sets the flag through a spread or Object.assign only in the progression engine", () => {
+    const writers = files
+      .filter((path) => rel(path) !== ENGINE && read(path).includes("orientationComplete"))
+      .flatMap((path) => flagObjectWrites(read(path), rel(path)).map((line) => `${rel(path)}:${line}`));
+    assert.deepEqual(writers, []);
+  });
+
   // A file that awards events and names this one is a writer; a report that
   // counts the events (class-progress.ts) only reads them.
   it("awards the orientation_complete event only from the approval library", () => {
@@ -79,6 +123,24 @@ describe("only the orientation approval awards the milestone (FS10)", () => {
         assert.ok(EVENT_NAME.test(`awardEvent({ eventType: ${quoted} })`), quoted);
       }
       assert.equal(EVENT_NAME.test(`"orientation_complete'`), false, "mismatched quotes are not a string");
+    });
+
+    it("finds the flag set through a spread or Object.assign, not a read passed on", () => {
+      const writes = [
+        "const next = { ...state, orientationComplete: true };",
+        "const next = { ...state, orientationComplete: done };",
+        "const next = { ...state, orientationComplete };",
+        "Object.assign(state, { orientationComplete: true });",
+        "const next = { ...state, \"orientationComplete\": true };",
+      ];
+      for (const code of writes) assert.equal(flagObjectWrites(code).length, 1, code);
+      const reads = [
+        "const next = { ...state, orientationComplete: previous.orientationComplete };",
+        "const next = { ...state, orientationComplete: row?.orientationComplete };",
+        "const report = { id, orientationComplete: student.orientationApprovedAt !== null };",
+        "Object.assign(target, { other: true });",
+      ];
+      for (const code of reads) assert.deepEqual(flagObjectWrites(code), [], code);
     });
 
     it("finds an assignment to the flag, not a comparison", () => {
