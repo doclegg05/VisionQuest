@@ -9,10 +9,24 @@ describe("isOrientationLocked", () => {
     assert.equal(isOrientationLocked({ role: "student", orientationApproved: true }), false);
   });
 
-  it("never locks staff, coordinators or other roles", () => {
-    for (const role of ["teacher", "admin", "coordinator", "program_coordinator", "cdc"]) {
-      assert.equal(isOrientationLocked({ role }), false, role);
+  // The app has no single list of roles to fail closed from: src/lib/constants.ts
+  // ROLES names three, the registry's Role type five (no cdc), org-roles.ts the
+  // coordinator kinds, and cdc appears only in role-home.ts. So the rule stays
+  // "only role student is locked", and this pins every role the code names.
+  // An unknown role is NOT locked today, although the database treats it as a
+  // student (rlsRoleFor); that gap is reported, not closed here.
+  const KNOWN_ROLES = ["student", "teacher", "admin", "coordinator", "program_coordinator", "cdc"] as const;
+
+  it("locks only a student among the roles the code names, and never staff, coordinators or cdc", () => {
+    const locked = KNOWN_ROLES.filter((role) => isOrientationLocked({ role }));
+    assert.deepEqual(locked, ["student"]);
+    for (const role of KNOWN_ROLES) {
+      assert.equal(isOrientationLocked({ role, orientationApproved: true }), false, `${role} approved`);
     }
+  });
+
+  it("pins today's answer for a role the code does not name: not locked", () => {
+    assert.equal(isOrientationLocked({ role: "someday_role" }), false);
   });
 });
 

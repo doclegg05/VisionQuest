@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 import { mockRequest } from "@/lib/test-helpers";
 
-type TestSession = { id: string; studentId: string; displayName: string; role: string };
+type TestSession = { id: string; studentId: string; displayName: string; role: string; orientationApproved?: boolean };
 let session: TestSession | null;
 const assigned: unknown[] = [];
 const removed: unknown[] = [];
@@ -82,10 +82,13 @@ describe("DELETE /api/admin/org-placement/region-instructors", () => {
     assert.deepEqual(removed, [BODY]);
   });
 
+  // An approved student, so the route's own role check is what refuses, not
+  // the FS10 orientation gate; the code says which check answered.
   it("refuses a student with 403", async () => {
-    session = { id: "s1", studentId: "s", displayName: "S", role: "student" };
+    session = { id: "s1", studentId: "s", displayName: "S", role: "student", orientationApproved: true };
     const res = await DELETE(mockRequest("/x", { method: "DELETE", body: BODY }));
     assert.equal(res.status, 403);
+    assert.equal((await res.json()).code, "FORBIDDEN");
     assert.equal(removed.length, 0);
   });
 });

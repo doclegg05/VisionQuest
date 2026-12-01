@@ -191,3 +191,36 @@ describe("FS10 gate: everyone else is unaffected", () => {
     }
   }
 });
+
+// withCoordinatorAuth runs inside withAuth with no open option, so a locked
+// student meets the orientation gate before the coordinator check, and a
+// coordinator is never gated, whatever the session says about orientation.
+describe("FS10 gate through withCoordinatorAuth", () => {
+  const regions: RouteCase = {
+    name: "coordinator regions",
+    load: async () => (await import("@/app/api/coordinator/regions/route")).GET as Handler,
+    method: "GET",
+    url: "/api/coordinator/regions",
+  };
+
+  it("refuses a locked student with the orientation code, before any database call", async () => {
+    session = mockLockedStudentSession();
+    const result = await call(regions);
+    assert.equal(isGateRefusal(result), true);
+    assert.deepEqual(dbCalls, []);
+  });
+
+  it("refuses an approved student by role, not by the gate", async () => {
+    session = mockStudentSession();
+    const result = await call(regions);
+    assert.equal(result.status, 403);
+    assert.equal(result.code, "FORBIDDEN");
+  });
+
+  it("never gates a coordinator, even one whose session says nothing about orientation", async () => {
+    for (const role of ["coordinator", "program_coordinator"]) {
+      session = { id: `crd-${role}`, studentId: role, displayName: "C", role };
+      assert.equal(isGateRefusal(await call(regions)), false, role);
+    }
+  });
+});

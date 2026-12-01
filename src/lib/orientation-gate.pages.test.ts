@@ -13,7 +13,38 @@ import { shouldEnterWelcome, type WelcomeRoutingFacts } from "./progression/welc
 // hold nothing that renders or answers without a page running first.
 // ---------------------------------------------------------------------------
 
-const GROUP = path.join(process.cwd(), "src/app/(student)");
+const APP = path.join(process.cwd(), "src/app");
+const GROUP = path.join(APP, "(student)");
+const PAGE_FILE = /^page\.(?:ts|tsx|js|jsx)$/u;
+const ROLE_GROUPS = ["(student)", "(teacher)", "(admin)", "(coordinator)"];
+
+/**
+ * Pages outside the four role groups, reviewed one by one. Each is public,
+ * part of the way in, or refuses a student by role, so none needs the guard.
+ * A new page here fails the walk until someone decides whether a locked
+ * student may see it.
+ */
+const REVIEWED_OUTSIDE_PAGES: ReadonlyMap<string, string> = new Map([
+  ["/", "sign-in"],
+  ["/about-sage", "public page about Sage; no student data"],
+  ["/cdc", "refuses every role but cdc and admin"],
+  ["/change-password", "the forced password change, before the app"],
+  ["/connect/[token]", "an employer's page, reached by token; no session"],
+  ["/credentials/[slug]", "a public credential page"],
+  ["/forgot-password", "account recovery, signed out"],
+  ["/intake", "the public intake form"],
+  ["/invite/[token]", "a staff invitation, reached by token"],
+  ["/login", "redirects to sign-in"],
+  ["/recovery-setup", "the recovery questions, before the app"],
+  ["/reset-password", "account recovery, signed out"],
+  ["/sage-notice", "the Sage notice, before the app"],
+  ["/signup", "redirects to sign-in"],
+  ["/teacher-register", "staff registration with a key"],
+  ["/verify/document", "public document verification"],
+]);
+
+/** What a loading, error or not-found file in the group must not import: it renders without the guard. */
+const DATA_IMPORT = /from\s+["'](?:@\/lib\/db|@\/lib\/auth|@prisma\/client|@\/lib\/(?:dashboard|progression|goal|sage|readiness)[^"']*)["']/u;
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -53,7 +84,7 @@ function firstStatementAwaitsGuard(fn: ts.FunctionDeclaration): boolean {
 
 describe("FS10 page gate: the (student) group", () => {
   const all = files(GROUP).filter((f) => !/\.test\.tsx?$/.test(f));
-  const pages = all.filter((f) => path.basename(f) === "page.tsx");
+  const pages = all.filter((f) => PAGE_FILE.test(path.basename(f)));
 
   it("finds the group's pages", () => {
     assert.ok(pages.length >= 20, `found ${pages.length}`);
@@ -75,6 +106,19 @@ describe("FS10 page gate: the (student) group", () => {
     assert.deepEqual(unguarded, [], "await requireOrientationApproval() must be the first statement");
   });
 
+  it("holds no layout but the group's own", () => {
+    const layouts = all.filter((f) => /^layout\.[jt]sx?$/u.test(path.basename(f))).map((f) => path.relative(GROUP, f));
+    assert.deepEqual(layouts, ["layout.tsx"]);
+  });
+
+  it("reads no data in a loading, error or not-found file, which render without the guard", () => {
+    const offenders = all
+      .filter((f) => /^(?:loading|error|not-found)\.[jt]sx?$/u.test(path.basename(f)))
+      .filter((f) => DATA_IMPORT.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(GROUP, f));
+    assert.deepEqual(offenders, []);
+  });
+
   it("holds no route handler, template, parallel route, metadata function or server action", () => {
     const offenders: string[] = [];
     for (const file of all) {
@@ -94,17 +138,57 @@ describe("FS10 page gate: the (student) group", () => {
   });
 });
 
-// The redirects a student can meet, written as the pages make them, so every
-// combination of the welcome facts can be walked.
+describe("FS10 page gate: pages outside the role groups", () => {
+  function outsidePages(dir: string, prefix: string[]): string[] {
+    return readdirSync(dir).flatMap((entry) => {
+      const full = path.join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        if (prefix.length === 0 && (entry === "api" || ROLE_GROUPS.includes(entry))) return [];
+        // A route group adds no segment to the URL.
+        const next = /^\(.*\)$/u.test(entry) ? prefix : [...prefix, entry];
+        return outsidePages(full, next);
+      }
+      return PAGE_FILE.test(entry) ? [`/${prefix.join("/")}`] : [];
+    });
+  }
+
+  it("matches the reviewed list exactly, so a new page outside them needs a decision", () => {
+    assert.deepEqual(outsidePages(APP, []).sort(), [...REVIEWED_OUTSIDE_PAGES.keys()].sort());
+  });
+});
+
+// What this proves, and what it does not. The pages' redirect RULES are the
+// pure functions they call (welcomePageExit, lockedStudentHome,
+// shouldEnterWelcome), and nextHop strings them together the way the pages
+// do. Walking every combination of the welcome facts through it proves the
+// rules cannot send a student in a circle and never send a locked student
+// home. It does not run Next.js: whether each page really calls these
+// functions is held by the walks above and by the pages' own tests, and the
+// real redirect chain is proved in a browser by e2e/first-day-journey.spec.ts.
+//
+// The ways in: sign-in, the Sage notice and the recovery questions each send
+// the student to /dashboard when they are done (AuthPageClient, the notice's
+// acknowledge, RecoverySetupForm), so each is one hop to /dashboard.
+const ENTRY_POINTS: Readonly<Record<string, string>> = {
+  "(sign-in)": "/dashboard",
+  "/sage-notice": "/dashboard",
+  "/recovery-setup": "/dashboard",
+};
+
 function nextHop(page: string, facts: WelcomeRoutingFacts, locked: boolean): string | null {
+  const entry = ENTRY_POINTS[page];
+  if (entry) return entry;
   if (page === "/welcome") return welcomePageExit(facts, locked);
   if (OPEN_STUDENT_PAGES.includes(page)) return null;
-  if (locked) return lockedStudentHome(facts); // requireOrientationApproval
-  if (page === "/dashboard" && shouldEnterWelcome(facts)) return "/welcome";
+  if (locked) return lockedStudentHome(facts); // requireOrientationApproval, first in every closed page
+  if (page === "/dashboard" && shouldEnterWelcome(facts)) return "/welcome"; // the dashboard's own redirect
   return null;
 }
 
-describe("FS10 redirects end within two hops", () => {
+/** Hops from a page inside the app; an entry point adds its own one hop to /dashboard. */
+const MAX_HOPS_IN_APP = 2;
+
+describe("FS10 redirect rules: every way in settles, with no circle and no locked student at home", () => {
   const combos: WelcomeRoutingFacts[] = [];
   for (const welcomeCompletedAt of [null, new Date("2026-12-01")]) {
     for (const goalCount of [0, 1]) {
@@ -115,18 +199,28 @@ describe("FS10 redirects end within two hops", () => {
       }
     }
   }
-  const starts = ["/dashboard", "/welcome", "/orientation", "/goals", "/chat", "/help", "/settings"];
+  const starts = [
+    ...Object.keys(ENTRY_POINTS),
+    "/dashboard",
+    "/welcome",
+    "/orientation",
+    "/goals",
+    "/chat",
+    "/help",
+    "/settings",
+  ];
 
   for (const locked of [true, false]) {
-    it(`settles every start for a${locked ? " locked" : "n approved"} student`, () => {
+    it(`settles every start for a${locked ? " locked" : "n approved"} student within ${MAX_HOPS_IN_APP} hops in the app`, () => {
       for (const facts of combos) {
         for (const start of starts) {
+          const budget = MAX_HOPS_IN_APP + (ENTRY_POINTS[start] ? 1 : 0);
           let page = start;
           let hops = 0;
           for (let next = nextHop(page, facts, locked); next !== null; next = nextHop(page, facts, locked)) {
             page = next;
             hops += 1;
-            assert.ok(hops <= 2, `${start} loops for ${JSON.stringify(facts)} locked=${locked}`);
+            assert.ok(hops <= budget, `${start} loops for ${JSON.stringify(facts)} locked=${locked}`);
           }
           if (locked) assert.ok(["/welcome", "/orientation", "/help", "/settings"].includes(page), `${start} ended on ${page}`);
           if (locked) assert.notEqual(page, "/dashboard");

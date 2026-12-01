@@ -153,8 +153,12 @@ describe("region drill-down route", () => {
   it("answers 403 for teachers and students", async () => {
     currentSession = mockTeacherSession({ role: "teacher" });
     assert.equal((await getRegion(REGION_A)).status, 403);
-    currentSession = mockTeacherSession({ role: "student" });
-    assert.equal((await getRegion(REGION_A)).status, 403);
+    // An approved student (the wrapper is a stand-in here, so the FS10 gate
+    // never runs); the route's own role check answers with "Forbidden".
+    currentSession = mockTeacherSession({ role: "student", orientationApproved: true });
+    const refused = await getRegion(REGION_A);
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json()).error, "Forbidden");
   });
 });
 

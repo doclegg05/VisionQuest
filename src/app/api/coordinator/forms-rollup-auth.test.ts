@@ -234,10 +234,13 @@ describe("GET /api/coordinator/forms/[regionId] — authorization", () => {
     assert.equal(mockClassFindMany.mock.callCount(), 0);
   });
 
+  // An approved student (the wrapper is a stand-in, so the FS10 gate never
+  // runs); the route's own coordinator check answers with "Forbidden".
   it("returns 403 for a student session", async () => {
-    currentSession = mockTeacherSession({ role: "student" });
+    currentSession = mockTeacherSession({ role: "student", orientationApproved: true });
     const res = await get(REGION_ID);
     assert.equal(res.status, 403);
+    assert.equal((await res.json()).error, "Forbidden");
     assert.equal(mockClassFindMany.mock.callCount(), 0);
   });
 

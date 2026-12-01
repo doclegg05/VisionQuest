@@ -22,7 +22,7 @@ const ROW_ID = "cfailedextract0000000001";
 const RESPONSE_ID = "cformresponse00000000001";
 const GOAL_ID = "cgoal0000000000000000001";
 
-type TestSession = { id: string; studentId: string; displayName: string; role: string; demoAccount?: "instructor" };
+type TestSession = { id: string; studentId: string; displayName: string; role: string; demoAccount?: "instructor"; orientationApproved?: boolean };
 let session: TestSession | null = null;
 
 const auditCreates: Array<{ action: string; targetId: string | null; actorId: string | null; summary?: string | null }> = [];
@@ -212,11 +212,13 @@ for (const route of ROUTES) {
     });
 
     it("records no view when a student calls it", async () => {
-      session = { id: STUDENT.id, studentId: STUDENT.studentId, displayName: "Ada", role: "student" };
+      // Approved, so the staff check refuses, not the FS10 orientation gate.
+      session = { id: STUDENT.id, studentId: STUDENT.studentId, displayName: "Ada", role: "student", orientationApproved: true };
 
       const res = await call(route);
 
       assert.equal(res.status, 403);
+      assert.equal((await res.json()).code, "FORBIDDEN");
       assert.equal(viewRows().length, 0);
     });
 
