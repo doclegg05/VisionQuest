@@ -604,7 +604,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                   Ask about goals, forms, next steps, or what feels stuck — Sage stays with you in this chat.
                 </p>
                 <div className="mt-8">
-                  <StarterChips role={role} onSelect={(prefill) => handleSend(prefill)} />
+                  {/* A chip starts the sentence; the student finishes it and presses Send (FS5). */}
+                  <StarterChips role={role} onSelect={(prefill) => messageBoxRef.current?.fill(prefill)} />
                 </div>
               </div>
             )}
