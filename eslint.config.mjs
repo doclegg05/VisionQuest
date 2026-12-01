@@ -46,13 +46,13 @@ const restrictedSyntaxEverywhere = [
   // directly, without anyone needing database access first.
   {
     selector:
-      "CallExpression[callee.object.name='logger'] Property[key.name=/^(studentId|targetStudentId|userId|studentEmail|phoneNumber|homeZip|childcareHours|workProfile|connectionId|token|employerTokenHash|contactEmail|candidateName|destination|toNumber|fromNumber|smsTo|phone)$/]",
+      "CallExpression[callee.object.name='logger'] Property[key.name=/^(studentId|targetStudentId|subjectId|userId|studentEmail|phoneNumber|homeZip|childcareHours|workProfile|connectionId|token|employerTokenHash|contactEmail|candidateName|destination|toNumber|fromNumber|smsTo|phone)$/]",
     message:
       "No student identifier in server logs. Use studentLogKey(studentId) from @/lib/log-keys for a correlation key, or drop the field.",
   },
   {
     selector:
-      "CallExpression[callee.object.name='logger'] Property[shorthand=false][value.name=/^(studentId|targetStudentId)$/]",
+      "CallExpression[callee.object.name='logger'] Property[shorthand=false][value.name=/^(studentId|targetStudentId|subjectId)$/]",
     message:
       "No student identifier in server logs, even under a different key. Use studentLogKey(studentId) from @/lib/log-keys.",
   },

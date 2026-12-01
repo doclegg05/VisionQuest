@@ -112,6 +112,7 @@ export async function retrieveMemories(
       .slice(0, limit);
   } catch (error) {
     // The subject is a student id on student turns, so key it for the log.
+    // Staff subjects get the same key on purpose: one rule, no raw ids.
     logger.warn("Memory retrieval failed (non-fatal)", {
       subjectType,
       subjectKey: studentLogKey(subjectId),

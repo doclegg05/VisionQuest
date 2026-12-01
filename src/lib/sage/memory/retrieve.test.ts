@@ -127,6 +127,22 @@ describe("retrieveMemories", () => {
     assert.ok(!serialized.includes(rawId), `raw student id reached the log: ${serialized}`);
     assert.ok(serialized.includes(studentLogKey(rawId)), `expected the keyed subject in: ${serialized}`);
   });
+
+  it("keys a staff subject the same way, never logging the raw staff id", async () => {
+    const rawId = "cm_teacher_raw_id_456";
+    const { studentLogKey } = await import("@/lib/log-keys");
+    mockLogWarn.mock.resetCalls();
+    mockQueryRaw.mock.mockImplementationOnce(async () => {
+      throw new Error("sql down");
+    });
+
+    assert.deepEqual(await retrieveMemories("teacher", rawId, "q"), []);
+
+    assert.equal(mockLogWarn.mock.callCount(), 1);
+    const serialized = JSON.stringify(mockLogWarn.mock.calls[0].arguments);
+    assert.ok(!serialized.includes(rawId), `raw staff id reached the log: ${serialized}`);
+    assert.ok(serialized.includes(studentLogKey(rawId)), `expected the keyed subject in: ${serialized}`);
+  });
 });
 
 describe("getMemoryContext", () => {
