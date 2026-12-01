@@ -23,6 +23,10 @@ import {
   ChartBar,
 } from "@phosphor-icons/react";
 import { ThemeToggle } from "./ThemeToggle";
+import { useLogout, logoutNoticeFor } from "./logout";
+import { LogoutButton, LogoutErrorNotice, SignedInAs } from "./LogoutControls";
+import { MobileTopBar } from "./MobileTopBar";
+import { SidebarScrollCue, useMoreBelow } from "./SidebarScrollCue";
 import BrandLockup from "./BrandLockup";
 import NotificationBell from "./NotificationBell";
 import { SageMiniChat } from "@/components/chat/SageMiniChat";
@@ -91,75 +95,6 @@ export function staffPrimaryNavItemsFor(role: string): NavItem[] {
   return STAFF_ITEMS;
 }
 
-export const LOGOUT_ERROR_MESSAGE = "We couldn't log you out. Please try again.";
-
-export interface LogoutDeps {
-  /** Re-entry guard: a second tap can land before React re-renders the disabled button. */
-  inFlight: { current: boolean };
-  request: () => Promise<Response>;
-  setPending: (pending: boolean) => void;
-  setError: (message: string | null) => void;
-  onSignedOut: () => void;
-}
-
-/**
- * Ends the session once. A failed request leaves the person signed in, so it says so and
- * releases the guard for a retry instead of navigating as if it had worked.
- */
-export async function runLogout(deps: LogoutDeps): Promise<"skipped" | "signed-out" | "failed"> {
-  if (deps.inFlight.current) return "skipped";
-  deps.inFlight.current = true;
-  deps.setPending(true);
-  deps.setError(null);
-  try {
-    const response = await deps.request();
-    if (!response.ok) throw new Error(`Log out answered ${response.status}`);
-  } catch {
-    deps.inFlight.current = false;
-    deps.setPending(false);
-    deps.setError(LOGOUT_ERROR_MESSAGE);
-    return "failed";
-  }
-  deps.onSignedOut();
-  return "signed-out";
-}
-
-interface LogoutButtonProps {
-  pending: boolean;
-  onClick: () => void;
-  className: string;
-}
-
-/** A Log out button that is disabled and says so while the request runs. */
-export function LogoutButton({ pending, onClick, className }: LogoutButtonProps) {
-  return (
-    <button onClick={onClick} type="button" disabled={pending} className={className}>
-      {pending ? "Logging out…" : "Log out"}
-    </button>
-  );
-}
-
-/** The failure is announced (role="alert") and stays until the next try. */
-export function LogoutErrorNotice({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <div
-      role="alert"
-      className="fixed left-2 right-2 top-24 z-[70] flex items-center gap-2 rounded-2xl border border-danger bg-[var(--surface-raised)] px-4 py-3 text-sm font-medium text-[var(--ink-strong)] shadow-[var(--shadow-card)] md:left-[19rem] md:right-5 md:top-5"
-    >
-      <WarningCircle aria-hidden="true" size={20} weight="fill" className="shrink-0 text-danger" />
-      {message}
-    </div>
-  );
-}
-
-/** Whose account is open, for a shared phone. First name only; nothing when there is no name. */
-export function SignedInAs({ name, className = "" }: { name: string; className?: string }) {
-  const first = name.trim().split(/\s+/)[0];
-  if (!first) return null;
-  return <p className={`text-sm text-[var(--ink-muted)] ${className}`}>Signed in as {first}</p>;
-}
-
 export default function NavBar({ studentName, role, navPhase, orientationComplete }: NavBarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -168,7 +103,6 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   const [sagePendingMessage, setSagePendingMessage] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const sidebarNavRef = useRef<HTMLElement>(null);
-  const [sidebarNavHasMore, setSidebarNavHasMore] = useState(false);
 
   // Listen for sage:open events from anywhere in the app
   const handleSageOpen = useCallback((e: Event) => {
@@ -223,37 +157,11 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
     ? allStudentItems.filter(i => i.href !== "/dashboard" && i.href !== "/goals" && i.href !== "/learning")
     : primaryItems.slice(3);
 
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
-  const logoutInFlight = useRef(false);
-  const handleLogout = () => {
-    void runLogout({
-      inFlight: logoutInFlight,
-      request: () => fetch("/api/auth/session", { method: "DELETE" }),
-      setPending: setLoggingOut,
-      setError: setLogoutError,
-      onSignedOut: () => {
-        router.push("/");
-        router.refresh();
-      },
-    });
-  };
-
-  // The sidebar's "more below" cue: on while the nav can still scroll down.
-  const sidebarItemCount = primaryItems.length + secondaryItems.length;
-  useEffect(() => {
-    const nav = sidebarNavRef.current;
-    if (!nav) return;
-    const update = () => setSidebarNavHasMore(nav.scrollTop + nav.clientHeight < nav.scrollHeight - 1);
-    update();
-    nav.addEventListener("scroll", update, { passive: true });
-    const observer = new ResizeObserver(update);
-    observer.observe(nav);
-    return () => {
-      nav.removeEventListener("scroll", update);
-      observer.disconnect();
-    };
-  }, [sidebarItemCount]);
+  const logoutState = useLogout(router, pathname);
+  const loggingOut = logoutState.pending;
+  const handleLogout = () => logoutState.logout("page");
+  const noticeProps = (place: "page" | "sheet" | "menu") => ({ message: logoutNoticeFor(logoutState.failure, place, pathname), onDismiss: logoutState.dismiss });
+  const sidebarNavHasMore = useMoreBelow(sidebarNavRef, primaryItems.length + secondaryItems.length);
 
   // Click-outside handler for More sheet
   useEffect(() => {
@@ -326,6 +234,19 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
   const isMoreActive = mobileMore.some((item) => isActive(item.href));
 
+  // Phone bottom-bar tab (Home, Goals, Learning)
+  const renderTab = (item: NavItem) => {
+    const IconComponent = item.icon;
+    const active = isActive(item.href);
+    return (
+      <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
+        <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
+        <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
+        {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
+      </Link>
+    );
+  };
+
   // Shared link renderer for sidebar nav items
   const renderSidebarLink = (item: NavItem, small?: boolean) => {
     const active = isActive(item.href);
@@ -355,33 +276,8 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
   return (
     <>
-      {/*
-        Phone top bar, one row from 320px up. What gives way, in order: the WVAE logo, then the
-        SPOKES logo (BrandLockup size="bar" measures this itself), and only then the end of
-        "VisionQuest". "Log out" keeps its word and sits 12px from the bell, so a missed tap on
-        the bell does not end the session. The name joins when the bar is at least 37rem wide,
-        a container query in rem, so a raised text size hides it before it crowds the title.
-      */}
-      <div className="app-mobile-topbar @container fixed left-2 right-2 top-3 z-50 flex items-center gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface-base)]/95 px-2 py-3 shadow-[var(--shadow-card)] backdrop-blur-xl md:hidden">
-        <div className="min-w-0 flex-1">
-          <BrandLockup href={homeHref} size="bar" title="VisionQuest" subtitle="Portal" />
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="hidden max-w-[11rem] break-words text-right text-sm font-medium leading-4 text-[var(--ink-muted)] @min-[37rem]:block">
-            {studentName}
-          </span>
-          <ThemeToggle className="hidden min-[390px]:block" />
-          <div className="mr-1.5 text-[var(--ink-strong)]">
-            <NotificationBell />
-          </div>
-          <LogoutButton
-            pending={loggingOut}
-            onClick={handleLogout}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-2 text-xs font-semibold text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-overlay)] hover:text-[var(--ink-strong)] disabled:cursor-wait disabled:opacity-70"
-          />
-        </div>
-      </div>
-      <LogoutErrorNotice message={logoutError} />
+      <MobileTopBar homeHref={homeHref} studentName={studentName} loggingOut={loggingOut} onLogout={handleLogout} />
+      <LogoutErrorNotice floating {...noticeProps("page")} />
 
       <nav
         className="app-mobile-nav fixed bottom-0 left-0 right-0 z-50 border-t border-[var(--border)] bg-[var(--surface-base)]/95 backdrop-blur-xl md:hidden"
@@ -391,32 +287,10 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
       >
         <div className="flex items-end justify-around px-2 pt-1.5 pb-2">
           {/* Tab 1: Home */}
-          {mobileMain[0] && (() => {
-            const item = mobileMain[0];
-            const IconComponent = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
-                <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-                <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
-                {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
-              </Link>
-            );
-          })()}
+          {mobileMain[0] && renderTab(mobileMain[0])}
 
           {/* Tab 2: Goals */}
-          {mobileMain[1] && (() => {
-            const item = mobileMain[1];
-            const IconComponent = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
-                <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-                <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
-                {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
-              </Link>
-            );
-          })()}
+          {mobileMain[1] && renderTab(mobileMain[1])}
 
           {/* Tab 3: Sage — elevated center FAB */}
           <Link
@@ -431,18 +305,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
           </Link>
 
           {/* Tab 4: Learning */}
-          {mobileLearningItem && (() => {
-            const item = mobileLearningItem;
-            const IconComponent = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
-                <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-                <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
-                {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
-              </Link>
-            );
-          })()}
+          {mobileLearningItem && renderTab(mobileLearningItem)}
 
           {/* Student sheet uses a focus-trapped dialog with automatic focus restoration. */}
           {role === "student" ? <Dialog.Root>
@@ -450,7 +313,8 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
               <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
-              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={handleLogout} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={() => logoutState.logout("sheet")} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
+              <LogoutErrorNotice {...noticeProps("sheet")} />
             </Dialog.Content></Dialog.Portal>
           </Dialog.Root> : <button
             ref={moreButtonRef}
@@ -531,12 +395,12 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
         {/*
           Header and footer keep their height; the nav between them is the one scroll area
           (min-h-0 lets it shrink below its content). On a page 900px tall or less the header
-          drops the tagline and uses the small lockup, and the large rows go to 48px. By the
-          arithmetic in e2e/nav-shell-fit.spec.ts that leaves a teacher's seven items, Sage
-          last, in view on a page 650px tall; the spec checks 650, 700 and 800. Longer lists
-          (admin, student) scroll, and a fade at the bottom says there is more below.
+          drops the tagline and uses the small lockup, the large rows go to 48px, and the
+          footer name keeps to two lines (the profile menu shows it whole). The browser spec
+          e2e/nav-shell-fit.spec.ts checks a teacher sees Sage on load at 650, 700 and 800px
+          tall. Longer lists (admin, student) scroll, with a cue while more is below.
         */}
-        <div className="shrink-0 border-b border-white/10 p-6 [@media(max-height:900px)]:p-5">
+        <div className="shrink-0 border-b border-white/10 p-6 [@media(max-height:900px)]:px-5 [@media(max-height:900px)]:py-4">
           <div className="[@media(max-height:900px)]:hidden">
             <BrandLockup
               href={homeHref}
@@ -570,21 +434,14 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
               </>
             )}
           </nav>
-          {/* More below: macOS hides scrollbars, so the cut-off row needs a cue. */}
-          {sidebarNavHasMore && (
-            <div
-              aria-hidden="true"
-              data-scroll-cue="more-below"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-[var(--dark)] to-transparent"
-            />
-          )}
+          <SidebarScrollCue show={sidebarNavHasMore} />
         </div>
 
         <div className="relative shrink-0 border-t border-white/10 p-4 [@media(max-height:900px)]:py-3">
           {role === "student" && <div className="mb-3 flex flex-wrap items-center gap-4">{settingsHref && <Link href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined} className="flex min-h-11 items-center gap-2 text-sm"><Gear size={18} />Settings</Link>}<button onClick={handleLogout} disabled={loggingOut} className="flex min-h-11 items-center gap-2 text-sm disabled:cursor-wait disabled:opacity-70"><SignOut size={18} />{loggingOut ? "Logging out…" : "Log out"}</button></div>}
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <p className="break-words text-sm font-semibold leading-5">{studentName}</p>
+              <p className="break-words text-sm font-semibold leading-5 [@media(max-height:900px)]:line-clamp-2">{studentName}</p>
               <p className="text-xs uppercase tracking-[0.18em] text-white/75">{role}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -628,18 +485,15 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
                 <ThemeToggle />
                 <span className="text-sm text-white/75">Theme</span>
               </div>
-              <button
-                onClick={() => {
-                  setProfileOpen(false);
-                  handleLogout();
-                }}
-                type="button"
-                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-white/90 transition-colors hover:bg-[var(--surface-raised)]/10 hover:text-white"
+              {/* The menu stays open while the request runs, so "Logging out…" and any failure show here. */}
+              <LogoutButton
+                pending={loggingOut}
+                onClick={() => logoutState.logout("menu")}
                 role="menuitem"
-              >
-                <SignOut size={16} weight="regular" />
-                Log out
-              </button>
+                icon={<SignOut size={16} weight="regular" />}
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-white/90 transition-colors hover:bg-[var(--surface-raised)]/10 hover:text-white disabled:cursor-wait disabled:opacity-70"
+              />
+              <LogoutErrorNotice {...noticeProps("menu")} />
             </div>
           )}
         </div>

@@ -51,24 +51,27 @@ interface BarLockupProps {
 }
 
 /**
- * The phone top bar's lockup. The title never gives way while a logo shows: the logo box
- * only grows into space the title leaves over (basis 0, up to its own width), and it is one
- * row tall with overflow hidden, so a logo that does not fit wraps out of sight. In
- * row-reverse order the last child wraps first, which is WVAE; SPOKES goes next. The
- * zero-height spacer keeps a logo from showing half-clipped and spaces the logos from the
- * title. Only with both logos gone does the title truncate. This holds at any font or text
- * size, because the browser measures the real title instead of a width written down here.
+ * The phone top bar's lockup. The title never gives way while a logo shows: the logo box only
+ * grows into space the title leaves over (flex-1 from a zero basis, capped at its own width),
+ * and it is one 2rem row with overflow hidden, so a logo that does not fit wraps to a second,
+ * hidden row. In row-reverse order the last child wraps first, which is WVAE; SPOKES goes next.
+ * The first child is a 0.25rem-wide, full-height spacer: with the 0.25rem gap it spaces the
+ * logos from the title, and because a row always holds its first item, it is what a too-narrow
+ * box keeps, so no logo shows half-clipped. justify-start packs the row toward the title, so
+ * SPOKES stays beside it once WVAE has dropped. The logos carry alt="": the title names the
+ * link, and a clipped logo must not be read out. This holds at any font or text size, because
+ * the browser measures the real title.
  */
 function BarLockup({ title, subtitle, isDark, priority }: BarLockupProps) {
   return (
     <div className="flex w-full min-w-0 items-center">
-      <div className="flex h-8 min-w-0 max-w-fit flex-1 flex-row-reverse flex-wrap content-start justify-end gap-x-1 overflow-hidden">
+      <div className="flex h-8 min-w-0 max-w-fit flex-1 flex-row-reverse flex-wrap content-start justify-start gap-x-1 overflow-hidden">
         <span aria-hidden="true" className="h-8 w-1" />
         <LogoPlate onDark={isDark}>
-          <Image src="/spokes-logo.png" alt="SPOKES logo" width={30} height={20} priority={priority} className="h-5 w-auto" />
+          <Image src="/spokes-logo.png" alt="" width={30} height={20} priority={priority} className="h-5 w-auto" />
         </LogoPlate>
         <LogoPlate onDark={isDark}>
-          <Image src="/wvae-logo.png" alt="WVAE logo" width={34} height={20} priority={priority} className="h-5 w-auto" />
+          <Image src="/wvae-logo.png" alt="" width={34} height={20} priority={priority} className="h-5 w-auto" />
         </LogoPlate>
       </div>
       <div className="min-w-0">
