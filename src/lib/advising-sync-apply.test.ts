@@ -1,9 +1,38 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
+import { Prisma } from "@prisma/client";
 import type { AlertDescriptor } from "@/lib/advising-alerts";
+import { studentLogKey } from "@/lib/log-keys";
 
 // "server-only" throws at import time outside a Next.js server build.
 mock.module("server-only", { namedExports: {} });
+
+/** Every warning logged, so a case can check what a skipped sync records. */
+const warnings: Array<{ message: string; context: unknown }> = [];
+const quiet = () => undefined;
+mock.module("@/lib/logger", {
+  namedExports: {
+    logger: {
+      debug: quiet,
+      info: quiet,
+      error: quiet,
+      warn: (message: string, context?: unknown) => {
+        warnings.push({ message, context });
+      },
+    },
+  },
+});
+
+/** What the lock statement throws, when a case sets it. */
+let lockFailure: Error | null = null;
+
+/** What Prisma throws when Postgres cancels a raw statement on lock_timeout (55P03). */
+function lockTimeoutError(): Error {
+  return new Prisma.PrismaClientKnownRequestError(
+    "Raw query failed. Code: `55P03`. Message: `canceling statement due to lock timeout`",
+    { code: "P2010", clientVersion: "6.19.3", meta: { code: "55P03", message: "canceling statement due to lock timeout" } },
+  );
+}
 
 interface AlertRow {
   id: string;
@@ -123,8 +152,11 @@ const fakeTx = {
   studentAlert,
   $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
     statements += 1;
-    trace.push(strings.join("?").includes("pg_advisory_xact_lock") ? "lock" : "raw");
+    const sql = strings.join("?");
+    const kind = sql.includes("pg_advisory_xact_lock") ? "lock" : sql.includes("lock_timeout") ? "lock_timeout" : "raw";
+    trace.push(kind);
     rawValues.push(values);
+    if (kind === "lock" && lockFailure) throw lockFailure;
     return 1;
   },
 };
@@ -148,6 +180,8 @@ beforeEach(() => {
   statements = 0;
   trace.length = 0;
   rawValues.length = 0;
+  warnings.length = 0;
+  lockFailure = null;
 });
 
 const STUDENT = "student-1";
@@ -223,8 +257,8 @@ function readExisting() {
   );
 }
 
-async function runSync(now: Date, desiredAlerts: AlertDescriptor[], existing = readExisting()): Promise<void> {
-  await sync.applyStudentAlertSyncPlan({ studentId: STUDENT, now, existing, desiredAlerts });
+async function runSync(now: Date, desiredAlerts: AlertDescriptor[], existing = readExisting()) {
+  return sync.applyStudentAlertSyncPlan({ studentId: STUDENT, now, existing, desiredAlerts });
 }
 
 // detectedAt is when the current spell of an alert began. The intervention
@@ -406,21 +440,22 @@ describe("applyStudentAlertSyncPlan and a hold that lands after the read", () =>
 describe("applyStudentAlertSyncPlan round trips", () => {
   const alerts = ["a", "b", "c"].map((suffix) => ({ ...STALLED, alertKey: `overdue_task:${suffix}` }));
 
-  // Every sync that writes starts with the student's advisory lock (review
-  // findings DB2): one statement more than the writes themselves.
+  // Every sync that writes starts with a bounded wait for the student's
+  // advisory lock (review findings DB2): two statements, lock_timeout then
+  // the lock, before the writes themselves.
   it("issues the lock, then one statement per alert that is still open", async () => {
     for (const alert of alerts) seed(alert);
 
     await runSync(THREE_WEEKS_LATER, alerts);
 
-    assert.equal(statements, alerts.length + 1);
+    assert.equal(statements, alerts.length + 2);
   });
 
   // New and reopened alerts share one lookup of the resolved rows, then one write each.
   it("issues the lock and one lookup, then one statement per new alert", async () => {
     await runSync(THREE_WEEKS_LATER, alerts);
 
-    assert.equal(statements, alerts.length + 2);
+    assert.equal(statements, alerts.length + 3);
     for (const alert of alerts) assert.equal(stored(alert).status, "open");
   });
 
@@ -429,7 +464,7 @@ describe("applyStudentAlertSyncPlan round trips", () => {
 
     await runSync(THREE_WEEKS_LATER, alerts);
 
-    assert.equal(statements, alerts.length + 2);
+    assert.equal(statements, alerts.length + 3);
     for (const alert of alerts) {
       assert.equal(stored(alert).status, "open");
       assert.deepEqual(stored(alert).detectedAt, THREE_WEEKS_LATER);
@@ -447,13 +482,38 @@ describe("applyStudentAlertSyncPlan round trips", () => {
 // locks in different orders and deadlock (40P01). A per-student advisory lock,
 // taken first, makes the second wait instead (review findings DB2).
 describe("applyStudentAlertSyncPlan's student lock", () => {
-  it("takes the student's alert-sync advisory lock before any other statement", async () => {
+  it("bounds the wait, then takes the student's alert-sync advisory lock, before any other statement", async () => {
     await runSync(THREE_WEEKS_LATER, [STALLED]);
 
-    assert.equal(trace[0], "lock");
-    assert.ok(trace.length > 1, "the writes follow the lock");
-    assert.equal(rawValues[0][0], 3, "class 3, the alert-sync class, so it cannot meet another lock's key");
-    assert.equal(rawValues[0][1], STUDENT, "keyed on the student being synced");
+    assert.deepEqual(trace.slice(0, 2), ["lock_timeout", "lock"]);
+    assert.ok(trace.length > 2, "the writes follow the lock");
+    assert.deepEqual(rawValues[0], ["3000ms"], "lock_timeout is ALERT_SYNC_LOCK_TIMEOUT_MS");
+    assert.equal(rawValues[1][0], 3, "class 3, the alert-sync class, so it cannot meet another lock's key");
+    assert.equal(rawValues[1][1], STUDENT, "keyed on the student being synced");
+  });
+
+  it("resolves as skipped when the lock wait times out (55P03), writing nothing and logging no student id", async () => {
+    lockFailure = lockTimeoutError();
+
+    const result = await runSync(THREE_WEEKS_LATER, [STALLED]);
+
+    assert.deepEqual(result, { skipped: true });
+    assert.equal(rows.size, 0);
+    assert.equal(warnings.length, 1);
+    const logged = JSON.stringify(warnings[0]);
+    assert.equal(logged.includes(STUDENT), false, "the warning carries the student id");
+    assert.deepEqual(warnings[0].context, { surface: "alert_sync", student: studentLogKey(STUDENT) });
+  });
+
+  it("rethrows any other failure of the lock statement", async () => {
+    lockFailure = new Error("connection reset");
+
+    await assert.rejects(() => runSync(THREE_WEEKS_LATER, [STALLED]), /connection reset/);
+    assert.equal(warnings.length, 0);
+  });
+
+  it("returns not skipped when the sync ran", async () => {
+    assert.deepEqual(await runSync(THREE_WEEKS_LATER, [STALLED]), { skipped: false });
   });
 });
 
