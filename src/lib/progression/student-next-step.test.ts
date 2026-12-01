@@ -29,6 +29,7 @@ function makeSignals(
     openTaskCount: 0,
     sageProposedUnconfirmedGoalCount: 0,
     proposedGoalCount: 0,
+    proposedGoalSection: null,
     discoveryAssistantTurnCount: 0,
     ...overrides,
   };
@@ -226,6 +227,32 @@ test("the waiting state says there is nothing else to do and links to the goal l
   // The step itself carries the flag, so a card given only the steps (the
   // compact card on Goals, Learning, Career and Portfolio) can show it too.
   assert.equal(result.steps.find((step) => step.key === "goal")?.waitingOnInstructor, true);
+});
+
+test("a proposed Big Vision sends the student to the Big Vision block", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1, proposedGoalSection: "bigVision" }),
+  );
+
+  assert.equal(result.waitingGoalSection, "bigVision");
+  assert.equal(result.actionLink, "/goals#big-vision");
+});
+
+test("a proposed goal in the goal list sends the student to the goal list", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1, proposedGoalSection: "roadmap" }),
+  );
+
+  assert.equal(result.waitingGoalSection, "roadmap");
+  assert.equal(result.actionLink, "/goals#goal-roadmap");
+});
+
+test("only the waiting state names a goal section", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ proposedGoalCount: 1, proposedGoalSection: "bigVision" }),
+  );
+  assert.equal(result.currentStepKey, "discover");
+  assert.equal(result.waitingGoalSection, null);
 });
 
 test("more than one proposed goal is named in the plural", () => {

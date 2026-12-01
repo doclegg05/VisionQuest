@@ -23,6 +23,12 @@ export type PathStepKey =
 
 export type PathStepStatus = "locked" | "available" | "active" | "complete" | "blocked";
 
+/**
+ * The Goals page section that holds a proposed goal: the Big Vision block for
+ * a Big Vision (level "bhag"), the goal list ("My Goal Roadmap") for any other.
+ */
+export type GoalSection = "bigVision" | "roadmap";
+
 export interface PathStep {
   key: PathStepKey;
   label: string;
@@ -50,6 +56,8 @@ export interface StudentNextStepResult {
    * The card then shows a waiting state instead of a task.
    */
   waitingOnInstructor: boolean;
+  /** In the waiting state, the Goals page section that holds the waiting goal; null otherwise. */
+  waitingGoalSection: GoalSection | null;
 }
 
 export interface StudentNextStepSignals {
@@ -96,6 +104,8 @@ export interface StudentNextStepSignals {
    * these has done the Goal step's part and is waiting on the instructor.
    */
   proposedGoalCount: number;
+  /** Where the proposed goals sit on the Goals page (goalCountsFromGroups); null with none. */
+  proposedGoalSection: GoalSection | null;
   /**
    * Assistant turns across the student's discovery-stage conversations.
    * Used only to surface an "ask your instructor to review" nudge when discovery
@@ -118,8 +128,11 @@ export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
  */
 const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
 
-/** The goal list's anchor on the Goals page (GoalsPageClient's "My Goal Roadmap"). */
-const GOAL_LIST_LINK = "/goals#goal-roadmap";
+/** Each section's anchor on the Goals page (ids in GoalsPageClient). */
+const GOAL_SECTION_LINKS: Record<GoalSection, string> = {
+  bigVision: "/goals#big-vision",
+  roadmap: "/goals#goal-roadmap",
+};
 
 interface WaitingCopy {
   title: string;
@@ -186,6 +199,11 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   // Sage wrote down. The goal is written; the next move is the instructor's.
   const goalWaitsForInstructor =
     signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
+  // Which Goals page section holds the waiting goal. A count with no section
+  // (a caller that did not read one) falls back to the goal list.
+  const waitingGoalSection: GoalSection | null = goalWaitsForInstructor
+    ? signals.proposedGoalSection ?? "roadmap"
+    : null;
 
   const orientationStatus: PathStepStatus = signals.orientationComplete ? "complete" : "active";
   const discoverStatus: PathStepStatus = signals.hasCompletedDiscovery
@@ -264,7 +282,7 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   } else if (goalWaitsForInstructor) {
     currentStepKey = "goal";
     ({ title, description, whyItMatters, actionLabel } = waitingOnInstructorCopy(signals.proposedGoalCount));
-    actionLink = GOAL_LIST_LINK;
+    actionLink = GOAL_SECTION_LINKS[waitingGoalSection ?? "roadmap"];
   } else if (!hasGoals) {
     currentStepKey = "goal";
     title = "Set and confirm your goals";
@@ -354,6 +372,7 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     actionLink,
     steps,
     waitingOnInstructor: goalWaitsForInstructor,
+    waitingGoalSection,
   };
 }
 
@@ -375,6 +394,7 @@ export interface NextStepFacts {
   monthlyGoalCount: number;
   sageProposedUnconfirmedGoalCount: number;
   proposedGoalCount: number;
+  proposedGoalSection: GoalSection | null;
   discoveryAssistantTurnCount: number;
   completedMilestoneCount: number;
   savedJobCount: number;
@@ -396,7 +416,16 @@ export interface GoalCounts {
   goalCount: number;
   monthlyGoalCount: number;
   proposedGoalCount: number;
+  /**
+   * Where the proposed goals sit on the Goals page: "bigVision" when any is a
+   * Big Vision (it is first on the page), "roadmap" for any other level, null
+   * with none.
+   */
+  proposedGoalSection: GoalSection | null;
 }
+
+/** The Big Vision's level (GOAL_LEVELS in src/lib/goals.ts). */
+const BIG_VISION_LEVEL = "bhag";
 
 const PLANNING_STATUS_SET: ReadonlySet<string> = new Set(GOAL_PLANNING_STATUSES);
 
@@ -409,14 +438,18 @@ const PLANNING_STATUS_SET: ReadonlySet<string> = new Set(GOAL_PLANNING_STATUSES)
 export function goalCountsFromGroups(rows: readonly GoalGroupRow[]): GoalCounts {
   return rows.reduce<GoalCounts>((counts, row) => {
     const n = row._count._all;
-    if (row.status === "proposed") return { ...counts, proposedGoalCount: counts.proposedGoalCount + n };
+    if (row.status === "proposed") {
+      const section: GoalSection =
+        row.level === BIG_VISION_LEVEL || counts.proposedGoalSection === "bigVision" ? "bigVision" : "roadmap";
+      return { ...counts, proposedGoalCount: counts.proposedGoalCount + n, proposedGoalSection: section };
+    }
     if (!PLANNING_STATUS_SET.has(row.status)) return counts;
     return {
       ...counts,
       goalCount: counts.goalCount + n,
       monthlyGoalCount: counts.monthlyGoalCount + (row.level === "monthly" ? n : 0),
     };
-  }, { goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0 });
+  }, { goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0, proposedGoalSection: null });
 }
 
 /**

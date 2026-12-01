@@ -79,6 +79,19 @@ describe("loadStudentDashboard", () => {
     assert.deepEqual(polled.nextStep, step);
   });
 
+  it("sends a student whose waiting goal is a Big Vision to the Big Vision block (FS1)", async () => {
+    counter.useFixtures({
+      ...DASHBOARD_FIXTURES,
+      "progression.findUnique": { state: JSON.stringify({ ...createInitialState(), orientationComplete: true }) },
+      "goal.count": 0,
+      "goal.groupBy": [{ level: "bhag", status: "proposed", _count: { _all: 1 } }],
+    });
+    const loaded = await loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW);
+    assert.ok(loaded.support, "the advising region failed to load");
+    assert.equal(loaded.support.nextStep.waitingGoalSection, "bigVision");
+    assert.equal(loaded.support.nextStep.actionLink, "/goals#big-vision");
+  });
+
   it("refuses a staff session", async () => {
     await assert.rejects(loader.loadStudentDashboard({ id: DASHBOARD_STUDENT_ID, role: "teacher" }), /student's own session/);
     await assert.rejects(loader.readStudentSupport({ id: DASHBOARD_STUDENT_ID, role: "teacher" }), /student's own session/);

@@ -15,7 +15,7 @@
 import type { Certification, CertRequirement, Prisma } from "@prisma/client";
 import { withAppReadTransaction } from "@/lib/db";
 import { readinessQueries } from "@/lib/progression/fetch-readiness-data";
-import { goalCountsFromGroups, nextStepQueries } from "@/lib/progression/student-next-step";
+import { goalCountsFromGroups, nextStepQueries, type GoalSection } from "@/lib/progression/student-next-step";
 import { overviewQueries } from "./readers";
 import { orientationItemsQuery } from "./support";
 import { invalidate } from "@/lib/cache";
@@ -42,6 +42,7 @@ export interface SlowSignals {
   readonly monthlyGoalCount: number;
   readonly sageProposedUnconfirmedGoalCount: number;
   readonly proposedGoalCount: number;
+  readonly proposedGoalSection: GoalSection | null;
   readonly discoveryAssistantTurnCount: number;
   readonly completedMilestoneCount: number;
   readonly certs: readonly (Certification & { requirements: CertRequirement[] })[];
@@ -110,14 +111,14 @@ async function readNextStepSignals(tx: Tx, studentId: string) {
   // One read for the monthly and proposed counts. The planning count is the
   // shell's (readShell), shared with the layout, so it is not taken from here.
   const goalGroups = await tx.goal.groupBy(q.goalGroups);
-  const { monthlyGoalCount, proposedGoalCount } = goalCountsFromGroups(goalGroups);
+  const { monthlyGoalCount, proposedGoalCount, proposedGoalSection } = goalCountsFromGroups(goalGroups);
   const sageProposedUnconfirmedGoalCount = await tx.goal.count(q.sageProposedUnconfirmedGoalCount);
   const discoveryAssistantTurnCount = await tx.message.count(q.discoveryAssistantTurnCount);
   const completedMilestoneCount = await tx.goal.count(q.completedMilestoneCount);
   const orientationItems = await tx.orientationItem.findMany(orientationItemsQuery(studentId));
   return {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
-    monthlyGoalCount, sageProposedUnconfirmedGoalCount, proposedGoalCount, discoveryAssistantTurnCount,
+    monthlyGoalCount, sageProposedUnconfirmedGoalCount, proposedGoalCount, proposedGoalSection, discoveryAssistantTurnCount,
     completedMilestoneCount, orientationItems,
   };
 }

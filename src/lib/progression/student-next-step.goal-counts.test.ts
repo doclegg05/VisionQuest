@@ -84,11 +84,14 @@ describe("the next step's goal counts", () => {
       goalCount: 4,
       monthlyGoalCount: 3,
       proposedGoalCount: 4,
+      proposedGoalSection: "roadmap",
     });
   });
 
   it("counts nothing from an empty read", () => {
-    assert.deepEqual(nextStep.goalCountsFromGroups([]), { goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0 });
+    assert.deepEqual(nextStep.goalCountsFromGroups([]), {
+      goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0, proposedGoalSection: null,
+    });
   });
 
   it("ignores a status that is neither planning nor proposed", () => {
@@ -97,7 +100,9 @@ describe("the next step's goal counts", () => {
       { level: "monthly", status: "something-new", _count: { _all: 2 } },
       { level: "monthly", status: "active", _count: { _all: 1 } },
     ];
-    assert.deepEqual(nextStep.goalCountsFromGroups(rows), { goalCount: 1, monthlyGoalCount: 1, proposedGoalCount: 0 });
+    assert.deepEqual(nextStep.goalCountsFromGroups(rows), {
+      goalCount: 1, monthlyGoalCount: 1, proposedGoalCount: 0, proposedGoalSection: null,
+    });
   });
 
   it("counts a planning goal at an unexpected level as planning but not monthly", () => {
@@ -105,7 +110,44 @@ describe("the next step's goal counts", () => {
       { level: "quarterly", status: "active", _count: { _all: 2 } },
       { level: "quarterly", status: "proposed", _count: { _all: 1 } },
     ];
-    assert.deepEqual(nextStep.goalCountsFromGroups(rows), { goalCount: 2, monthlyGoalCount: 0, proposedGoalCount: 1 });
+    assert.deepEqual(nextStep.goalCountsFromGroups(rows), {
+      goalCount: 2, monthlyGoalCount: 0, proposedGoalCount: 1, proposedGoalSection: "roadmap",
+    });
+  });
+
+  // Where the student's proposed goal sits on the Goals page. "bhag" is the
+  // Big Vision level (GOAL_LEVELS in src/lib/goals.ts; GoalsPageClient filters on it).
+  it("points at the Big Vision when the only proposed goal is a Big Vision", () => {
+    const rows = [{ level: "bhag", status: "proposed", _count: { _all: 1 } }];
+    assert.equal(nextStep.goalCountsFromGroups(rows).proposedGoalSection, "bigVision");
+  });
+
+  it("points at the goal list when the only proposed goal is a monthly goal", () => {
+    const rows = [{ level: "monthly", status: "proposed", _count: { _all: 1 } }];
+    assert.equal(nextStep.goalCountsFromGroups(rows).proposedGoalSection, "roadmap");
+  });
+
+  it("lets the Big Vision win when both are proposed, in either row order, since it is first on the page", () => {
+    const monthly = { level: "monthly", status: "proposed", _count: { _all: 2 } };
+    const bhag = { level: "bhag", status: "proposed", _count: { _all: 1 } };
+    assert.equal(nextStep.goalCountsFromGroups([monthly, bhag]).proposedGoalSection, "bigVision");
+    assert.equal(nextStep.goalCountsFromGroups([bhag, monthly]).proposedGoalSection, "bigVision");
+  });
+
+  it("sends a proposed goal at a level it does not expect to the goal list", () => {
+    const rows = [
+      { level: "quarterly", status: "proposed", _count: { _all: 1 } },
+      { level: "BHAG", status: "proposed", _count: { _all: 1 } },
+    ];
+    assert.equal(nextStep.goalCountsFromGroups(rows).proposedGoalSection, "roadmap");
+  });
+
+  it("ignores a Big Vision that is not proposed", () => {
+    const rows = [
+      { level: "bhag", status: "active", _count: { _all: 1 } },
+      { level: "weekly", status: "proposed", _count: { _all: 1 } },
+    ];
+    assert.equal(nextStep.goalCountsFromGroups(rows).proposedGoalSection, "roadmap");
   });
 
   it("reads the planning statuses plus proposed, for this student only, grouped by level and status", () => {

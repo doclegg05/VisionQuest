@@ -65,4 +65,16 @@ describe("GoalsPageClient while a goal waits on the instructor (FS1)", () => {
     assert.ok(tag.includes("scroll-mt-28"), `the anchor clears the fixed top bar: ${tag}`);
     assert.ok(html.indexOf('id="goal-roadmap"') < html.indexOf("Get my GED"), "the anchor sits above the goal list");
   });
+
+  it("gives the Big Vision block an anchor, and shows a proposed Big Vision's waiting status and text, not the define prompt", () => {
+    const html = render([goal("b1", "bhag", "Become a certified welder", { status: "proposed" })]);
+    const tag = html.match(/<[a-z]+[^>]*id="big-vision"[^>]*>/)?.[0];
+    assert.ok(tag, "the next-step card links to /goals#big-vision");
+    assert.ok(tag.includes("scroll-mt-28"), `the anchor clears the fixed top bar: ${tag}`);
+    const anchorAt = html.indexOf('id="big-vision"');
+    const statusAt = html.indexOf("Waiting for instructor confirmation");
+    const textAt = html.indexOf("Become a certified welder");
+    assert.ok(anchorAt >= 0 && anchorAt < statusAt && statusAt < textAt, "anchor, then the status, then the goal");
+    assert.ok(!html.includes("Define your Big Vision"), "no prompt to define a Big Vision the student already has");
+  });
 });

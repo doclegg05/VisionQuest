@@ -567,7 +567,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       ) : null}
 
       {/* Long-term Big Vision goal */}
-      <div className="surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
+      {/* The next-step card links here (/goals#big-vision) while a proposed Big
+          Vision waits on the instructor. scroll-mt-28 clears the phone's fixed top bar. */}
+      <div id="big-vision" className="scroll-mt-28 surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
         <div className="tape-effect bg-warning/40 border-warning/20" />
         <div className="flex items-center gap-2 mb-3">
           <Sparkle className="text-warning animate-pulse" size={24} weight="fill" />
