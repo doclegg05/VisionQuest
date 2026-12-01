@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { BrowserContext } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
+import { TOUR_STOPS } from "../src/lib/tour-stops";
 import { E2E_JOURNEY_STUDENT, E2E_STUDENT } from "./fixtures";
 import { loginContext } from "./helpers/auth";
 import { createPrisma, resetStudentToDayOne } from "./helpers/db";
@@ -122,16 +123,20 @@ test.describe("Day-1 student journey", () => {
 
     // Next, then Back, returns to the first stop.
     const next = main.getByRole("button", { name: "Next", exact: true });
+    const stepCount = (stop: number) => main.getByText(`Step ${stop} of ${TOUR_STOPS.length}`, { exact: true });
     await next.click();
-    await expect(main.getByText(/^2 of \d+$/)).toBeVisible();
+    await expect(stepCount(2)).toBeVisible();
     await main.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(stepCount(1)).toBeVisible();
     await expect(firstStop).toBeVisible();
 
-    // Walk every stop to the one closing button. Skip is not offered there.
-    const startOrientation = main.getByRole("button", { name: "Start orientation", exact: true });
-    for (let stop = 0; stop < 10 && !(await startOrientation.isVisible()); stop += 1) {
+    // Walk every stop to the one closing button, one Next per stop, waiting
+    // for each new count. Skip is not offered on the last stop.
+    for (let stop = 2; stop <= TOUR_STOPS.length; stop += 1) {
       await next.click();
+      await expect(stepCount(stop)).toBeVisible();
     }
+    const startOrientation = main.getByRole("button", { name: "Start orientation", exact: true });
     await expect(startOrientation).toBeVisible();
     await expect(main.getByRole("button", { name: "Skip the tour", exact: true })).toHaveCount(0);
 

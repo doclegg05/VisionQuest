@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { TOUR_STOPS } from "../src/lib/tour-stops";
 import { E2E_JOURNEY_STUDENT } from "./fixtures";
 import { createPrisma, resetStudentToDayOne } from "./helpers/db";
 
@@ -210,20 +211,21 @@ test("Day-1 journey: sign in → tour → orientation → Sage → first goal, a
 
     // ── 2. The welcome tour ──────────────────────────────────────────────
     //
-    // Next through every stop until the closing button shows. Each Next is a
-    // tap. The loop is capped so a tour that never ends fails here, named.
+    // One Next per stop after the first, waiting for each new count before
+    // the next tap. Each Next is a tap.
     const tourNext = page.getByRole("button", { name: /^next$/i });
     const startOrientation = page.getByRole("button", { name: /^start orientation$/i });
     await step(
       "tour",
       () => visible(page, tourNext),
       async () => {
-        for (let stop = 0; stop < 10; stop += 1) {
-          if (await startOrientation.isVisible()) return;
+        for (let stop = 2; stop <= TOUR_STOPS.length; stop += 1) {
           await tourNext.click({ timeout: ACTION_TIMEOUT_MS });
           studentTaps += 1;
+          await page
+            .getByText(`Step ${stop} of ${TOUR_STOPS.length}`, { exact: true })
+            .waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
         }
-        throw new Error("the tour never reached its Start orientation button");
       },
     );
 
@@ -257,7 +259,10 @@ test("Day-1 journey: sign in → tour → orientation → Sage → first goal, a
     );
 
     // ── 5. Sage, from the phone's bottom bar ─────────────────────────────
-    const sageNav = page.getByRole("link", { name: "Sage", exact: true }).filter({ visible: true });
+    //
+    // The bar's Sage link shows the word "Sage", but its accessible name is
+    // its aria-label, which replaces the visible text.
+    const sageNav = page.getByRole("link", { name: "Open Sage chat", exact: true }).filter({ visible: true });
     await step(
       "open_sage",
       () => visible(page, sageNav),

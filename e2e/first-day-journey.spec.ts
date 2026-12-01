@@ -6,6 +6,7 @@ import { hashPassword } from "../src/lib/auth";
 import { generatePassword } from "../src/lib/password-policy";
 import { SECURITY_QUESTIONS } from "../src/lib/security-questions";
 import { SAGE_NOTICE_ACK_BUTTON } from "../src/lib/about-sage/notice";
+import { TOUR_STOPS } from "../src/lib/tour-stops";
 import { E2E_CLASS } from "./fixtures";
 import { createPrisma } from "./helpers/db";
 
@@ -155,6 +156,16 @@ async function changeTemporaryPassword(page: Page): Promise<void> {
   await main.getByRole("button", { name: "Continue" }).click();
 }
 
+/** Taps Next once per stop after the first, waiting for each new count before the next tap. */
+async function walkTourToLastStop(page: Page): Promise<void> {
+  const main = page.locator("#main-content");
+  const next = main.getByRole("button", { name: "Next", exact: true });
+  for (let stop = 2; stop <= TOUR_STOPS.length; stop += 1) {
+    await next.click();
+    await expect(main.getByText(`Step ${stop} of ${TOUR_STOPS.length}`, { exact: true })).toBeVisible();
+  }
+}
+
 async function answerRecoveryQuestions(page: Page): Promise<void> {
   const main = page.locator("#main-content");
   for (const [index, question] of SECURITY_QUESTIONS.entries()) {
@@ -187,13 +198,10 @@ test("a new student passes the password, Sage notice and recovery gates, takes t
 
   await test.step("then the welcome tour, which ends at the first orientation screen", async () => {
     await expect(page).toHaveURL(atPath("/welcome"), { timeout: NAV_TIMEOUT_MS });
-    const next = main.getByRole("button", { name: "Next", exact: true });
     const startOrientation = main.getByRole("button", { name: "Start orientation", exact: true });
-    await expect(main.getByText(/^1 of \d+$/)).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    await expect(main.getByText(`Step 1 of ${TOUR_STOPS.length}`, { exact: true })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
     await expect(main.getByRole("button", { name: "Skip the tour", exact: true })).toBeVisible();
-    for (let stop = 0; stop < 10 && !(await startOrientation.isVisible()); stop += 1) {
-      await next.click();
-    }
+    await walkTourToLastStop(page);
     await expect(startOrientation).toBeVisible();
     await expect(main.getByRole("button", { name: "Back", exact: true })).toBeVisible();
     await startOrientation.click();
@@ -215,12 +223,10 @@ test("a new student passes the password, Sage notice and recovery gates, takes t
     await page.goto("/help");
     await main.getByRole("link", { name: /take the tour again/i }).click();
     await page.waitForURL(atPath("/welcome"), { timeout: NAV_TIMEOUT_MS });
-    const next = main.getByRole("button", { name: "Next", exact: true });
     const done = main.getByRole("button", { name: "Done", exact: true });
     await expect(main.getByRole("button", { name: "Close the tour", exact: true })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
-    for (let stop = 0; stop < 10 && !(await done.isVisible()); stop += 1) {
-      await next.click();
-    }
+    await walkTourToLastStop(page);
+    await expect(done).toBeVisible();
     await expect(main.getByRole("button", { name: "Start orientation", exact: true })).toHaveCount(0);
     await done.click();
     await page.waitForURL(atPath("/help"), { timeout: NAV_TIMEOUT_MS });
