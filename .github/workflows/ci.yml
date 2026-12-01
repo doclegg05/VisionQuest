@@ -180,6 +180,7 @@ jobs:
           # NODE_OPTIONS and a cleared NODE_TEST_CONTEXT would overwrite the
           # report file. The check then fails loudly on a short list; it never
           # passes a dropped file. No test under src/ does this today.
+          # pii-log-grep reads this step's saved output and needs the spec reporter on stdout.
           NODE_OPTIONS: >-
             --test-reporter=spec --test-reporter-destination=stdout
             --test-reporter=./scripts/ci/reported-files-reporter.mjs
