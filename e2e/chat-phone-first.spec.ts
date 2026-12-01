@@ -317,6 +317,18 @@ for (const { width, height } of PHONES) {
   }
 }
 
+test("seeded conversation at 375x667, text 150%: New chat opens on the starter chips", async ({ page }) => {
+  await open(page, { width: 375, height: 667, textScale: 150, messages: 6 });
+  await page.getByRole("button", { name: "Show conversations" }).click();
+  await page.getByRole("button", { name: "New chat" }).click();
+  await page.getByRole("group", { name: "Conversation starters" }).waitFor();
+  const m = await measurePhone(page);
+  expect(m.firstChip, "chips render").not.toBeNull();
+  expectInside(m.firstChip!, m.log, "the first chip inside the conversation");
+  expectOnScreen(m.firstChip!, m, "the first chip");
+  expectOpensOnBox(m, "new chat 150%");
+});
+
 for (const textScale of [100, 150]) {
   test(`320x568, text ${textScale}%: five typed lines keep Send inside the frame and reachable`, async ({ page }) => {
     await open(page, { width: 320, height: 568, textScale });
@@ -362,13 +374,14 @@ for (const [width, height, textScale] of [[375, 667, 150], [320, 568, 100], [320
     expectInside((await palette.boundingBox().then((b) => ({ left: b!.x, top: b!.y, right: b!.x + b!.width, bottom: b!.y + b!.height }))), frame, "the list inside the chat frame");
     for (const index of [0, count - 1]) {
       const option = options.nth(index);
-      await option.scrollIntoViewIfNeeded();
+      // The element's own scroll, so <main>'s scroll padding (clear of both bars) is what places it.
+      await option.evaluate((el) => el.scrollIntoView({ block: "center" }));
       const b = (await option.boundingBox())!;
       const m = await measurePhone(page);
       expectOnScreen({ left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height }, m, `command ${index}`);
     }
     // Keyboard: Up from the first command highlights the last, and it is shown.
-    await options.first().scrollIntoViewIfNeeded();
+    await options.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
     await page.keyboard.press("ArrowUp");
     await expect(options.last()).toHaveAttribute("aria-selected", "true");
     const last = (await options.last().boundingBox())!;
@@ -381,7 +394,10 @@ for (const [width, height, textScale] of [[375, 667, 150], [320, 568, 100], [320
     // A phone has no Escape key: Close shuts the list and puts focus back in the box.
     await palette.getByRole("button", { name: "Close" }).click();
     await expect(palette).toBeHidden();
-    await expect(page.getByRole("combobox", { name: "Message to Sage" })).toBeFocused();
+    const box = page.getByRole("combobox", { name: "Message to Sage" });
+    await expect(box).toBeFocused();
+    // The Commands button put a "/" in the box; closing without a choice takes it away.
+    await expect(box).toHaveValue("");
   });
 }
 
