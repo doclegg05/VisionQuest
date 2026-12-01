@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ROUTE_SEGMENTS } from "@/lib/route-segments.generated";
+import { STUDENT_NAV_ITEMS } from "@/lib/nav-items";
 import { PLAIN_LANGUAGE_IDEAL_GRADE, assessReadability } from "@/lib/sage/readability";
 import { TOUR_STOPS } from "./tour-stops";
 
@@ -29,11 +30,13 @@ describe("TOUR_STOPS", () => {
   it("walks the program in the order a student lives it, starting with orientation", () => {
     assert.deepEqual(
       TOUR_STOPS.map((stop) => stop.route),
-      ["/orientation", "/career", "/chat", "/learning", "/portfolio", "/jobs"],
+      ["/orientation", "/career", "/chat", "/learning", "/portfolio", "/career"],
     );
   });
 
   it("gives every stop a unique id", () => {
+    // Two stops may describe the same page (career discovery and job search
+    // both live on Career); the id, not the route, tells them apart.
     const ids = TOUR_STOPS.map((stop) => stop.id);
     assert.equal(new Set(ids).size, ids.length);
   });
@@ -65,11 +68,33 @@ describe("TOUR_STOPS", () => {
     assert.match(sage.body, /mistake|wrong/i);
   });
 
-  it("prepares the student to wait for an instructor, and says where the tour lives", () => {
+  it("says what orientation is, and prepares the student to wait for an instructor", () => {
     const first = TOUR_STOPS[0];
+    assert.match(first.body, /first step/i);
+    assert.match(first.body, /forms/i);
+    assert.match(first.body, /how SPOKES works/i);
     assert.match(first.body, /instructor/i);
     assert.match(first.body, /wait/i);
-    assert.match(first.body, /Help page/);
+  });
+
+  it("says when a page opens if a new student's menu does not show it yet", () => {
+    const later = STUDENT_NAV_ITEMS.filter((item) => item.phase > 1);
+    assert.ok(later.length > 0, "the phased menu has pages that open later");
+    for (const stop of TOUR_STOPS) {
+      for (const item of later) {
+        if (!stop.body.includes(`${item.label} page`)) continue;
+        assert.match(stop.body, /after orientation/i, `${stop.id} names the ${item.label} page with no "after orientation"`);
+      }
+    }
+  });
+
+  it("points each stop at the page its words name", () => {
+    for (const stop of TOUR_STOPS) {
+      const named = STUDENT_NAV_ITEMS.filter((item) => stop.body.includes(`${item.label} page`));
+      for (const item of named) {
+        assert.equal(stop.route, item.href, `${stop.id} names the ${item.label} page but routes to ${stop.route}`);
+      }
+    }
   });
 
   it("introduces Sage the first time Sage is named", () => {
