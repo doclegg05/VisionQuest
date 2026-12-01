@@ -557,26 +557,58 @@ This is readiness task E4 with its reads named. Follow E4's row and gate.
 
 **For the school.** A save that fails halfway leaves nothing behind.
 
-**Today.** `rlsExtension` wraps every operation as `client.$transaction([set_config, query])` on the base client (`src/lib/db.ts:210-213`). A statement issued on `tx` inside `prisma.$transaction(async (tx) => ...)` may therefore run in its own batch and commit alone. The repo's query counter calls this unverified (`src/lib/query-counter.test-support.ts:619-622`). Fifteen sites depend on it. Find them with `grep -rnE "prisma\.\$transaction\(\s*async" src | grep -v "\.test\."`.
+**DB1, done 2026-12-01: a failed save does not undo itself.** The test ran in CI on PR #306 (run 46676202570, Postgres 16, the app client connected as `vq_app` with `RLS_CONTEXT_INJECTION=true` and `RLS_CONTEXT_STRICT=true`).
 
-**DB1.** One Postgres test file, run in CI as `vq_app` with `RLS_CONTEXT_INJECTION=true` and `RLS_CONTEXT_STRICT=true`, the way `test:rls` runs. It fails closed when its flag is missing (TS1). Three cases:
+| Test | Result |
+| --- | --- |
+| Control: a row created inside `prisma.$transaction(async (tx) => ...)`, no throw | saved |
+| Case 1: the same create, then a throw | **the row stayed** |
+| Control: a row created inside `withAppTransaction`, no throw | saved |
+| Case 2: the same create, then a throw | gone, as it should be |
+| Control: two callers with no lock | overlap, so the check can see one |
+| Case 3: two callers of `withSubjectLock` | **overlapped** |
 
-1. Inside `prisma.$transaction(async (tx) => ...)`, create a row and throw. The row must be absent.
-2. The same inside `withAppTransaction`. The row must be absent.
-3. Two concurrent callers of `withSubjectLock` (`src/lib/sage/memory/store.ts:95-103`) must not overlap.
+A seventh test, the precondition, failed on a defect in the test: it built a `$queryRaw` promise inside the RLS scope and awaited it outside. No other result depends on it.
 
-Record each result in `decisions.tsv`. When case 1 passes, DB2 closes as "not reproduced" and the counter's comment is corrected.
+**Why.** With injection on, the RLS wrapper hands each statement to `client.$transaction([set_config, query])` on the base client (`src/lib/db.ts:210-213`, `:231-237`). Prisma runs that as its own batch on another pool connection, and it commits before the callback returns. The interactive transaction's own connection sees only its begin and its rollback. With injection off, which is how development runs, the statement stays inside the transaction, so nobody saw this locally. A database review read the Prisma 6.19.3 runtime and confirmed the path.
 
-**DB2**, when case 1 fails.
+**What is affected.** Checked on 2026-12-01 by reading each file's import of the client.
 
-1. Move the fifteen sites to `withAppTransaction`. Review the four batch-form sites, `src/lib/advising-sync-context.ts:44` among them, for the same split.
-2. Fix `withSubjectLock` so its advisory lock and the work share one transaction.
-3. Add the lint selector through `srcRestrictedSyntax(...)` in `eslint.config.mjs`, and add its path to `EXPECTED_GROUPS` in `src/lib/error-log-guard.test.ts`. Flat-config ESLint replaces a rule entry and does not merge it.
-4. Correct the comment at `src/lib/db.ts:204-206`, which says two round trips where the wrapper sends four.
+- Eleven callback-form sites on the app client. The three with the worst half-finished result come first.
+  - `src/app/api/teacher/classes/[id]/students/route.ts:46`: a student login is created with a password, and the enrollment is not. The teacher cannot see the account, and a retry says the student is already registered.
+  - `src/app/api/settings/security-questions/route.ts:69`: the old recovery questions are deleted and the new ones are not saved.
+  - `src/app/api/teacher/classes/[id]/route.ts:223`: a class is left with no instructors.
+  - `src/app/api/teacher/students/[id]/reassign-class/route.ts:88`, `src/app/api/teacher/classes/[id]/requirements/route.ts:112`, `src/lib/sage/document-embedding.ts:89`, `src/app/api/portfolio/route.ts:124`, `src/lib/connect/connections.ts:200`, `src/lib/advising-sync.ts:338`, `src/app/api/events/[id]/register/route.ts:31`, `src/lib/sage/memory/store.ts:96`.
+- One indirect site: `src/lib/connect/pipeline.ts:151` calls `client.$transaction`, where `client` defaults to the app client.
+- Three array-form writes on the app client, by the same code path and not yet tested: `src/lib/connect/employers.ts:304`, `src/lib/sage/agent/tailor-application.ts:437`, `src/lib/sage/campaign/record-campaign-step.ts:21`. A fourth, `src/lib/advising-sync-context.ts:44`, only reads.
+- `withSubjectLock` (`src/lib/sage/memory/store.ts:95-103`) takes no lock: its advisory lock is released when its own batch commits. Two memory extractions for one student can both pass the duplicate check.
+- Not affected: every site on `prismaAdmin`, which has no wrapper. That includes both `auth/reset-password` routes, `password-change.ts`, `staff-invites.ts`, `class-create.ts`, the nudge locks and `memory/jobs.ts`.
 
-The sites in `auth/reset-password` and `settings/security-questions` touch authentication, so `sec-spec` reviews them and no finding is open at merge.
+An earlier version of this section counted fifteen sites from a grep and told DB2 to move them all to `withAppTransaction`. Five of the fifteen are on `prismaAdmin`. Moving the password-reset routes would have broken them, because they run before sign-in and `withAppTransaction` refuses to run without a signed-in context.
 
-**Proved by.** DB1's three cases are green in CI. The lint rule is an error and the tree passes. The CI RLS suites stay green. A test changes 20 tasks in one transaction and a forced failure leaves none changed.
+**DB2, the fix, at the root in `db.ts`.**
+
+1. The app client's `$transaction` callback form becomes one real transaction: one connection, the RLS context set once with `set_config(..., true)` before the first statement, and every statement on `tx` on that connection. `tx` keeps the chat-context cache invalidation and does not re-enter the RLS wrapper. The isolation level is the caller's, read committed by default. It uses Prisma's public API only, so the planned Prisma 7 upgrade does not break it.
+2. The three array-form writes become the callback form. A lint rule bans the array form on the app client outside `db.ts`, added through `srcRestrictedSyntax(...)` in `eslint.config.mjs` with its path in `EXPECTED_GROUPS` in `src/lib/error-log-guard.test.ts`. Flat-config ESLint replaces a rule entry and does not merge it.
+3. `withSubjectLock` holds its lock and does its writes on one `tx`. Embeddings are computed before the lock is taken, so no transaction stays open across a network call.
+4. Under `RLS_CONTEXT_STRICT`, using the global `prisma` while an app transaction is open throws. A helper that ignores `tx` then fails in CI.
+5. `prismaAdmin` sites are not touched.
+6. Two comments are corrected: `src/lib/db.ts:204-206` says two round trips where the wrapper sends four, and `src/lib/sage/memory/store.ts:68-93` says the lock holds.
+
+**Row-level security must hold inside the transaction.** Every student-data query passes through this wrapper. New cases join DB1's file and run in CI as `vq_app`:
+
+- Inside the callback, two statements report the same `pg_backend_pid()`, and `current_setting('app.current_user_id', true)` is the signed-in student.
+- Inside the callback, reading another student's row returns nothing, and writing to it is refused.
+- After the transaction, a query for a different student on the same pool sees that student's context and not the first one's.
+- A callback with no RLS context throws under strict mode.
+- One of the converted array-form writes rolls back as a whole.
+- Case 3 becomes exact: while the first caller holds the lock, a second connection's `pg_try_advisory_xact_lock` on the same key returns false.
+- The precondition test awaits inside the scope.
+- Case 1 stays as written and turns green.
+
+**Proved by.** DB1's file is green in CI with the new cases, and its pinned count is raised. The CI RLS suites stay green at their pinned counts. The lint rule is an error and the tree passes. A test changes 20 tasks in one transaction and a forced failure leaves none changed. The pull request states how many pool connections one transaction holds before and after.
+
+**Check before merge.** `db` reviews `db.ts` and each conversion. `sec-spec` reviews the wrapper change and the two sites that touch credentials, `security-questions/route.ts:69` and `teacher/classes/[id]/students/route.ts:46`, and no finding is open at merge.
 
 ## DB3: one source for status lists
 
