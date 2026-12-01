@@ -685,6 +685,26 @@ A converted test that turns red has found a real defect. Report it with the red 
 
 **Proved by.** A script test covers open, update and close with a faked GitHub client. One dispatched failing run shows one issue, and a second shows no second issue.
 
+## MON2: Cron Health with a key that can only read a summary
+
+**For the school.** The nightly health check never holds a key that can read or change a student's record.
+
+**Today.** `cron-health.yml` reads `CRON_CHECK_DATABASE_URL` from the repository's secrets and documents it as a postgres-role connection string (`:6-7`). That role skips row-level security. The repository is public, and a workflow on any pushed branch can read a repository secret. The secret has never been set, which is why the check has failed 47 nights and why nothing is exposed today.
+
+The check (`scripts/cron-health-check.mjs:87-147`) reads `cron.job`, `cron.job_run_details`, six hours of `net._http_response`, and counts from `visionquest."BackgroundJob"`. Plain read grants to a new role would return nothing: pg_cron shows a job's rows only to the role that scheduled it, and `BackgroundJob` has an admin-only policy.
+
+**Change.**
+
+1. A migration adds one function in its own schema, for example `monitoring.cron_health()`. `postgres` owns it, it runs with its owner's rights, and it sets an empty `search_path`. It returns only what the check needs: job names, schedules, last-run states and times, HTTP status counts and queue counts. It returns no row from any student table. The pull request lists every column it returns and why.
+2. The same migration creates the role `vq_cron_monitor` with no login. Its only grants are `USAGE` on that schema and `EXECUTE` on that function, and `EXECUTE` is revoked from `PUBLIC`. No password appears in the repository.
+3. `scripts/cron-health-check.mjs` calls the function. Its log and step summary print no host name and no database name, because Actions logs on this repository are public.
+4. `cron-health.yml` reads the secret from a GitHub environment that only `main` can use, and its actions are pinned to commit hashes.
+5. When this merges, owner step OW3 applies: in the Supabase SQL editor Britt gives the role a login, a password only Britt sees, a connection limit, a statement timeout and a read-only default, then stores its connection string as the environment secret. The pull request carries the exact SQL with a placeholder where the password goes.
+
+**Proved by.** A Postgres test in CI, run through `scripts/ci/check-db-suite.mjs`. As `vq_cron_monitor`: the function returns rows; a `SELECT` on `visionquest."Student"`, on `visionquest."BackgroundJob"` and on `cron.job` is refused or returns nothing; a write is refused. Where the CI database lacks pg_cron or pg_net, the test builds stand-ins for those objects. `npx prisma validate` passes. The workflow tests pin the environment name and the pinned actions.
+
+**Check before merge.** This is authorization code, so `sec-spec` reviews it and no finding is open at merge. `db` reviews the migration. The migration must apply on production, where `cron` and `net` exist, and on a database where they do not, so each reference is guarded.
+
 ## PM1, PM5 and PM6: memory in layers
 
 **For every session.** A session starts with a short index and finds the rest when the work calls for it.
