@@ -1,5 +1,5 @@
-// Pure parts of scripts/fs10-preflight.mjs: the count queries, which ones
-// need the FS10 table, and the output formatter. No database import here.
+// Pure parts of scripts/fs10-preflight.mjs: the queries, which ones need the
+// FS10 table, and the output formatters. No database import here.
 
 import { isSelectOnly } from "./org-tree-preflight.mjs";
 
@@ -9,11 +9,14 @@ const S = '"visionquest"';
 
 // Progression.state is JSON stored as text, written by JSON.stringify. A
 // read-only transaction cannot create the safe parser the backfill uses, so
-// the preflight matches the key in the text instead. For state the app wrote,
-// this finds the same students the backfill marks.
+// the preflight matches the key in the text. The backfill reads only the top
+// level, and this match would also count the key inside a nested object, so
+// the marked-complete counts can run slightly high (MARKED_COMPLETE_NOTE).
 const MARKED_COMPLETE = `EXISTS (SELECT 1 FROM ${S}."Progression" p WHERE p."studentId" = s."id" AND p."state" ~ '"orientationComplete"[[:space:]]*:[[:space:]]*true')`;
 
 const STUDENT = `s."role" = 'student'`;
+const DEMO = `s."demoAccount" = 'student'`;
+const NOT_DEMO = `s."demoAccount" IS DISTINCT FROM 'student'`;
 const ACTIVE_REAL = `${STUDENT} AND s."isActive" = true AND s."demoAccount" IS NULL`;
 
 // $1 is the text[] of required items an instructor must verify.
@@ -25,31 +28,51 @@ export const APPROVAL_TABLE_PRESENT_SQL = `SELECT (to_regclass('${S}."Orientatio
 /** Required checklist items, so the script can tell which need an instructor. Program content, no student data. */
 export const REQUIRED_ITEMS_SQL = `SELECT "id", "label" FROM ${S}."OrientationItem" WHERE "required" = true`;
 
-// Each query returns exactly one integer column named "n". SELECT only.
+/**
+ * Whether the migration's `ALTER FUNCTION ... OWNER TO <owner of Student>`
+ * can run for this connection: it owns Student, or it may act as the role
+ * that does. Two booleans, nothing else.
+ */
+export const OWNER_CHECK_SQL = `SELECT pg_get_userbyid(relowner) = current_user AS owner_is_runner, pg_has_role(current_user, relowner, 'MEMBER') AS runner_can_assign FROM pg_class WHERE oid = '${S}."Student"'::regclass`;
+
+export const OWNER_CHECK_NOTE =
+  "The two migration-owner lines mean something only when this preflight runs with the same connection the deploy migrates with (DIRECT_URL on Render).";
+
+export const MARKED_COMPLETE_NOTE =
+  "Marked-complete counts can run slightly high: they also count the flag inside a nested part of the saved state, which the backfill ignores.";
+
+const approvalsFrom = (source) =>
+  `SELECT count(*)::int AS n FROM ${S}."OrientationApproval" WHERE "source" = '${source}'`;
+
+// Each count returns exactly one integer column named "n". SELECT only.
 // `needsApprovalTable` marks a count that reads the FS10 table or column;
 // `usesInstructorItems` marks one that takes the item ids as $1.
 export const PREFLIGHT_COUNTS = [
   {
-    label: "students marked orientation complete",
-    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${MARKED_COMPLETE}`,
+    label: "expected backfill rows: students marked complete who are not demo accounts",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${NOT_DEMO} AND ${MARKED_COMPLETE}`,
   },
   {
     label: "of those, students with every instructor-verified item verified",
-    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${MARKED_COMPLETE} AND ${EVERY_INSTRUCTOR_ITEM_VERIFIED}`,
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${NOT_DEMO} AND ${MARKED_COMPLETE} AND ${EVERY_INSTRUCTOR_ITEM_VERIFIED}`,
     usesInstructorItems: true,
+  },
+  {
+    label: "expected demo rows: demo students",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${DEMO}`,
   },
   {
     label: "active students not marked complete (locked when the gate ships)",
     sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${ACTIVE_REAL} AND NOT ${MARKED_COMPLETE}`,
   },
   {
-    label: "demo students",
-    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND s."demoAccount" = 'student'`,
-  },
-  {
     label: "active students with no instructor",
     sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${ACTIVE_REAL} AND NOT EXISTS (SELECT 1 FROM ${S}."StudentClassEnrollment" e JOIN ${S}."SpokesClassInstructor" ci ON ci."classId" = e."classId" WHERE e."studentId" = s."id" AND e."status" = 'active' AND e."archivedAt" IS NULL)`,
   },
+  { label: "approval rows from the backfill", sql: approvalsFrom("backfill"), needsApprovalTable: true },
+  { label: "approval rows for demo students", sql: approvalsFrom("demo"), needsApprovalTable: true },
+  { label: "approval rows from instructors", sql: approvalsFrom("instructor"), needsApprovalTable: true },
+  { label: "approval rows from seeds", sql: approvalsFrom("seed"), needsApprovalTable: true },
   {
     label: "student rows with the mirror set and no approval row (must be 0)",
     sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE s."orientationApprovedAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${S}."OrientationApproval" a WHERE a."studentId" = s."id")`,
@@ -74,6 +97,20 @@ export function formatCounts(rows) {
       if (n === null) return `${label}: ${NOT_MIGRATED}`;
       if (!Number.isInteger(n) || n < 0) throw new Error(`Count for "${label}" is not a whole number`);
       return `${label}: ${n}`;
+    })
+    .join("\n");
+}
+
+/** The owner check's two booleans, as two lines. Anything but a boolean is refused. */
+export function formatOwnerCheck(row) {
+  const lines = [
+    ["migration owner: this connection owns Student", row?.owner_is_runner],
+    ["migration owner: this connection may act as the owner of Student", row?.runner_can_assign],
+  ];
+  return lines
+    .map(([label, value]) => {
+      if (typeof value !== "boolean") throw new Error(`"${label}" is not true or false`);
+      return `${label}: ${value ? "yes" : "no"}`;
     })
     .join("\n");
 }

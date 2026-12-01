@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   APPROVAL_TABLE_PRESENT_SQL,
+  MARKED_COMPLETE_NOTE,
   NOT_MIGRATED,
+  OWNER_CHECK_NOTE,
+  OWNER_CHECK_SQL,
   PREFLIGHT_COUNTS,
   REQUIRED_ITEMS_SQL,
   formatCounts,
+  formatOwnerCheck,
   instructorItemIds,
   isSelectOnly,
 } from "./lib/fs10-preflight.mjs";
 
 test("every preflight statement is a single SELECT", () => {
-  assert.equal(PREFLIGHT_COUNTS.length, 6);
-  for (const sql of [APPROVAL_TABLE_PRESENT_SQL, REQUIRED_ITEMS_SQL, ...PREFLIGHT_COUNTS.map((c) => c.sql)]) {
+  assert.equal(PREFLIGHT_COUNTS.length, 10);
+  for (const sql of [APPROVAL_TABLE_PRESENT_SQL, REQUIRED_ITEMS_SQL, OWNER_CHECK_SQL, ...PREFLIGHT_COUNTS.map((c) => c.sql)]) {
     assert.ok(isSelectOnly(sql), sql);
   }
 });
@@ -24,7 +28,7 @@ test("counts select only a count, and never a name, an email or a login", () => 
   }
 });
 
-test("only the mirror count needs the FS10 table, and it is the only one that names it", () => {
+test("only the counts that name the FS10 table or column need it", () => {
   for (const { sql, needsApprovalTable } of PREFLIGHT_COUNTS) {
     const namesNewSchema = /OrientationApproval"|orientationApprovedAt/.test(sql);
     assert.equal(Boolean(needsApprovalTable), namesNewSchema, sql);
@@ -55,4 +59,41 @@ test("formatCounts prints integers, or says plainly that the migration has not r
   assert.throws(() => formatCounts([{ label: "a", n: -1 }]));
   assert.throws(() => formatCounts([{ label: "a", n: 1.5 }]));
   assert.throws(() => formatCounts([{ label: "a", n: undefined }]));
+});
+
+test("the expected backfill rows leave out demo students, who get a demo row instead", () => {
+  const [backfill, verified, demo] = PREFLIGHT_COUNTS;
+  assert.match(backfill.label, /^expected backfill rows/);
+  assert.match(backfill.sql, /"demoAccount" IS DISTINCT FROM 'student'/);
+  assert.match(verified.sql, /"demoAccount" IS DISTINCT FROM 'student'/);
+  assert.match(demo.label, /^expected demo rows/);
+  assert.match(demo.sql, /"demoAccount" = 'student'/);
+});
+
+test("after the migrations the rows are counted by source, one line per source", () => {
+  const bySource = PREFLIGHT_COUNTS.filter((c) => /^approval rows /.test(c.label));
+  assert.deepEqual(
+    bySource.map((c) => c.sql.match(/"source" = '(\w+)'/)?.[1]),
+    ["backfill", "demo", "instructor", "seed"],
+  );
+  for (const count of bySource) assert.equal(count.needsApprovalTable, true);
+});
+
+test("the owner check reads two booleans from pg_class and nothing else", () => {
+  assert.ok(isSelectOnly(OWNER_CHECK_SQL));
+  assert.match(OWNER_CHECK_SQL, /AS owner_is_runner, pg_has_role\(current_user, relowner, 'MEMBER'\) AS runner_can_assign FROM pg_class/);
+  assert.match(OWNER_CHECK_NOTE, /same connection the deploy migrates with/);
+});
+
+test("formatOwnerCheck prints yes or no and refuses anything else", () => {
+  assert.equal(
+    formatOwnerCheck({ owner_is_runner: true, runner_can_assign: false }),
+    "migration owner: this connection owns Student: yes\nmigration owner: this connection may act as the owner of Student: no",
+  );
+  assert.throws(() => formatOwnerCheck({ owner_is_runner: "t", runner_can_assign: true }));
+  assert.throws(() => formatOwnerCheck(undefined));
+});
+
+test("the output says the marked-complete counts can run slightly high", () => {
+  assert.match(MARKED_COMPLETE_NOTE, /slightly high/);
 });
