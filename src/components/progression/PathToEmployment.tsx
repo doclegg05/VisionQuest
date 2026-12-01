@@ -30,10 +30,9 @@ export interface PathToEmploymentProps {
 const WAITING_ON_INSTRUCTOR = "Waiting on your instructor";
 
 /** The waiting link: outlined in the ink colour, not the filled primary. Tokens only. */
-const SECONDARY_CTA_CLASS =
-  "inline-flex min-h-[48px] shrink-0 self-start items-center justify-center gap-2 rounded-[var(--radius-md)] " +
-  "border-2 border-[var(--ink-strong)] bg-transparent px-5 py-2.5 text-sm font-semibold text-[var(--ink-strong)] " +
-  "transition-colors hover:bg-[var(--surface-muted)] md:self-auto";
+const SECONDARY_CTA_CLASS = `inline-flex min-h-[48px] shrink-0 self-start items-center justify-center gap-2
+  rounded-[var(--radius-md)] border-2 border-[var(--ink-strong)] bg-transparent px-5 py-2.5 text-sm font-semibold
+  text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-muted)] md:self-auto`;
 
 /**
  * A step's state as a sentence a person can read and a screen reader can
