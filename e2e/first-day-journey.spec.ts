@@ -6,7 +6,6 @@ import { hashPassword } from "../src/lib/auth";
 import { generatePassword } from "../src/lib/password-policy";
 import { SECURITY_QUESTIONS } from "../src/lib/security-questions";
 import { SAGE_NOTICE_ACK_BUTTON } from "../src/lib/about-sage/notice";
-import { WELCOME_COMPLETE_EVENT } from "../src/lib/progression/welcome-routing";
 import { E2E_CLASS } from "./fixtures";
 import { createPrisma } from "./helpers/db";
 
@@ -21,18 +20,16 @@ import { createPrisma } from "./helpers/db";
  *      acknowledgement of SAGE_NOTICE_VERSION to /sage-notice),
  *   3. the recovery questions (the same layout sends anyone with fewer than
  *      three answers to /recovery-setup),
- * and only then reaches the dashboard and Sage chat. Every other spec seeds
- * past these gates; this one seeds none of them. The fixture student gets no
- * ConsentRecord and no SecurityQuestionAnswer rows, so each gate must fire.
+ * and only then reaches the welcome tour (FS2), which ends at the first
+ * orientation screen. After that the walk opens the dashboard and Sage chat.
+ * Every other spec seeds past these gates; this one seeds none of them. The
+ * fixture student gets no ConsentRecord, no SecurityQuestionAnswer rows and
+ * no welcome completion, so each gate must fire and the tour must appear.
  *
- * One thing IS seeded: the welcome-flow completion fact. It is not one of the
- * three gates, and without it the dashboard sends a brand-new student to the
- * /welcome tour. The walk still takes the tour (FS2): after chat it opens
- * Help, taps "Take the tour again", walks every stop and lands on the first
- * orientation screen. Those URL waits use page.waitForURL, not
- * expect(page).toHaveURL, because the pinned list below is the gate order
- * that scripts/readiness/first-day-gate-proof.mjs proves; the tour is not a
- * gate.
+ * A second, shorter check opens Help, taps "Take the tour again" and closes
+ * the replay with "Done", which returns to Help and writes nothing. Its URL
+ * waits use page.waitForURL, not expect(page).toHaveURL: the pinned list is
+ * the first-day path, and a replay is not part of it.
  *
  * src/lib/readiness/first-day-journey.test.ts reads this file and pins the
  * order of the URL expectations below and the absence of gate rows in the
@@ -71,7 +68,7 @@ function literal(text: string): RegExp {
 async function signIn(page: Page, account: string, password: string): Promise<void> {
   await page.goto("/");
   await page.getByLabel(/username or email/i).fill(account);
-  await page.getByLabel(/password/i).fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
 }
 
@@ -118,16 +115,6 @@ async function createFirstDayStudent(client: PrismaClient): Promise<string> {
     select: { id: true },
   });
   await client.studentClassEnrollment.create({ data: { classId: spokesClass.id, studentId: created.id } });
-  // Not a gate: keeps /dashboard from sending a new student into the /welcome tour.
-  await client.progressionEvent.create({
-    data: {
-      studentId: created.id,
-      eventType: WELCOME_COMPLETE_EVENT.eventType,
-      sourceType: WELCOME_COMPLETE_EVENT.sourceType,
-      sourceId: WELCOME_COMPLETE_EVENT.sourceId,
-      xp: WELCOME_COMPLETE_EVENT.xp,
-    },
-  });
   return created.id;
 }
 
@@ -176,7 +163,7 @@ async function answerRecoveryQuestions(page: Page): Promise<void> {
   await main.getByRole("button", { name: "Save and continue" }).click();
 }
 
-test("a new student passes the password, Sage notice and recovery gates, then reaches chat", async ({ page }) => {
+test("a new student passes the password, Sage notice and recovery gates, takes the tour to orientation, then reaches chat", async ({ page }) => {
   // A deliberately missing gate must reach the URL assertion's own failure,
   // rather than being interrupted by Playwright's default 30-second test limit.
   test.setTimeout(120_000);
@@ -198,19 +185,8 @@ test("a new student passes the password, Sage notice and recovery gates, then re
     await answerRecoveryQuestions(page);
   });
 
-  await test.step("then the dashboard and Sage chat", async () => {
-    await expect(page).toHaveURL(atPath("/dashboard"), { timeout: NAV_TIMEOUT_MS });
-    await expect(main.getByRole("heading", { name: "Your Dashboard" })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
-    await main.getByRole("link", { name: "Talk to Sage", exact: true }).click();
-    await expect(page).toHaveURL(atPath("/chat"), { timeout: NAV_TIMEOUT_MS });
-    // No message is sent: CI has no model.
-    await expect(main.getByLabel("Message to Sage")).toBeVisible({ timeout: NAV_TIMEOUT_MS });
-  });
-
-  await test.step("Help offers the tour again, and the tour ends at orientation", async () => {
-    await page.goto("/help");
-    await main.getByRole("link", { name: /take the tour again/i }).click();
-    await page.waitForURL(atPath("/welcome"), { timeout: NAV_TIMEOUT_MS });
+  await test.step("then the welcome tour, which ends at the first orientation screen", async () => {
+    await expect(page).toHaveURL(atPath("/welcome"), { timeout: NAV_TIMEOUT_MS });
     const next = main.getByRole("button", { name: "Next", exact: true });
     const startOrientation = main.getByRole("button", { name: "Start orientation", exact: true });
     await expect(main.getByText(/^1 of \d+$/)).toBeVisible({ timeout: NAV_TIMEOUT_MS });
@@ -221,8 +197,33 @@ test("a new student passes the password, Sage notice and recovery gates, then re
     await expect(startOrientation).toBeVisible();
     await expect(main.getByRole("button", { name: "Back", exact: true })).toBeVisible();
     await startOrientation.click();
-    await page.waitForURL(atPath("/orientation"), { timeout: NAV_TIMEOUT_MS });
+    await expect(page).toHaveURL(atPath("/orientation"), { timeout: NAV_TIMEOUT_MS });
     await expect(main.getByRole("heading", { name: "Orientation", exact: true })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+  });
+
+  await test.step("then the dashboard and Sage chat", async () => {
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(atPath("/dashboard"), { timeout: NAV_TIMEOUT_MS });
+    await expect(main.getByRole("heading", { name: "Your Dashboard" })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    await main.getByRole("link", { name: "Talk to Sage", exact: true }).click();
+    await expect(page).toHaveURL(atPath("/chat"), { timeout: NAV_TIMEOUT_MS });
+    // No message is sent: CI has no model.
+    await expect(main.getByLabel("Message to Sage")).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+  });
+
+  await test.step("Help offers the tour again, and Done returns to Help", async () => {
+    await page.goto("/help");
+    await main.getByRole("link", { name: /take the tour again/i }).click();
+    await page.waitForURL(atPath("/welcome"), { timeout: NAV_TIMEOUT_MS });
+    const next = main.getByRole("button", { name: "Next", exact: true });
+    const done = main.getByRole("button", { name: "Done", exact: true });
+    await expect(main.getByRole("button", { name: "Close the tour", exact: true })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    for (let stop = 0; stop < 10 && !(await done.isVisible()); stop += 1) {
+      await next.click();
+    }
+    await expect(main.getByRole("button", { name: "Start orientation", exact: true })).toHaveCount(0);
+    await done.click();
+    await page.waitForURL(atPath("/help"), { timeout: NAV_TIMEOUT_MS });
   });
 
   await test.step("the gates wrote what they ask for", async () => {
