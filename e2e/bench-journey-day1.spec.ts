@@ -3,14 +3,21 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { TOUR_STOPS } from "../src/lib/tour-stops";
 import { E2E_JOURNEY_STUDENT } from "./fixtures";
 import { createPrisma, resetStudentToDayOne } from "./helpers/db";
 
 /**
  * A student's first session, at 375 px, measured.
  *
- *   sign in → welcome → meet Sage → first orientation win → path choice →
- *   first message to Sage → the dashboard's next step → first saved goal
+ *   sign in → the welcome tour → Start orientation → the orientation screen →
+ *   Sage from the nav → first message to Sage → the dashboard's next step →
+ *   first saved goal
+ *
+ * The tour (FS2, decision V1) ends at orientation, so the journey now passes
+ * through orientation before Sage. Until FS10's orientation gate lands, the
+ * rest of the app stays open, so the walk continues to Sage, the dashboard and
+ * a first goal as before.
  *
  * `e2e/student-journey.spec.ts` already asserts this path WORKS. This spec
  * asks a different question — what it COSTS — and writes the answer to
@@ -58,10 +65,10 @@ const ACTION_TIMEOUT_MS = 20_000;
 /** The eight steps, in order. Their keys are what the report and scorer share. */
 const STEP_KEYS = [
   "sign_in",
-  "welcome",
-  "meet_sage",
-  "first_orientation_win",
-  "path_choice",
+  "tour",
+  "start_orientation",
+  "orientation_screen",
+  "open_sage",
   "first_sage_message",
   "dashboard_next_step",
   "first_goal",
@@ -91,7 +98,7 @@ const SAGE_SSE = [
   "",
 ].join("\n");
 
-test("Day-1 journey: sign in → welcome → first win → Sage → first goal, at 375px", async ({
+test("Day-1 journey: sign in → tour → orientation → Sage → first goal, at 375px", async ({
   browser,
 }) => {
   test.setTimeout(180_000);
@@ -172,12 +179,12 @@ test("Day-1 journey: sign in → welcome → first win → Sage → first goal, 
       () => visible(page, signIn),
       async () => {
         await page.getByLabel(/username or email/i).fill(E2E_JOURNEY_STUDENT.login, { timeout: ACTION_TIMEOUT_MS });
-        await page.getByLabel(/password/i).fill(E2E_JOURNEY_STUDENT.password, { timeout: ACTION_TIMEOUT_MS });
+        await page.getByLabel("Password", { exact: true }).fill(E2E_JOURNEY_STUDENT.password, { timeout: ACTION_TIMEOUT_MS });
         await signIn.first().click({ timeout: ACTION_TIMEOUT_MS });
         studentTaps += 1;
         await page.waitForURL(/\/welcome/u, { timeout: 30_000 });
-        // Wait for the welcome flow to HYDRATE, not merely to render. The
-        // "Let's get started" button is server-rendered, so Playwright's
+        // Wait for the welcome tour to HYDRATE, not merely to render. The
+        // tour's "Next" button is server-rendered, so Playwright's
         // actionability checks pass while its React onClick is still
         // unattached — the tap then lands on nothing, the flow never advances,
         // and the next step waits out the whole test budget on a page that
@@ -193,7 +200,7 @@ test("Day-1 journey: sign in → welcome → first win → Sage → first goal, 
           () =>
             [...document.querySelectorAll("button")].some(
               (button) =>
-                /let's get started/i.test(button.textContent ?? "") &&
+                /^\s*next\s*$/i.test(button.textContent ?? "") &&
                 Object.keys(button).some((key) => key.startsWith("__reactProps")),
             ),
           undefined,
@@ -202,75 +209,65 @@ test("Day-1 journey: sign in → welcome → first win → Sage → first goal, 
       },
     );
 
-    // ── 2. Welcome ───────────────────────────────────────────────────────
-    const getStarted = page.getByRole("button", { name: /let's get started/i });
-    await step(
-      "welcome",
-      () => visible(page, getStarted),
-      async () => {
-        await getStarted.click({ timeout: ACTION_TIMEOUT_MS });
-        studentTaps += 1;
-      },
-    );
-
-    // ── 3. Meet Sage ─────────────────────────────────────────────────────
-    const next = page.getByRole("button", { name: /^next/i });
-    await step(
-      "meet_sage",
-      () => visible(page, next),
-      async () => {
-        await next.first().click({ timeout: ACTION_TIMEOUT_MS });
-        studentTaps += 1;
-      },
-    );
-
-    // ── 4. The first orientation win ─────────────────────────────────────
+    // ── 2. The welcome tour ──────────────────────────────────────────────
     //
-    // Journey step 0. Completing it writes a real OrientationProgress row
-    // through POST /api/orientation — this is not a walkthrough click.
-    const readThis = page.getByRole("button", { name: /i've read this/i });
+    // One Next per stop after the first, waiting for each new count before
+    // the next tap. Each Next is a tap.
+    const tourNext = page.getByRole("button", { name: /^next$/i });
+    const startOrientation = page.getByRole("button", { name: /^start orientation$/i });
     await step(
-      "first_orientation_win",
-      () => visible(page, readThis),
+      "tour",
+      () => visible(page, tourNext),
       async () => {
-        await readThis.first().click({ timeout: ACTION_TIMEOUT_MS });
-        studentTaps += 1;
+        for (let stop = 2; stop <= TOUR_STOPS.length; stop += 1) {
+          await tourNext.click({ timeout: ACTION_TIMEOUT_MS });
+          studentTaps += 1;
+          await page
+            .getByText(`Step ${stop} of ${TOUR_STOPS.length}`, { exact: true })
+            .waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
+        }
       },
     );
 
-    // ── 5. The path choice ───────────────────────────────────────────────
+    // ── 3. Start orientation ─────────────────────────────────────────────
     //
-    // Two legitimate continuations: completing the ONLY quick win plays the
-    // score card and auto-advances after a timer; with more remaining, "Skip
-    // for now" advances manually. Polled rather than branched on one snapshot,
-    // which races the auto-advance (student-journey.spec.ts has the same note).
-    const pathHeading = page.getByRole("heading", { name: /your path to employment/i });
-    const skip = page.getByRole("button", { name: /skip for now/i });
-    const discover = page.getByRole("link", { name: /discover my career path/i });
-
+    // Saves the welcome completion fact, then hands the student to
+    // orientation.
     await step(
-      "path_choice",
+      "start_orientation",
+      () => visible(page, startOrientation),
       async () => {
-        await expect
-          .poll(
-            async () => {
-              if (await pathHeading.isVisible()) return true;
-              if (await skip.isVisible()) {
-                const clicked = await skip
-                  .click({ timeout: 2_000 })
-                  .then(() => true)
-                  .catch(() => false);
-                if (clicked) studentTaps += 1;
-              }
-              return pathHeading.isVisible();
-            },
-            { timeout: 30_000 },
-          )
-          .toBe(true);
-        return visible(page, discover);
+        await startOrientation.click({ timeout: ACTION_TIMEOUT_MS });
+        studentTaps += 1;
+        await page.waitForURL(/\/orientation/u, { timeout: 30_000 });
       },
+    );
+
+    // ── 4. The orientation screen ────────────────────────────────────────
+    //
+    // The signal is the page saying where the student is. Nothing to press:
+    // the orientation items themselves are a longer session than day one.
+    const orientationHeading = page
+      .locator("#main-content")
+      .getByRole("heading", { name: "Orientation", exact: true });
+    await step(
+      "orientation_screen",
+      () => visible(page, orientationHeading),
       async () => {
-        await discover.click({ timeout: ACTION_TIMEOUT_MS });
+        // Nothing to press here: the signal IS the step.
+      },
+    );
+
+    // ── 5. Sage, from the phone's bottom bar ─────────────────────────────
+    //
+    // The bar's Sage link shows the word "Sage", but its accessible name is
+    // its aria-label, which replaces the visible text.
+    const sageNav = page.getByRole("link", { name: "Open Sage chat", exact: true }).filter({ visible: true });
+    await step(
+      "open_sage",
+      () => visible(page, sageNav),
+      async () => {
+        await sageNav.first().click({ timeout: ACTION_TIMEOUT_MS });
         studentTaps += 1;
         await page.waitForURL(/\/chat/u, { timeout: 30_000 });
       },

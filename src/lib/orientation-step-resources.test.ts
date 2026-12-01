@@ -47,8 +47,8 @@ describe("getOrientationStepDetail", () => {
 
 // The canonical orientation checklist labels from scripts/seed-data.mjs
 // (ORIENTATION_ITEMS). Tests below pin classification behavior to the real
-// production labels so the welcome quick-win filter and the
-// POST /api/orientation guard cannot drift from what the wizard signs.
+// production labels so the POST /api/orientation guard cannot drift from
+// what the wizard signs.
 const SEED_ORIENTATION_LABELS = [
   "Program overview and facility tour",
   "Review Rights and Responsibilities",
@@ -175,16 +175,3 @@ describe("isVerificationRequiredItem", () => {
   });
 });
 
-describe("welcome quick-win eligibility (mirrors welcome/page.tsx filter)", () => {
-  it("only the Ready to Work attendance review survives the signature + verification filters", () => {
-    const quickWinLabels = ["rights and responsibilities", "dress code", "code of conduct", "attendance"];
-
-    const survivors = SEED_ORIENTATION_LABELS.filter((label) => {
-      const lower = label.toLowerCase();
-      if (!quickWinLabels.some((q) => lower.includes(q))) return false;
-      return !isSignatureRequiredItem(label) && !isVerificationRequiredItem(label);
-    });
-
-    assert.deepEqual(survivors, ["Review Ready to Work Attendance Verification"]);
-  });
-});

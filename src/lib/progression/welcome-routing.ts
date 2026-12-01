@@ -76,12 +76,11 @@ export function shouldEnterWelcome(facts: WelcomeRoutingFacts): boolean {
  * Should /welcome send this student home instead of showing the flow?
  *
  * Deliberately NOT the complement of shouldEnterWelcome. Orientation progress
- * is missing from this side because the welcome flow WRITES orientation
- * progress: step 2's quick wins post real OrientationProgress rows. Counting
- * them here would evict students from the flow they are standing in — the
- * same class of self-destruct the Progression row caused. Only facts the flow
- * itself cannot produce are allowed to end it: an explicit completion, a goal,
- * or a conversation.
+ * is missing from this side. The welcome tour writes none itself (its only
+ * write is the completion fact), so this no longer guards the flow against
+ * evicting its own student; it keeps /welcome open to a student who did some
+ * orientation before finishing the tour. Only an explicit completion, a goal,
+ * or a conversation ends it.
  */
 export function shouldLeaveWelcome(facts: WelcomeRoutingFacts): boolean {
   return (
