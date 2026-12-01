@@ -6,7 +6,8 @@ interface BrandLockupProps {
   href?: string;
   title?: string;
   subtitle?: string;
-  size?: "sm" | "md" | "lg";
+  /** `bar` is the one-row phone top bar: logos give way before the title, WVAE first. */
+  size?: "bar" | "sm" | "md" | "lg";
   theme?: "light" | "dark";
   align?: "left" | "center";
   priority?: boolean;
@@ -42,6 +43,46 @@ const SIZE_MAP = {
   },
 } as const;
 
+interface BarLockupProps {
+  title: string;
+  subtitle: string;
+  isDark: boolean;
+  priority: boolean;
+}
+
+/**
+ * The phone top bar's lockup. The title never gives way while a logo shows: the logo box
+ * only grows into space the title leaves over (basis 0, up to its own width), and it is one
+ * row tall with overflow hidden, so a logo that does not fit wraps out of sight. In
+ * row-reverse order the last child wraps first, which is WVAE; SPOKES goes next. The
+ * zero-height spacer keeps a logo from showing half-clipped and spaces the logos from the
+ * title. Only with both logos gone does the title truncate. This holds at any font or text
+ * size, because the browser measures the real title instead of a width written down here.
+ */
+function BarLockup({ title, subtitle, isDark, priority }: BarLockupProps) {
+  return (
+    <div className="flex w-full min-w-0 items-center">
+      <div className="flex h-8 min-w-0 max-w-fit flex-1 flex-row-reverse flex-wrap content-start justify-end gap-x-1 overflow-hidden">
+        <span aria-hidden="true" className="h-8 w-1" />
+        <LogoPlate onDark={isDark}>
+          <Image src="/spokes-logo.png" alt="SPOKES logo" width={30} height={20} priority={priority} className="h-5 w-auto" />
+        </LogoPlate>
+        <LogoPlate onDark={isDark}>
+          <Image src="/wvae-logo.png" alt="WVAE logo" width={34} height={20} priority={priority} className="h-5 w-auto" />
+        </LogoPlate>
+      </div>
+      <div className="min-w-0">
+        <p className={`truncate font-display text-sm leading-tight ${isDark ? "text-white" : "text-[var(--ink-strong)]"}`}>
+          {title}
+        </p>
+        <p className={`mt-0.5 truncate text-xs uppercase leading-tight tracking-[0.18em] ${isDark ? "text-white/60" : "text-[var(--ink-muted)]"}`}>
+          {subtitle}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function BrandLockup({
   href,
   title = "VisionQuest",
@@ -51,8 +92,18 @@ export default function BrandLockup({
   align = "left",
   priority = false,
 }: BrandLockupProps) {
-  const sizeConfig = SIZE_MAP[size];
   const isDark = theme === "dark";
+  if (size === "bar") {
+    const bar = <BarLockup title={title} subtitle={subtitle} isDark={isDark} priority={priority} />;
+    return href ? (
+      <Link href={href} className="flex min-h-11 w-full min-w-0 items-center">
+        {bar}
+      </Link>
+    ) : (
+      bar
+    );
+  }
+  const sizeConfig = SIZE_MAP[size];
   const stackOnMobile = size !== "sm";
   const wrapperClassName = `inline-flex max-w-full items-center ${
     stackOnMobile ? "flex-wrap" : "flex-nowrap"
