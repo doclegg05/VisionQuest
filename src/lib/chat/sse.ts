@@ -18,6 +18,8 @@ export interface ChatSseEvent {
   crisisHelp?: string;
   /** The id of the student's saved message, so Try again can point at it. */
   userMessageId?: string;
+  /** On the done event: the id Sage's reply was saved under (FS4 goal receipts). */
+  assistantMessageId?: string;
   heartbeat?: boolean;
   quotaWarning?: string;
   text?: string;
