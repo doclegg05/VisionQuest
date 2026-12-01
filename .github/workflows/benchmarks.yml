@@ -454,3 +454,30 @@ jobs:
                 `Could not auto-merge (${message}). Results PR is open: ${pr.html_url}`
               );
             }
+
+  # MON1: a failed scheduled or dispatched run opens one `monitor-red` issue,
+  # or comments on the open one; a passing run closes it
+  # (scripts/ci/monitor-issue.mjs). A job of its own so it sees every other
+  # job's result, including the results-PR step in commit-results, and still
+  # runs after a timeout. Its issue is separate from the "Benchmark
+  # regression" issue above, which only covers floor breaches.
+  monitor:
+    needs: [benchmarks, commit-results]
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/ci/monitor-issue.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MONITOR_RESULTS: ${{ join(needs.*.result, ',') }}
