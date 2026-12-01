@@ -88,7 +88,6 @@ const PERMISSION_SEEDS: readonly PermSeed[] = [
   // -- Orientation --
   ["orientation.progress", "orientation", "Orientation Progress", "Get or update current student orientation progress", ["student"]],
   ["orientation.step_update", "orientation", "Update Orientation Step", "Mark an orientation step as completed or update responses", ["student"]],
-  ["orientation.complete", "orientation", "Complete Orientation", "Mark the entire orientation wizard as completed", ["student"]],
   ["orientation.items_list", "orientation", "List Orientation Items", "Teacher view of all orientation step configurations", ["teacher", "admin"]],
   ["orientation.items_create", "orientation", "Create Orientation Item", "Add a new orientation step to the wizard", ["teacher", "admin"]],
   ["orientation.items_update", "orientation", "Update Orientation Item", "Modify an existing orientation step configuration", ["teacher", "admin"]],
