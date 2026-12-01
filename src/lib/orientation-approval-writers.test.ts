@@ -16,9 +16,12 @@
  *   - an object key under a read argument (where, select, orderBy, ...) is a
  *     read;
  *   - any other object key is a write, because a plain object can reach
- *     `data` through a variable, unless its value is the same column read
- *     from somewhere (`{ orientationApprovedAt: row.orientationApprovedAt }`),
- *     which passes a read value on;
+ *     `data` through a variable. The one exception is PASS_ON_SITES: the
+ *     alert signals that `buildStudentAlertDescriptors({ signals: { ... } })`
+ *     takes in the alert sync (advising-sync.ts) and in Sage's context bundle
+ *     (context-bundle.ts), where the value is the same column read from a
+ *     row (`orientationApprovedAt: row.orientationApprovedAt`). The same
+ *     shape anywhere else is a write;
  *   - `x.orientationApprovedAt` or `x["orientationApprovedAt"]` is a read,
  *     unless it is the target of an assignment;
  *   - any string or template that names the column is treated as raw SQL
@@ -47,6 +50,13 @@ const ROOTS = ["src", "scripts", "e2e"];
  * the FS10 preflight's counts are SELECTs run in a read-only transaction.
  */
 const STRING_ALLOW_LIST = new Set(["scripts/lib/fs10-preflight.mjs"]);
+
+/**
+ * The only places a read value may be passed on under the column's name:
+ * the signals argument of the alert builder, in these files.
+ */
+const PASS_ON_CALL = "buildStudentAlertDescriptors";
+const PASS_ON_SITES = new Set(["src/lib/advising-sync.ts", "src/lib/sage/context-bundle.ts"]);
 
 /** The two migrations that create and fill the column; no other may write it. */
 const FS10_MIGRATIONS = new Set(["20261202120000_add_orientation_approval", "20261202120100_backfill_orientation_approval"]);
@@ -90,12 +100,40 @@ function readsSameColumn(value: ts.Expression): boolean {
   return ts.isPropertyAccessExpression(value) && value.name.text === COLUMN;
 }
 
-function keyIsWrite(node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment): boolean {
+/**
+ * `buildStudentAlertDescriptors({ signals: { orientationApprovedAt: ... } })`:
+ * the key sits directly in the `signals` object of the call's first argument.
+ * The alert sync writes `signals: studentSignals ? { ... } : null`, so a
+ * conditional or parentheses may stand between the key and the object.
+ */
+function inAlertSignals(node: ts.PropertyAssignment): boolean {
+  const signals = node.parent;
+  if (!ts.isObjectLiteralExpression(signals)) return false;
+  let signalsKey: ts.Node = signals.parent;
+  while (ts.isConditionalExpression(signalsKey) || ts.isParenthesizedExpression(signalsKey)) signalsKey = signalsKey.parent;
+  if (!ts.isPropertyAssignment(signalsKey) || propertyName(signalsKey.name) !== "signals") return false;
+  const argument = signalsKey.parent;
+  const call = argument.parent;
+  return (
+    ts.isObjectLiteralExpression(argument) &&
+    ts.isCallExpression(call) &&
+    call.arguments[0] === argument &&
+    ts.isIdentifier(call.expression) &&
+    call.expression.text === PASS_ON_CALL
+  );
+}
+
+function keyIsWrite(node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment, fileName: string): boolean {
   const keys = enclosingKeys(node);
   if (keys.some((key) => WRITE_KEYS.has(key))) return true;
   if (ts.isPropertyAssignment(node) && node.initializer.kind === ts.SyntaxKind.TrueKeyword) return false;
   if (keys.length > 0 && READ_KEYS.has(keys[0])) return false;
-  return !(ts.isPropertyAssignment(node) && readsSameColumn(node.initializer));
+  const passedOn =
+    PASS_ON_SITES.has(fileName) &&
+    ts.isPropertyAssignment(node) &&
+    readsSameColumn(node.initializer) &&
+    inAlertSignals(node);
+  return !passedOn;
 }
 
 function isAssignmentTarget(node: ts.Node): boolean {
@@ -135,7 +173,7 @@ export function findWrites(source: string, fileName = "file.ts"): Finding[] {
       (ts.isPropertyAssignment(node) && propertyName(node.name) === COLUMN) ||
       (ts.isShorthandPropertyAssignment(node) && node.name.text === COLUMN)
     ) {
-      if (keyIsWrite(node)) at(node, "object key");
+      if (keyIsWrite(node, fileName)) at(node, "object key");
     } else if (
       (ts.isPropertyAccessExpression(node) && node.name.text === COLUMN) ||
       (ts.isElementAccessExpression(node) &&
@@ -211,7 +249,6 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["a nested where", `prisma.student.findMany({ where: { OR: [{ ${COLUMN}: null }] } });`],
       ["a property read", `const approved = row.${COLUMN} !== null;`],
       ["an element read", `const approved = row["${COLUMN}"] !== null;`],
-      ["a value read and passed on", `buildAlerts({ signals: { ${COLUMN}: row.${COLUMN} } });`],
     ];
     for (const [label, code] of reads) {
       it(`reads ${label}`, () => assert.deepEqual(findWrites(code), []));
@@ -224,6 +261,10 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["a shorthand key", `const ${COLUMN} = new Date(); prisma.student.update({ where: { id }, data: { ${COLUMN} } });`, "object key"],
       ["a loose object", `const patch = { ${COLUMN}: new Date() };`, "object key"],
       ["a read value put into data", `prisma.student.update({ where: { id }, data: { ${COLUMN}: other.${COLUMN} } });`, "object key"],
+      // A read value passed on is still a key that can reach `data`, except at
+      // the named alert-signal call sites (PASS_ON_SITES).
+      ["a read value in a loose object", `const patch = { ${COLUMN}: row.${COLUMN} };`, "object key"],
+      ["a read value in another call's signals", `buildAlerts({ signals: { ${COLUMN}: row.${COLUMN} } });`, "object key"],
       ["an assignment", `row.${COLUMN} = new Date();`, "assignment"],
       ["an element assignment", `row["${COLUMN}"] = new Date();`, "assignment"],
       ["raw SQL", `db.$executeRawUnsafe('UPDATE "Student" SET "${COLUMN}" = now() WHERE id = $1', id);`, "raw SQL"],
@@ -237,6 +278,21 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
     for (const [label, code, kind] of writes) {
       it(`flags ${label}`, () => assert.deepEqual(findWrites(code).map((f) => f.kind), [kind]));
     }
+
+    it("lets only the named alert-signal call sites pass a read value on", () => {
+      const call = `buildStudentAlertDescriptors({ signals: { ${COLUMN}: row.${COLUMN} } });`;
+      assert.deepEqual(findWrites(call, "src/lib/advising-sync.ts"), []);
+      assert.deepEqual(findWrites(call, "src/lib/sage/context-bundle.ts"), []);
+      const conditional = `buildStudentAlertDescriptors({ signals: s ? { ${COLUMN}: s.${COLUMN} } : null });`;
+      assert.deepEqual(findWrites(conditional, "src/lib/advising-sync.ts"), [], "the alert sync's conditional signals");
+      assert.equal(findWrites(call, "src/lib/other.ts").length, 1, "the same call in an unnamed file");
+      const elsewhere = `prisma.student.update({ where: { id }, data: { ${COLUMN}: row.${COLUMN} } });`;
+      assert.equal(findWrites(elsewhere, "src/lib/advising-sync.ts").length, 1, "a named file's other writes");
+      const otherCall = `buildAlerts({ signals: { ${COLUMN}: row.${COLUMN} } });`;
+      assert.equal(findWrites(otherCall, "src/lib/advising-sync.ts").length, 1, "another call in a named file");
+      const otherValue = `buildStudentAlertDescriptors({ signals: { ${COLUMN}: new Date() } });`;
+      assert.equal(findWrites(otherValue, "src/lib/advising-sync.ts").length, 1, "a value that was not read");
+    });
 
     it("lets an allow-listed file name the column in a read-only query", () => {
       const query = `export const SQL = \`SELECT count(*) FROM "Student" WHERE "${COLUMN}" IS NOT NULL\`;`;
