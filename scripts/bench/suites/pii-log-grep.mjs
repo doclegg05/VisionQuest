@@ -95,16 +95,63 @@ export function grepLoggerLines(loggerLines, fixtureCuids) {
   return hits;
 }
 
-// The test runner's closing summary: `ℹ tests N` from the spec reporter (Node
-// 24's default, even through a pipe) or `# tests N` from TAP. A log without it
-// is not a finished test run, whatever else it holds.
-const TEST_RUN_SUMMARY_RE = /^(?:ℹ|#) tests \d+\s*$/m;
+// The spec reporter's closing summary block: `ℹ tests N`, `ℹ pass N`,
+// `ℹ fail N`, `ℹ cancelled N` and so on, one per line. Node 24's default
+// reporter is spec even through a pipe. With FORCE_COLOR=1 each line is
+// wrapped in escape codes, which are stripped from the ends of a line only.
+const SUMMARY_LINE_RE = /^ℹ ([a-z_]+) (\d+(?:\.\d+)?)$/;
+const EDGE_ESCAPES_RE = /^(?:\u001b\[[0-9;]*m)+|(?:\u001b\[[0-9;]*m)+$/g;
+// TAP prefixes every line a test prints with "# ", so the logger-line
+// pattern, anchored at the line start, could never match in a TAP log.
+const TAP_HEADER_RE = /^TAP version \d+$/m;
+
+function plainLines(text) {
+  return text.split("\n").map((line) => line.replace(EDGE_ESCAPES_RE, "").trimEnd());
+}
 
 /**
- * Reads the log CI saved from its own `npm test` run. A missing, empty or
- * non-test log throws, so the runner records the suite as an error and the
- * gate fails: read as "no logger lines, no hits", it would pass a privacy
- * check that looked at nothing.
+ * The run's own summary: the block that starts at the LAST `ℹ tests N` line.
+ * `trailing` counts the non-blank lines after that block; a finished green
+ * run has none.
+ */
+export function finalSpecSummary(text) {
+  const lines = plainLines(text);
+  const start = lines.findLastIndex((line) => /^ℹ tests \d+$/.test(line));
+  if (start === -1) return null;
+  const counts = {};
+  let index = start;
+  for (; index < lines.length; index += 1) {
+    const match = SUMMARY_LINE_RE.exec(lines[index]);
+    if (!match) break;
+    counts[match[1]] = Number(match[2]);
+  }
+  const trailing = lines.slice(index).filter((line) => line !== "").length;
+  return { counts, trailing };
+}
+
+function summaryProblem(text) {
+  if (TAP_HEADER_RE.test(text)) {
+    return "is TAP output; the suite needs the spec reporter on stdout, because TAP prefixes every logged line with '# '";
+  }
+  const summary = finalSpecSummary(text);
+  if (summary === null) {
+    return "is not the output of a test run that finished: it has no spec summary (`ℹ tests N`), so it was cut off or was never a test run";
+  }
+  for (const key of ["fail", "cancelled"]) {
+    if (summary.counts[key] === undefined) return `has a summary with no \`ℹ ${key} N\` line, so the run's result is unknown`;
+    if (summary.counts[key] !== 0) return `reports ${key} ${summary.counts[key]}: the run did not pass, so its log is not a complete scan`;
+  }
+  if (summary.trailing > 0) {
+    return `does not end with the run's summary (${summary.trailing} lines follow the last one), so it was cut off`;
+  }
+  return null;
+}
+
+/**
+ * Reads the log CI saved from its own `npm test` run. A missing, empty, TAP,
+ * cut-off or failed log throws, so the runner records the suite as an error
+ * and the gate fails: read as "no logger lines, no hits", it would pass a
+ * privacy check that looked at nothing.
  */
 export function readSuppliedTestLog(logPath) {
   if (!existsSync(logPath)) {
@@ -114,11 +161,8 @@ export function readSuppliedTestLog(logPath) {
   if (text.trim() === "") {
     throw new Error(`BENCH_TEST_LOG names ${logPath}, which is empty. The npm test output was not saved.`);
   }
-  if (!TEST_RUN_SUMMARY_RE.test(text)) {
-    throw new Error(
-      `BENCH_TEST_LOG names ${logPath}, which is not the output of a test run: it has no "tests N" summary line.`,
-    );
-  }
+  const problem = summaryProblem(text);
+  if (problem !== null) throw new Error(`BENCH_TEST_LOG names ${logPath}, which ${problem}.`);
   return text;
 }
 

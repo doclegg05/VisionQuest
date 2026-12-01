@@ -108,10 +108,20 @@ test("a supplied test log is read, and an identifier planted in a logger line is
   );
 });
 
-test("a TAP test log is accepted too", async () => {
-  const file = writeLog(["TAP version 13", "ok 1 - archive", "1..1", "# tests 1", "# pass 1", "# fail 0"].join("\n"));
-  const text = await captureTestLog({ BENCH_TEST_LOG: file });
-  assert.match(text, /# tests 1/);
+test("a TAP log is rejected, since TAP prefixes every printed line with '# ' and no logger line could match", async () => {
+  const file = writeLog(
+    [
+      "TAP version 13",
+      `# 2026-12-01T12:00:02.000Z [ERROR] Archive: failed {"studentId":"${MADE_UP_STUDENT_CUID}"}`,
+      "ok 1 - archive",
+      "1..1",
+      "# tests 1",
+      "# pass 1",
+      "# fail 0",
+      "# cancelled 0",
+    ].join("\n"),
+  );
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: file }), /BENCH_TEST_LOG.*TAP.*needs the spec reporter/);
 });
 
 test("a BENCH_TEST_LOG path that does not exist fails the suite", async () => {
@@ -127,4 +137,45 @@ test("an empty BENCH_TEST_LOG fails the suite", async () => {
 test("a BENCH_TEST_LOG that is not a test run's output fails the suite", async () => {
   const file = writeLog("npm error Missing script: \"test\"\nnpm error A complete log of this run can be found in: x.log\n");
   await assert.rejects(captureTestLog({ BENCH_TEST_LOG: file }), /BENCH_TEST_LOG.*not the output of a test run/);
+});
+
+test("a cut-off spec log fails, even when an earlier line reads like a summary", async () => {
+  // A test that spawns its own `node --test` prints that inner run's summary
+  // in the middle of the outer log. The outer run then stops partway: no
+  // summary of its own. The word "tests" also sits inside a test name.
+  const file = writeLog(
+    [
+      "▶ counts tests per student",
+      "  ✔ tests 3 rows (1.2ms)",
+      "ℹ tests 2",
+      "ℹ pass 2",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "▶ archive",
+      `2026-12-01T12:00:02.000Z [INFO] Archive started {"files":3}`,
+      "  ✔ downloads every file (3.1ms)",
+      "  ✔ skips no tests (0.4ms)",
+    ].join("\n"),
+  );
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: file }), /BENCH_TEST_LOG.*cut off/);
+});
+
+test("a spec log whose summary reports a failed test fails the suite", async () => {
+  const file = writeLog(
+    ["▶ archive", "  ✖ downloads every file (3.1ms)", SPEC_SUMMARY.replace("ℹ pass 3", "ℹ pass 2").replace("ℹ fail 0", "ℹ fail 1")].join("\n"),
+  );
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: file }), /BENCH_TEST_LOG.*fail 1/);
+});
+
+test("a spec log whose summary reports a cancelled test fails the suite", async () => {
+  const file = writeLog(["▶ archive", SPEC_SUMMARY.replace("ℹ cancelled 0", "ℹ cancelled 2")].join("\n"));
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: file }), /BENCH_TEST_LOG.*cancelled 2/);
+});
+
+test("a coloured spec summary (FORCE_COLOR=1) is accepted", async () => {
+  // The spec reporter wraps each summary line in escape codes when colour is forced.
+  const coloured = SPEC_SUMMARY.split("\n").map((line) => `\u001b[34m${line}\u001b[39m`).join("\n");
+  const file = writeLog(["▶ archive", "  \u001b[32m✔ downloads every file\u001b[39m", coloured, ""].join("\n"));
+  const text = await captureTestLog({ BENCH_TEST_LOG: file });
+  assert.match(text, /tests 3/);
 });
