@@ -14,11 +14,16 @@
  * Needs prod-readonly: ctx.env.prodReadonlyUrl (BENCH_PROD_READONLY_URL) —
  * the runner will not even call run() without it. As a convenience for
  * direct/manual invocation only (the runner's own `requires` gate does not
- * know about this), CRON_CHECK_DATABASE_URL (the secret cron-health.yml
- * already uses) is also accepted directly from process.env. Either way it
- * must be the postgres role: cron.job is invisible to vq_app and
- * BackgroundJob is RLS-protected (F63 class: prismaAdmin regressing to the
- * app role must never look like "all clear" here).
+ * know about this), CRON_CHECK_DATABASE_URL is also accepted directly from
+ * process.env.
+ *
+ * Since MON2 (PR #312) runCronHealthCheck() reads only
+ * monitoring.cron_health(), so the role behind either URL needs EXECUTE on
+ * that function and nothing else; postgres also works. The monitor key
+ * (vq_cron_monitor) lives ONLY in the `cron-health` environment's
+ * CRON_CHECK_DATABASE_URL, which only `main` can read. It must never be
+ * stored in BENCH_PROD_READONLY_URL, a repository-level secret any pushed
+ * branch can read.
  */
 
 import { EXPECTED_CRON_JOBS } from "../../lib/cron-health.mjs";
