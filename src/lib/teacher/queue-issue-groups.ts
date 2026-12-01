@@ -36,6 +36,7 @@ const GROUP_LABELS: Readonly<Record<string, { label: string; category: string }>
   orientation_item_incomplete: { label: "orientation steps incomplete", category: "Orientation" },
   orientation_not_started: { label: "orientation steps not started", category: "Orientation" },
   orientation_overdue: { label: "orientation steps overdue", category: "Orientation" },
+  orientation_ready_for_approval: { label: "orientations ready for approval", category: "Orientation" },
   goal_needs_resource: { label: "goals without assigned resources", category: "Goals" },
   goal_resource_stale: { label: "stale goal resources", category: "Goals" },
   goal_platform_stale: { label: "platforms visited, no follow-through", category: "Goals" },

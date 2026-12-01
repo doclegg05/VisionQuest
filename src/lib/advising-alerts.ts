@@ -52,6 +52,10 @@ export interface AlertInputs {
     }[];
     lastConversationAt?: Date | null;
     orientationComplete?: boolean;
+    /** The student has any orientation progress: a step completed or sent for a check. */
+    orientationStarted?: boolean;
+    /** FS10: when an orientation approval was recorded (Student's mirror column), or null. */
+    orientationApprovedAt?: Date | null;
     birthDate?: Date | null;
     requirementCompliance?: {
       requiredCount: number;
@@ -299,10 +303,19 @@ export function buildStudentAlertDescriptors({
     if (staleAlert) alerts.push(staleAlert);
   }
 
-  if (signals?.studentCreatedAt && signals.orientationComplete !== true) {
+  // FS10: orientation is finished once it is approved. Until then a student
+  // whose required steps are all done or sent for a check is waiting on the
+  // instructor, not behind; that is the ready-for-approval and
+  // verification-pending alerts' business, not "overdue".
+  const orientationApproved = signals?.orientationComplete === true || Boolean(signals?.orientationApprovedAt);
+  const onlyWaitingOnInstructor =
+    signals?.orientationStatus?.orientationChecklist.incompleteRequired.length === 0;
+  if (signals?.studentCreatedAt && !orientationApproved) {
     const enrollDays = (now.getTime() - signals.studentCreatedAt.getTime()) / (1000 * 60 * 60 * 24);
     if (enrollDays >= 3) {
-      const hasStarted = signals.goals && signals.goals.length > 0;
+      // Started means any orientation progress. A goal is not a start: a
+      // goal can exist before orientation begins.
+      const hasStarted = signals.orientationStarted === true;
       if (!hasStarted && enrollDays >= 3 && enrollDays < 7) {
         alerts.push({
           alertKey: `orientation_not_started:${studentKey}`,
@@ -313,7 +326,7 @@ export function buildStudentAlertDescriptors({
           sourceType: "student",
           sourceId: signals.studentId || studentKey,
         });
-      } else if (enrollDays >= 7) {
+      } else if (enrollDays >= 7 && !onlyWaitingOnInstructor) {
         alerts.push({
           alertKey: `orientation_overdue:${studentKey}`,
           type: "orientation_overdue",
@@ -417,6 +430,24 @@ export function buildStudentAlertDescriptors({
           pendingItems.length > 3
             ? `${pendingItems.slice(0, 3).join(", ")}, and ${pendingItems.length - 3} more steps were marked done by the student and are waiting on instructor verification.`
             : `${pendingItems.join(", ")} ${pendingItems.length === 1 ? "was" : "were"} marked done by the student and ${pendingItems.length === 1 ? "is" : "are"} waiting on instructor verification.`,
+        sourceType: "student",
+        sourceId: signals.studentId,
+      });
+    }
+
+    // FS10: every required step is complete and nobody has approved
+    // orientation yet. Approval is what opens the rest of VisionQuest to the
+    // student, so this is the instructor's to do. Gone once approved.
+    if (
+      !signals.orientationApprovedAt &&
+      orientationStatus.orientationChecklist.completedRequired >= orientationStatus.orientationChecklist.totalRequired
+    ) {
+      alerts.push({
+        alertKey: `orientation_ready_for_approval:${signals.studentId}`,
+        type: "orientation_ready_for_approval",
+        severity: "medium",
+        title: "Orientation ready for your approval",
+        summary: "Every required orientation step is done. Approve orientation to open the rest of VisionQuest.",
         sourceType: "student",
         sourceId: signals.studentId,
       });

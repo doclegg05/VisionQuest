@@ -201,6 +201,19 @@ export function buildTeacherInterventionNotifications({
         body: `${studentName} (${studentId}): ${alert.summary}`,
         cooldownHours: 12,
       });
+      continue;
+    }
+
+    // FS10: approval opens the rest of VisionQuest to the student, who is
+    // locked until then. Delivered by the same assigned-instructor rule and
+    // program-wide fallback as every teacher nudge (advising-interventions.ts).
+    if (alert.type === "orientation_ready_for_approval") {
+      specs.push({
+        type: "teacher_nudge.orientation_approval",
+        title: "Orientation ready for your approval",
+        body: `${studentName} (${studentId}): ${alert.summary}`,
+        cooldownHours: 12,
+      });
     }
   }
 
@@ -272,6 +285,7 @@ export function teacherInterventionHref(type: string, studentRecordId: string) {
       return `/teacher/students/${studentRecordId}#submitted-forms`;
     case "teacher_nudge.orientation_checklist":
     case "teacher_nudge.orientation_verification":
+    case "teacher_nudge.orientation_approval":
       return `/teacher/students/${studentRecordId}#orientation-review`;
     case "teacher_nudge.goal_review":
       return `/teacher/students/${studentRecordId}#goal-evidence`;
@@ -335,6 +349,11 @@ export function teacherDashboardAlertAction(alertType: string, studentRecordId: 
       return {
         href: `/teacher/students/${studentRecordId}#orientation-review`,
         label: "Verify steps",
+      };
+    case "orientation_ready_for_approval":
+      return {
+        href: `/teacher/students/${studentRecordId}#orientation-review`,
+        label: "Review and approve",
       };
     case "goal_needs_resource":
       return {

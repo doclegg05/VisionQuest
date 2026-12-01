@@ -78,6 +78,7 @@ function makeContext(certifications: SyncCertification[]): SyncContext {
       id: "student-1",
       studentId: "VQ-0001",
       displayName: "Test Student",
+      orientationApprovedAt: null,
       email: "student@example.com",
       createdAt: ENROLLED_AT,
       progression: null,

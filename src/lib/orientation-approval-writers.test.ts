@@ -10,10 +10,15 @@
  * How a write is told from a read. Every .ts, .tsx, .js and .mjs file under
  * src/ and scripts/ (tests excepted) is parsed with the TypeScript compiler,
  * and each mention of the name is classified by where it sits:
+ *   - an object key under a write argument (data, create, update, ...) is a
+ *     write, whatever its value;
  *   - an object key whose value is the literal `true` is a select: read;
  *   - an object key under a read argument (where, select, orderBy, ...) is a
- *     read; under anything else, including no Prisma argument at all, it is a
- *     write, because a plain object can reach `data` through a variable;
+ *     read;
+ *   - any other object key is a write, because a plain object can reach
+ *     `data` through a variable, unless its value is the same column read
+ *     from somewhere (`{ orientationApprovedAt: row.orientationApprovedAt }`),
+ *     which passes a read value on;
  *   - `x.orientationApprovedAt` or `x["orientationApprovedAt"]` is a read,
  *     unless it is the target of an assignment;
  *   - a string or template that names the column next to UPDATE, INSERT or
@@ -33,6 +38,9 @@ const COLUMN = "orientationApprovedAt";
 const ROOTS = ["src", "scripts"];
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs"]);
 
+/** Prisma argument keys whose contents are written. */
+const WRITE_KEYS = new Set(["data", "create", "update", "upsert", "createMany", "updateMany", "connectOrCreate", "set"]);
+
 /** Prisma argument keys whose contents only filter, pick or sort. */
 const READ_KEYS = new Set([
   "where", "select", "omit", "orderBy", "distinct", "cursor", "having", "by",
@@ -49,15 +57,31 @@ function propertyName(name: ts.PropertyName): string | null {
   return null;
 }
 
-/** The nearest enclosing object key above `node`, or null when there is none. */
-function enclosingKey(node: ts.Node): string | null {
+/** Every object key above `node`, nearest first, up to the enclosing function. */
+function enclosingKeys(node: ts.Node): string[] {
+  const keys: string[] = [];
   let current: ts.Node | undefined = node.parent;
-  while (current) {
-    if (ts.isPropertyAssignment(current)) return propertyName(current.name);
-    if (ts.isFunctionLike(current) || ts.isSourceFile(current)) return null;
+  while (current && !ts.isFunctionLike(current) && !ts.isSourceFile(current)) {
+    if (ts.isPropertyAssignment(current)) {
+      const key = propertyName(current.name);
+      if (key !== null) keys.push(key);
+    }
     current = current.parent;
   }
-  return null;
+  return keys;
+}
+
+/** `x.orientationApprovedAt` or `x?.orientationApprovedAt`: the column's value, already read. */
+function readsSameColumn(value: ts.Expression): boolean {
+  return ts.isPropertyAccessExpression(value) && value.name.text === COLUMN;
+}
+
+function keyIsWrite(node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment): boolean {
+  const keys = enclosingKeys(node);
+  if (keys.some((key) => WRITE_KEYS.has(key))) return true;
+  if (ts.isPropertyAssignment(node) && node.initializer.kind === ts.SyntaxKind.TrueKeyword) return false;
+  if (keys.length > 0 && READ_KEYS.has(keys[0])) return false;
+  return !(ts.isPropertyAssignment(node) && readsSameColumn(node.initializer));
 }
 
 function isAssignmentTarget(node: ts.Node): boolean {
@@ -83,13 +107,11 @@ export function findWrites(source: string, fileName = "file.ts"): Finding[] {
     findings.push({ line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1, kind: kindName });
 
   const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAssignment(node) && propertyName(node.name) === COLUMN) {
-      const selected = node.initializer.kind === ts.SyntaxKind.TrueKeyword;
-      const key = enclosingKey(node);
-      if (!selected && !(key !== null && READ_KEYS.has(key))) at(node, "object key");
-    } else if (ts.isShorthandPropertyAssignment(node) && node.name.text === COLUMN) {
-      const key = enclosingKey(node);
-      if (!(key !== null && READ_KEYS.has(key))) at(node, "object key");
+    if (
+      (ts.isPropertyAssignment(node) && propertyName(node.name) === COLUMN) ||
+      (ts.isShorthandPropertyAssignment(node) && node.name.text === COLUMN)
+    ) {
+      if (keyIsWrite(node)) at(node, "object key");
     } else if (
       (ts.isPropertyAccessExpression(node) && node.name.text === COLUMN) ||
       (ts.isElementAccessExpression(node) &&
@@ -151,6 +173,7 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["a property read", `const approved = row.${COLUMN} !== null;`],
       ["an element read", `const approved = row["${COLUMN}"] !== null;`],
       ["a raw select", `db.$queryRaw\`SELECT count(*) FROM "Student" WHERE "${COLUMN}" IS NOT NULL\`;`],
+      ["a value read and passed on", `buildAlerts({ signals: { ${COLUMN}: row.${COLUMN} } });`],
     ];
     for (const [label, code] of reads) {
       it(`reads ${label}`, () => assert.deepEqual(findWrites(code), []));
@@ -162,6 +185,7 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["an upsert", `prisma.student.upsert({ where: { id }, create: { ${COLUMN}: now }, update: {} });`, "object key"],
       ["a shorthand key", `const ${COLUMN} = new Date(); prisma.student.update({ where: { id }, data: { ${COLUMN} } });`, "object key"],
       ["a loose object", `const patch = { ${COLUMN}: new Date() };`, "object key"],
+      ["a read value put into data", `prisma.student.update({ where: { id }, data: { ${COLUMN}: other.${COLUMN} } });`, "object key"],
       ["an assignment", `row.${COLUMN} = new Date();`, "assignment"],
       ["an element assignment", `row["${COLUMN}"] = new Date();`, "assignment"],
       ["raw SQL", `db.$executeRawUnsafe('UPDATE "Student" SET "${COLUMN}" = now() WHERE id = $1', id);`, "raw SQL"],

@@ -146,6 +146,10 @@ export function buildStudentAlertSyncPlan({
           })),
           lastConversationAt: studentSignals.conversations[0]?.updatedAt || null,
           orientationComplete: progressionState?.orientationComplete || false,
+          orientationStarted: studentSignals.orientationProgress.some(
+            (progress) => progress.completed || progress.verificationStatus !== null,
+          ),
+          orientationApprovedAt: studentSignals.orientationApprovedAt,
           birthDate: studentSignals.spokesRecord?.birthDate ?? null,
           requirementCompliance: compliance
             ? {

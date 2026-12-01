@@ -30,6 +30,7 @@ export const SYNC_ALERT_TYPES = [
   "orientation_form_revision_needed",
   "orientation_item_incomplete",
   "orientation_verification_pending",
+  "orientation_ready_for_approval",
   "goal_stale",
   "orientation_not_started",
   "orientation_overdue",
@@ -79,6 +80,9 @@ export async function loadStudentAlertSyncContext(studentId: string, now: Date) 
         displayName: true,
         email: true,
         createdAt: true,
+        // FS10: a scalar on this read, so the ready-for-approval alert costs
+        // no query of its own (the dashboard pins count this sync's reads).
+        orientationApprovedAt: true,
         progression: {
           select: { state: true },
         },
