@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eslintMetric, tallyPiiMessages } from "./pii-log-grep.mjs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  captureTestLog,
+  eslintMetric,
+  findLoggerLines,
+  grepLoggerLines,
+  tallyPiiMessages,
+} from "./pii-log-grep.mjs";
 
 // `n` is the sample size behind a value (config/benchmarks/result.schema.json).
 // For the eslint metric that is the files eslint checked, not the violations
@@ -53,4 +62,69 @@ test("eslintMetric reads an eslint tooling failure as zero samples, never as a c
   const metric = eslintMetric({ toolingError: "eslint did not finish within 300000ms (killed by SIGKILL)" });
   assert.equal(metric.n, 0);
   assert.match(metric.details.toolingError, /did not finish/);
+});
+
+// CI hands this suite the log of the `npm test` run it already did, through
+// BENCH_TEST_LOG. A log that is missing, empty or not a test run must fail
+// the suite: reading it as "no logger lines, no hits" would pass a privacy
+// gate that checked nothing. The identifier below is made up; it has the cuid
+// shape the suite tracks and belongs to no student.
+const MADE_UP_STUDENT_CUID = "clmadeup0000000000000042";
+
+const SPEC_SUMMARY = [
+  "ℹ tests 3",
+  "ℹ suites 1",
+  "ℹ pass 3",
+  "ℹ fail 0",
+  "ℹ cancelled 0",
+  "ℹ skipped 0",
+  "ℹ todo 0",
+  "ℹ duration_ms 41.5",
+].join("\n");
+
+function writeLog(text) {
+  const dir = mkdtempSync(path.join(tmpdir(), "pii-log-grep-"));
+  const file = path.join(dir, "unit-test.log");
+  writeFileSync(file, text);
+  return file;
+}
+
+test("a supplied test log is read, and an identifier planted in a logger line is found", async () => {
+  const file = writeLog(
+    [
+      "▶ archive",
+      "  ✔ downloads every file (3.1ms)",
+      `2026-12-01T12:00:02.000Z [ERROR] Archive: failed to download file {"studentId":"${MADE_UP_STUDENT_CUID}"}`,
+      SPEC_SUMMARY,
+    ].join("\n"),
+  );
+  const text = await captureTestLog({ BENCH_TEST_LOG: file });
+  const lines = findLoggerLines(text);
+  assert.equal(lines.length, 1);
+  const hits = grepLoggerLines(lines, new Set([MADE_UP_STUDENT_CUID]));
+  assert.deepEqual(
+    hits.map((hit) => [hit.kind, hit.value]),
+    [["student_fixture_id", MADE_UP_STUDENT_CUID]],
+  );
+});
+
+test("a TAP test log is accepted too", async () => {
+  const file = writeLog(["TAP version 13", "ok 1 - archive", "1..1", "# tests 1", "# pass 1", "# fail 0"].join("\n"));
+  const text = await captureTestLog({ BENCH_TEST_LOG: file });
+  assert.match(text, /# tests 1/);
+});
+
+test("a BENCH_TEST_LOG path that does not exist fails the suite", async () => {
+  const missing = path.join(mkdtempSync(path.join(tmpdir(), "pii-log-grep-")), "never-written.log");
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: missing }), /BENCH_TEST_LOG.*does not exist/);
+});
+
+test("an empty BENCH_TEST_LOG fails the suite", async () => {
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: writeLog("") }), /BENCH_TEST_LOG.*is empty/);
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: writeLog("\n  \n") }), /BENCH_TEST_LOG.*is empty/);
+});
+
+test("a BENCH_TEST_LOG that is not a test run's output fails the suite", async () => {
+  const file = writeLog("npm error Missing script: \"test\"\nnpm error A complete log of this run can be found in: x.log\n");
+  await assert.rejects(captureTestLog({ BENCH_TEST_LOG: file }), /BENCH_TEST_LOG.*not the output of a test run/);
 });
