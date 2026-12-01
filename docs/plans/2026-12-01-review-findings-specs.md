@@ -207,25 +207,48 @@ Rewrite the outcome strings in `src/lib/dashboard/readers.ts:87-90` in this patt
 
 **Agent.** `frontend-designer` with `impeccable`, after Britt approves V2.
 
-## IH1: the instructor home leads with the queue
+## IH1: the instructor home is a class dashboard in three layers
 
-**For the instructor.** The first thing on the page is who needs help today.
+**For the instructor.** The home page shows the class in numbers. Any number opens the list of students behind it, and any student in a list opens that student's record (V2, Britt's direction on 2026-12-01).
 
-**Today.** `src/app/(teacher)/teacher/page.tsx` renders, in order: `SageAvailability` (`:43`), the class switcher (`:50`), a hero banner, three link cards that repeat the nav (`:55-120`), `TodayRoster` (`:122`), `InterventionQueuePanel` (`:123`) and `ClassOverview` (`:124`). On the live demo the queue starts 3,649 px down a page 18,531 px tall with 513 controls.
+**Today.** `src/app/(teacher)/teacher/page.tsx` renders, in order: `SageAvailability` (`:43`), the class switcher (`:50`), a hero banner, three link cards that repeat the menu (`:55-120`), `TodayRoster` (`:122`), `InterventionQueuePanel` (`:123`) and `ClassOverview` (`:124`). On the live demo the page is 18,531 px tall with 513 controls. It lists every student one by one before it says anything about the class. The class numbers it does have (students, pending verifications, average XP, upcoming appointments) sit near the bottom, under the roster and the queue. Britt's note on 2026-12-01: the page takes too much scrolling, and the numbers are what he wants first.
 
-**Change.**
+**The three layers.**
 
-1. Order: `SageAvailability`, class switcher, `InterventionQueuePanel`, `TodayRoster`, `ClassOverview`.
-2. The hero banner becomes a `PageIntro`. The three link cards go.
-3. `TodayRoster` collapses to one line with a count and a "Show roster" control.
-4. The queue shows its first 10 students and a "Show all" control with the count.
-5. The first nav item reads "Home". Today it reads "Students & Classes" beside a second item, "Classes".
+1. **Class overview, the home page.** Numbers only, in groups. Every number is a link.
+2. **The list behind a number.** The same page switches to the roster filtered to those students, for example the four who need follow-up. The address carries the filter, so Back and reload work.
+3. **The student.** A row opens the student's record, which exists today.
 
-Readiness F5 (one roster fetch for the three panels) is a separate task and stays in that plan.
+A trail at the top shows where the instructor is, for example "Class overview, then Needs follow-up (4), then the student's name".
 
-**Files.** `src/app/(teacher)/teacher/page.tsx`, `src/components/teacher/TodayRoster.tsx`, `InterventionQueuePanel.tsx`, `src/lib/nav-items.ts`, and their tests. `NavBar.tsx` only if the label lives there.
+**Layer 1, the numbers.** Each needs a source in the database. The builder confirms each one and reports any that has none. A number with no source reads "Not recorded" and never 0. Britt approves the final list before the build.
 
-**Proved by.** A render test pins the order. A harness spec at 1280 by 800 finds the queue heading in the first 400 px. Component tests cover the collapsed roster and "Show all". The CI touch-target and a11y suites stay green.
+| Group | Numbers |
+| --- | --- |
+| Class | Enrolled. Signed in this week. Not signed in for 14 days. |
+| Needs you | Safety concerns. Needs follow-up. Reminders. Waiting for your verification. |
+| Orientation | In progress. Waiting for your approval. Approved. |
+| Paperwork | Signed copies missing. Forms sent back. Education and Career Plans on file. |
+| Learning | Certifications earned. Certifications waiting for your review. Ready-to-Work complete. |
+| Outcomes | Applications. Verified hires. |
+| Today | Appointments today. |
+
+The Safety number is the only one in the danger colour, it shows only when it is above zero, and it sits first (IH2). Attendance and hours are not in this list because VisionQuest does not record them today. The current roster infers presence from chat activity, and time sheets are on paper. Recording attendance would be a new feature and a separate decision. Average XP moves to the Outcomes tab, because XP counts activity and is not verified progress.
+
+**Layer 2, the tabs.** Overview, Roster, Follow-up, Paperwork, Certifications, Outcomes. A number opens the tab it belongs to with its filter applied. The Follow-up tab is the queue that exists today. The Roster tab is the full class list.
+
+**Rules.**
+
+- Each number equals the length of the list it opens. One loader serves both.
+- Counts come from grouped queries, so the home page reads less than it does now. Readiness F5 (one roster fetch) folds into this task.
+- The hero banner and the three link cards go. The first menu item reads "Home".
+- The numbers are a way into the list and never a score of the instructor or a ranking of students.
+
+**Files.** `src/app/(teacher)/teacher/page.tsx`, `src/lib/teacher/dashboard.ts`, `src/lib/teacher/today.ts`, `src/components/teacher/` (the roster, queue and overview components), `src/lib/nav-items.ts`, and their tests.
+
+**Proved by.** Unit tests: every number equals its list's length, for a seeded class. Component tests: a number opens its tab with the filter in the address, a reload keeps it, a row opens the student, and the Safety number is absent at zero. A harness spec at 1280 by 800 finds every group of numbers without scrolling and the page under 1,600 px. `npm run readiness -- --only=M6 --no-write` shows M6 has not risen. The CI touch-target and a11y suites stay green.
+
+**Agent.** `frontend-designer` with the `impeccable` skill builds a clickable mock of the three layers first. Britt approves the mock and the list of numbers. Then the build starts.
 
 ## IH2: three alert levels, and one reason per root cause
 
