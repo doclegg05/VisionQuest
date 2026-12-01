@@ -10,7 +10,9 @@ import {
   REQUIRED_ITEMS_SQL,
   formatCounts,
   formatOwnerCheck,
+  formatOwnerCheckSkipped,
   instructorItemIds,
+  connectionsFromEnvText,
   isSelectOnly,
 } from "./lib/fs10-preflight.mjs";
 
@@ -89,16 +91,46 @@ test("after the migrations the rows are counted by source, one line per source",
 test("the owner check reads two booleans from pg_class and nothing else", () => {
   assert.ok(isSelectOnly(OWNER_CHECK_SQL));
   assert.match(OWNER_CHECK_SQL, /AS owner_is_runner, pg_has_role\(current_user, relowner, 'MEMBER'\) AS runner_can_assign FROM pg_class/);
-  assert.match(OWNER_CHECK_NOTE, /same connection the deploy migrates with/);
+  assert.equal(
+    OWNER_CHECK_NOTE,
+    "The DIRECT_URL lines are the ones that matter: Render migrates with DIRECT_URL. The ADMIN_DATABASE_URL lines describe the connection the counts used.",
+  );
 });
 
-test("formatOwnerCheck prints yes or no and refuses anything else", () => {
+test("formatOwnerCheck prints yes or no under the connection's name, and refuses anything else", () => {
   assert.equal(
-    formatOwnerCheck({ owner_is_runner: true, runner_can_assign: false }),
-    "migration owner: this connection owns Student: yes\nmigration owner: this connection may act as the owner of Student: no",
+    formatOwnerCheck({ owner_is_runner: true, runner_can_assign: false }, "DIRECT_URL"),
+    "migration owner, through DIRECT_URL: this connection owns Student: yes\n" +
+      "migration owner, through DIRECT_URL: this connection may act as the owner of Student: no",
   );
-  assert.throws(() => formatOwnerCheck({ owner_is_runner: "t", runner_can_assign: true }));
-  assert.throws(() => formatOwnerCheck(undefined));
+  assert.throws(() => formatOwnerCheck({ owner_is_runner: "t", runner_can_assign: true }, "DIRECT_URL"));
+  assert.throws(() => formatOwnerCheck(undefined, "DIRECT_URL"));
+});
+
+test("formatOwnerCheckSkipped says why a connection was not checked, without its value", () => {
+  assert.equal(
+    formatOwnerCheckSkipped("DIRECT_URL", "missing"),
+    "migration owner, through DIRECT_URL: not checked, .env.local has no DIRECT_URL line",
+  );
+  assert.equal(
+    formatOwnerCheckSkipped("DIRECT_URL", "failed", "PrismaClientInitializationError"),
+    "migration owner, through DIRECT_URL: the check failed (PrismaClientInitializationError)",
+  );
+});
+
+test("connectionsFromEnvText reads the two lines from the file's text only", () => {
+  const text = [
+    "# comment",
+    "ADMIN_DATABASE_URL=\"postgresql://admin@db.example/x\"",
+    "DIRECT_URL='postgresql://direct@db.example/x'",
+    "DATABASE_URL=postgresql://app@db.example/x",
+  ].join("\n");
+  assert.deepEqual(connectionsFromEnvText(text), {
+    ADMIN_DATABASE_URL: "postgresql://admin@db.example/x",
+    DIRECT_URL: "postgresql://direct@db.example/x",
+  });
+  assert.deepEqual(connectionsFromEnvText("ADMIN_DATABASE_URL=\nDIRECT_URL=x"), { ADMIN_DATABASE_URL: null, DIRECT_URL: "x" });
+  assert.deepEqual(connectionsFromEnvText(""), { ADMIN_DATABASE_URL: null, DIRECT_URL: null });
 });
 
 test("counts the not-complete students who will be ready for approval on the first morning", () => {

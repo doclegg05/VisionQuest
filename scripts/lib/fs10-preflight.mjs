@@ -40,7 +40,33 @@ export const REQUIRED_ITEMS_SQL = `SELECT "id", "label" FROM ${S}."OrientationIt
 export const OWNER_CHECK_SQL = `SELECT pg_get_userbyid(relowner) = current_user AS owner_is_runner, pg_has_role(current_user, relowner, 'MEMBER') AS runner_can_assign FROM pg_class WHERE oid = '${S}."Student"'::regclass`;
 
 export const OWNER_CHECK_NOTE =
-  "The two migration-owner lines mean something only when this preflight runs with the same connection the deploy migrates with (DIRECT_URL on Render).";
+  "The DIRECT_URL lines are the ones that matter: Render migrates with DIRECT_URL. The ADMIN_DATABASE_URL lines describe the connection the counts used.";
+
+/** The two connection lines the preflight reads, by name. */
+export const CONNECTION_NAMES = ["ADMIN_DATABASE_URL", "DIRECT_URL"];
+
+/**
+ * The two connection strings from .env.local's text, or null for a line that
+ * is missing or empty. Only the file counts: a value is never taken from the
+ * shell, so nobody has to put one on a command line. Quotes are stripped as
+ * the app's own loader strips them (scripts/lib/sage-rag-utils.mjs).
+ */
+export function connectionsFromEnvText(text) {
+  const found = Object.fromEntries(CONNECTION_NAMES.map((name) => [name, null]));
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || !line.includes("=")) continue;
+    const index = line.indexOf("=");
+    const name = line.slice(0, index).trim();
+    if (!CONNECTION_NAMES.includes(name)) continue;
+    let value = line.slice(index + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    found[name] = value || null;
+  }
+  return found;
+}
 
 export const MARKED_COMPLETE_NOTE =
   "Marked-complete counts can run slightly high: they also count the flag inside a nested part of the saved state, which the backfill ignores.";
@@ -118,11 +144,12 @@ export function formatCounts(rows) {
     .join("\n");
 }
 
-/** The owner check's two booleans, as two lines. Anything but a boolean is refused. */
-export function formatOwnerCheck(row) {
+/** The owner check's two booleans, as two lines under the connection's name. Anything but a boolean is refused. */
+export function formatOwnerCheck(row, via) {
+  const prefix = `migration owner, through ${via}`;
   const lines = [
-    ["migration owner: this connection owns Student", row?.owner_is_runner],
-    ["migration owner: this connection may act as the owner of Student", row?.runner_can_assign],
+    [`${prefix}: this connection owns Student`, row?.owner_is_runner],
+    [`${prefix}: this connection may act as the owner of Student`, row?.runner_can_assign],
   ];
   return lines
     .map(([label, value]) => {
@@ -130,4 +157,12 @@ export function formatOwnerCheck(row) {
       return `${label}: ${value ? "yes" : "no"}`;
     })
     .join("\n");
+}
+
+/** One line for a connection the owner check did not run through. Never prints the value. */
+export function formatOwnerCheckSkipped(via, reason, errorName = "unknown error") {
+  const prefix = `migration owner, through ${via}`;
+  return reason === "missing"
+    ? `${prefix}: not checked, .env.local has no ${via} line`
+    : `${prefix}: the check failed (${errorName})`;
 }

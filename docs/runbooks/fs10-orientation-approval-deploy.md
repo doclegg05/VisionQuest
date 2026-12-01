@@ -13,13 +13,21 @@ FS10 merges after the pull request that carries `20261201180000_cron_health_func
 
 ## Step 1: run the preflight
 
-Run it from the Terminal panel, with the connection the deploy migrates with (the `DIRECT_URL` value Render uses), set as `ADMIN_DATABASE_URL`:
+Run it before the merge, from a checkout of the FS10 branch, in the Terminal panel:
 
 ```
 node --import tsx scripts/fs10-preflight.mjs
 ```
 
-It only reads, in one read-only transaction, and prints counts. It never prints a name, an email or an id. What each line means:
+The script reads one file: `.env.local` at the root of the checkout it runs from. It takes no connection string from the command line, so never type one there. The file needs this line, with the postgres-role connection string after the `=`:
+
+```
+ADMIN_DATABASE_URL=
+```
+
+If the same file also has a `DIRECT_URL=` line, the script runs its migration-owner check through that connection as well, and prints those two lines under their own label. Render migrates with `DIRECT_URL`, so put the `DIRECT_URL` value Render uses there.
+
+It only reads, in read-only transactions, and prints counts. It never prints a name, an email, an id or a connection string. What each line means:
 
 | Line | What it tells you |
 |---|---|
@@ -32,7 +40,8 @@ It only reads, in one read-only transaction, and prints counts. It never prints 
 | approval rows from the backfill, for demo students, from instructors, from seeds | Before the migrations these say "not available". After them, the backfill and demo lines should match the two expected lines above. |
 | approval rows whose student is not marked complete | Must be 0 after the migrations. A demo student whose saved progress could not be read, or who has none, is counted here: an approval without the milestone shows "Orientation approval did not finish" to instructors. Stop and look. |
 | student rows with the mirror set and no approval row | Must be 0 after the migrations. Anything else means the approval and the `Student` column disagree: stop and look. |
-| migration owner lines | At least one must say yes, or the first migration fails when it sets its function's owner. They mean something only when the preflight ran with the deploy's own connection. |
+| migration owner, through ADMIN_DATABASE_URL | The connection the counts used. |
+| migration owner, through DIRECT_URL | The connection the deploy migrates with. At least one of these two lines must say yes, or the first migration fails when it sets its function's owner. If it says "not checked", add the `DIRECT_URL=` line to `.env.local` and run the preflight again. |
 
 The marked-complete counts can run slightly high. The preflight matches the flag in the saved text, and also counts a copy of it inside a nested part of the saved state, which the backfill ignores.
 
@@ -40,15 +49,15 @@ The marked-complete counts can run slightly high. The preflight matches the flag
 
 The first migration takes a brief lock on the `Student` table to add the new column. It waits at most five seconds for that lock. The same five-second limit stays in force while the backfill runs.
 
-If the lock is not granted in five seconds, the migration stops and nothing from it is applied. Render keeps the old build live, so students notice nothing. But Prisma records the failed migration, and every later deploy stops until you clear it. To clear it, run this with the deploy's connection:
+If the lock is not granted in five seconds, the migration stops and nothing from it is applied. Render keeps the old build live, so students notice nothing. But Prisma records the failed migration, and every later deploy stops until you clear it. To clear it, run this from a checkout whose `.env.local` has the production `DATABASE_URL=` and `DIRECT_URL=` lines. The command reads them from that file:
 
 ```
-npx prisma migrate resolve --rolled-back 20261202120000_add_orientation_approval
+node --env-file=.env.local node_modules/prisma/build/index.js migrate resolve --rolled-back 20261202120000_add_orientation_approval
 ```
 
 Then deploy again, ideally at a quiet time.
 
 ## Step 3: check
 
-1. Run the preflight again. The backfill and demo lines should match the expected lines from step 1, and the two "must be 0" lines must be 0.
+1. Run the preflight again, from the same checkout. The backfill and demo lines should match the expected lines from step 1, and the two "must be 0" lines must be 0.
 2. Expect a burst of "Orientation ready for your approval" alerts on the first morning. The daily alert sync raises one for every student whose required steps are all done and who has no approval yet. They go to each student's instructors, or to every active teacher when the student has none.
