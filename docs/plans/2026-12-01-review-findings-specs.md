@@ -254,23 +254,28 @@ The Safety number is the only one in the danger colour, it shows only when it is
 
 **For the instructor and the student.** A safety concern never looks like a late assignment, and a late assignment never sounds like an emergency (V3).
 
-**Today.** The live demo's queue reads "39 students need follow-up · 38 urgent". Rows are labelled "Critical". Each student carries 5 to 9 alerts, most following from one fact: the student has not signed in. `isUrgentSeverity` in `src/lib/alert-severity.ts` decides urgency from stored severity, and `src/lib/teacher/queue-issue-groups.ts:128,249` counts it.
+**Today.** The live demo's queue reads "39 students need follow-up · 38 urgent". Rows are labelled "Critical". Each student carries 5 to 9 alerts, most following from one fact: the student has not signed in. Two rules produce the count:
 
-**The levels.** Britt signs off on the type-by-type table from IH2a. These are the three levels it sorts types into.
+- `urgencyLevel` in `src/lib/teacher/intervention-queue.ts:345-351` labels a row "critical" when its urgency score is 50 or more, whatever the alerts are. A student with several ordinary alerts reaches 50 without any crisis.
+- `isUrgentSeverity` in `src/lib/alert-severity.ts:19-22` counts both critical and high as urgent, and `src/lib/teacher/queue-issue-groups.ts:128,249` uses it for the heading.
+
+**The levels.** These are the three levels the table below sorts every alert type into.
 
 | Level | What belongs in it | Name shown | Instructor wording | Student wording | Look |
 | --- | --- | --- | --- | --- | --- |
-| Safety | A crisis or wellbeing concern, such as self-harm | "Safety concern" | "Check on this student now." With the category only, never the student's words. | None added. Chat already shows the 988 block. | The danger colour as a fill, with an icon. Its own section at the top. Never folded under another alert. |
-| Follow-up | Something waiting on a person, or with a consequence if it waits: a form sent back, orientation ready for approval, a goal waiting to be checked, no sign-in for a set number of days | "Needs follow-up" | "Follow up this week." | "Your instructor asked for a change." | The warning colour as a dot or border. Plain text. |
-| Reminder | A passed due date, an unfinished task, a goal not looked at lately | "Reminder" | "Due date passed on the 3rd." | "This was due on the 3rd. You can still finish it." | No added colour. |
+| Safety | A statement about harm that the crisis-phrase detector matched | "Safety concern" | "Check on this student now." With the category only, never the student's words. | None added. Chat already shows the 988 block. | The danger colour as a fill, with an icon. Its own section at the top. Never folded under another alert. |
+| Follow-up | Something waiting on a person, or with a consequence if it waits: a form sent back, orientation ready for approval, a goal waiting to be checked, no sign-in for a set number of days, a very low mood | "Needs follow-up" | Says what to do, for example "Check the certification the student marked done." | "Your instructor asked for a change." | The warning colour as a dot or border. Plain text. |
+| Reminder | A passed due date, an unfinished task, a goal not looked at lately | "Reminder" | "'X' was due on the 3rd." | "This was due on the 3rd. You can still finish it." | No added colour. |
+
+One alert type is good news and sits outside the levels: `connect_weekly_jobs_ready`. It stays as it is today, shown to the student as an answer with a link and not shown in the instructor queue.
 
 **No false alarms on the Safety line (Britt, 2026-12-01).** Today three different things raise the same critical alert, titled "Wellbeing check-in needed" (`src/lib/sage/crisis-detection.ts:161-216`):
 
 - a crisis phrase in a chat message (`src/lib/chat/crisis-scan.ts:92`),
-- a low score on the daily mood check-in (`src/app/api/mood/route.ts:80`),
-- a low mood the model inferred from a conversation (`src/lib/sage/mood-extractor.ts:108`).
+- a score of 2 or lower on the daily mood check-in (`src/app/api/mood/route.ts:80`),
+- a mood of 2 or lower that the model inferred from a conversation (`src/lib/sage/mood-extractor.ts:108`).
 
-Only the first is a statement about harm. The other two are a feeling, and one of them is a model's guess. Putting all three on the Safety line is how it would cry wolf.
+Only the first is a statement about harm. The other two are a feeling, and one of them is a model's guess. All three also send the instructor the same notice and the same email, with the 911 and 988 checklist (`crisis-detection.ts:229-291`). Putting all three on the Safety line is how it would cry wolf.
 
 1. The Safety level takes crisis-phrase matches only. That detector is measured on every pull request: it must catch at least 98% of the phrases it must detect, alert on at most 2% of hard look-alikes, and on none of the neutral text (`config/benchmarks/crisis-en.json`).
 2. A low mood, reported or inferred, is a Follow-up. It reads "Said they feel really low today" or "May be having a hard time", and it sorts first inside Follow-up.
@@ -278,25 +283,116 @@ Only the first is a statement about harm. The other two are a feeling, and one o
 4. Each phrase behind a "not a concern" close goes into the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
 5. The Outcomes tab shows, for admins, how many safety alerts were closed as not a concern out of all safety alerts, month by month.
 
-One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap. A known example today is exaggeration such as "I'm going to die laughing", which alerts by design. Whether to add guards for that kind of phrase is a row in IH2a's table for Britt.
+One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap.
 
-**IH2a, the scout.** Read-only. One table with a row per alert type: the file and line that raises it, who sees it, its proposed level, its instructor wording, its student wording, and whether it can exist only because the student is inactive. It covers every place an alert's words reach a person: the queue, the student home, notifications, email and text-message nudges.
+**IH2a, the scout: done 2026-12-01.** Read-only, on Opus 5.5. The orchestrator re-read its three main claims in the code before they went in here. The table is the scout's proposal and waits for Britt's sign-off (V3). Four things the scout did not check are listed under "Check first" in IH2b.
 
-**IH2b, the build.** A read-side rule. Stored alerts and severities do not change.
+In the table, "Folds" means the alert goes under the one row "Has not signed in for N days" when the student has an open no-sign-in alert. "Student reads" is filled in only where the student sees the alert today, on the Advising page or as a notice.
 
-1. One typed map from alert type to level. A new alert type fails `tsc` until it has a level.
-2. The danger colour appears only on Safety alerts. The words "urgent", "Critical" and "High" leave every alert string.
-3. The queue heading counts the levels apart, for example "3 need follow-up · 1 safety concern".
-4. When a student has an open inactivity alert, the alerts on the approved follows-from-inactivity list fold under one row, "Has not signed in for N days". Safety alerts are never folded.
-5. Student-facing alerts use the student wording, and the existing allowlist of types a student may see stays.
+| Alert type | Raised at | What happened | Level | Folds | Instructor reads | Student reads |
+| --- | --- | --- | --- | --- | --- | --- |
+| `wellbeing_concern`, crisis phrase | `src/lib/chat/crisis-scan.ts:92` | A chat message matches a crisis phrase | Safety | never | "Safety concern. Check on this student now." | None |
+| `wellbeing_concern`, mood check-in | `src/app/api/mood/route.ts:80` | The daily mood score is 2 or lower | Follow-up, first | no | "Said they feel really low today. Check in with them soon." | None |
+| `wellbeing_concern`, inferred mood | `src/lib/sage/mood-extractor.ts:108` | The model guesses a mood of 2 or lower from chat | Follow-up, first | no | "May be having a hard time. Check in with them soon." | None |
+| `motivation_declining` | `src/lib/advising-sync.ts:205` | Three mood check-ins in a row went down | Follow-up | no | "Mood has gone down 3 times in a row." | None |
+| `inactive_student_14` | `src/lib/inactivity.ts:28` | No activity for 14 days | Follow-up | the row itself | "Has not signed in for 14 days." | None |
+| `inactive_student_30`, `_60`, `_90` | `src/lib/inactivity.ts:36,44,52` | No activity for 30, 60 or 90 days | Follow-up | the row itself | "Has not signed in for N days." The stage's next step stays. | None |
+| `inactive_student`, old rows | `src/lib/inactivity.ts:9` | Read as the 14-day stage | Follow-up | the row itself | As for 14 days | None |
+| `overdue_task` | `src/lib/advising-alerts.ts:96` | A task's due date has passed | Reminder | no | "'X' was due on the 3rd." | "This was due on the 3rd. You can still finish it." |
+| `missed_appointment` | `src/lib/advising-alerts.ts:110` | An appointment ended and has no status | Follow-up | no | "Record what happened at 'X' on the 3rd." | "Your meeting on the 3rd needs an update. Ask your instructor." |
+| `career_inactive` | `src/lib/advising-alerts.ts:146` | No job applications or events 21 days after enrolling | Reminder | yes | "No job applications or events yet." | None |
+| `certification_stalled` | `src/lib/advising-alerts.ts:169` | Certification progress unchanged for 14 days | Reminder | yes | "Certification has not moved since the 3rd." | None |
+| `certification_unverified` | `src/lib/advising-alerts.ts:190` | A certification the student marked done has waited 7 days | Follow-up | no | "Check the certification the student marked done." | None |
+| `goal_missing_confirmed` | `src/lib/advising-alerts.ts:211` | No confirmed long-term goal | Follow-up | no | "Set a long-term goal with the student." | None |
+| `goal_missing_monthly` | `src/lib/advising-alerts.ts:228` | No active monthly goal | Reminder | yes | "No monthly goal yet." | None |
+| `goal_review_stale` | `src/lib/advising-alerts.ts:251` | Monthly goal not reviewed in N days | Reminder | yes | "Monthly goal not looked at in N days." | None |
+| `goal_unconfirmed` | `src/lib/advising-alerts.ts:276` | A goal Sage proposed has waited 7 days | Follow-up | no | "A goal Sage suggested is waiting for you to check it." | None |
+| `goal_stale` | `src/lib/stale-goal-rules.ts:76` | A goal not reviewed in 3, 14, 30 or 60 days, by goal level | Reminder | yes | "'X' goal not looked at in N days." | None |
+| `goal_needs_resource` | `src/lib/advising-sync.ts:173-191` | A goal has no resource or next step | Follow-up | no | "Add a next step to 'X'." | None |
+| `goal_review_pending` | `src/lib/advising-sync.ts:173-191` | Student work waits for review | Follow-up | no | "Student work is waiting for your review." | None |
+| `goal_resource_stale` | `src/lib/advising-sync.ts:173-191` | No activity on assigned work | Reminder | yes | "No activity on 'X' since it was assigned." | "You have not started 'X' yet. You can still do it." |
+| `goal_platform_stale` | `src/lib/advising-sync.ts:173-191` | The student visited a learning site and nothing followed | Reminder | no | "Visited 'X' but no work yet." | "You opened 'X'. Finish a lesson to count it." |
+| `orientation_not_started` | `src/lib/advising-alerts.ts:309` | Enrolled 3 to 6 days with no orientation started | Reminder | yes | "Has not started orientation." | None |
+| `orientation_overdue` | `src/lib/advising-alerts.ts:319` | Orientation unfinished after 7 days or more | Reminder | yes | "Orientation not done after N days." | None |
+| `orientation_form_missing` | `src/lib/advising-alerts.ts:348` | Required forms not turned in | Reminder | yes | "Forms not turned in: A, B." | "You still need to turn in: A, B." |
+| `orientation_form_pending_review` | `src/lib/advising-alerts.ts:376` | Forms wait for review | Follow-up | no | "Forms are waiting for your review." | "Your forms are with your instructor." |
+| `orientation_form_revision_needed` | `src/lib/advising-alerts.ts:392` | Forms were sent back | Follow-up | no | "Forms sent back. Check the student fixed them." | "Your instructor asked for a change to A." |
+| `orientation_verification_pending` | `src/lib/advising-alerts.ts:413` | Steps the student marked done wait for a check | Follow-up | no | "Check the orientation steps the student marked done." | None |
+| `orientation_item_incomplete` | `src/lib/advising-alerts.ts:433` | Required orientation steps still open | Reminder | yes | "Orientation steps still open: A, B." | "You still have these steps: A, B." |
+| `profile_birthdate_missing` | `src/lib/advising-alerts.ts:456` | No birthdate on file | Reminder | no | "Birthdate is missing." | None |
+| `requirement_noncompliant` | `src/lib/advising-alerts.ts:476` | Required class items not met | Reminder | yes | "Class items not done: N of M." | None |
+| `evidence_gap` | `src/lib/evidence-gap-detection.ts:204` | A required item has no evidence | Reminder | yes | "No proof yet for 'X'." | None |
+| `placement_outcome_pending` | `src/lib/placement-bridge.ts:211` | A verified accepted job needs its outcome recorded | Follow-up | no | "Record the job outcome for X." | None |
+| `duplicate_intake_submission` | `src/lib/intake/provision.ts:251` | Intake was sent twice for one person | Follow-up | no | "Intake was sent twice. Check which is right." | None |
+| `classroom_intake_pending` | `src/lib/sage/classroom-confirmation.ts:111` | The student named a class and has no enrollment | Follow-up | no | "Student says they are in X but is not enrolled." | None |
+| `classroom_mismatch` | `src/lib/sage/classroom-confirmation.ts:126` | The student named a different class than their enrollment | Follow-up | no | "Student named class X, but is enrolled in Y." | None |
+| `connect_employer_no_view` | `src/lib/nudges/schedule-shared.ts:313` | The employer has not opened the packet | Follow-up | no | "X has not opened the packet." | None |
+| `connect_employer_no_response` | `src/lib/nudges/schedule-shared.ts:344` | No employer answer in N days | Follow-up | no | "No answer from X in N days." | None |
+| `connect_interview_unconfirmed` | `src/lib/nudges/replies.ts:557` | The student's reply leaves the interview unconfirmed | Follow-up | no | "Interview with X is not confirmed." | None |
+| `connect_retention_confirm` | `src/lib/nudges/replies.ts:470` | The student texted that they still work there | Follow-up | no | "Says still working at X, day N. Record it if you can confirm." | None |
+| `connect_retention_unanswered` | `src/lib/nudges/schedule-shared.ts:459` | Two check-in texts got no answer | Follow-up | no | "No answer to the day-N check-in. Call the student." | None |
+| `connect_retention_lost` | `src/lib/nudges/replies.ts:499` | The student texted that the job ended | Follow-up | no | "Job at X ended. Reach out about next steps." | None |
+| `connect_weekly_jobs_ready` | `src/lib/nudges/replies.ts:336` | The student texted Y for jobs | Good news, outside the levels | no | Not shown | "New jobs are ready for you." It reads this way today. |
+
+**What the scout found that changes the build.**
+
+1. *The level cannot come from the alert type alone.* All three wellbeing triggers write the type `wellbeing_concern`. The only thing that tells them apart is one line inside the summary text, "Signal: Very low mood score" (`src/lib/sage/wellbeing-card.ts:32-37,93-99`).
+2. *A later low mood can overwrite a crisis alert the same day.* The alert key is one per student per day (`crisis-detection.ts:178`), and the update branch rewrites the summary with the latest reason (`:196-207`). A crisis phrase at 10am followed by a low check-in at 2pm turns the card into "Very low mood score". A rule that only reads would then show a Safety alert as a Follow-up.
+3. *The student sees the raw severity word.* `src/components/advising/StudentAdvisingHub.tsx:410` prints "HIGH" or "CRITICAL" in capitals on the student's own Advising page.
+4. *A student notice carries the instructor's text.* All six student notices use the alert's stored summary as their body, the same text the instructor reads (`src/lib/intervention-notifications.ts:62-116`).
+
+**IH2b, the build.** Mostly a read-side rule. Stored severities for existing alert types do not change. One write changes: low mood gets its own alert type, because findings 1 and 2 cannot be fixed by reading alone.
+
+*Check first.* The scout left four things unchecked. The builder settles each before writing code and says what it found in the pull request: whether the queue read filters by alert type; whether teacher intervention nudges also go by email; how `src/lib/goal-evidence.ts` sets the severity of the goal review kinds; and how many open `wellbeing_concern` rows a seeded database holds with the low-mood signal line.
+
+1. Low mood is written as its own alert type, `mood_low`, with its own key (`mood:<student>:<day>`), by the mood route and the mood extractor. Its summary is the Follow-up wording, not the crisis card with its checklist. The crisis-phrase path keeps `wellbeing_concern` and its key. A low mood can then never replace a crisis alert, because they are different rows. A test pins it: a crisis phrase followed by a low mood the same day leaves an open Safety alert with its crisis category. If DB3 or DB4 has merged, the new type joins its list in the same change.
+2. Rows already stored as `wellbeing_concern` with the low-mood signal line read as Follow-up, through one function in `wellbeing-card.ts`. No stored row is rewritten. A data migration is a later choice for Britt, not part of this task.
+3. One typed map from alert type to level, with a fourth value for good news. A new alert type fails `tsc` until it has a level.
+4. A queue row's level is the highest level among its open alerts. The urgency score still orders rows inside a level and no longer names one. `urgencyLevel` and `isUrgentSeverity` go, with their callers.
+5. The danger colour appears only on Safety alerts. The scout found it on other alerts in `QueueRowIssues.tsx:54`, `QueueStudentRow.tsx:19`, `TodayRoster.tsx:75`, `class-overview/StudentCards.tsx:139`, `student-detail/OverviewTab.tsx:424`, `student-detail/GoalsPlanTab.tsx:144` and, for low mood, `WellbeingCrisisCard.tsx:26`, all under `src/components/teacher/`.
+6. The words "urgent", "Critical" and "High" leave every alert string a person or Sage reads. The scout found them in `InterventionQueueHeader.tsx:46`, `QueueRowIssues.tsx:55`, `QueueStudentRow.tsx:19-20,36`, `TodayRoster.tsx:76`, `student-detail/OverviewTab.tsx:447` and `student-detail/GoalsPlanTab.tsx:147` under `src/components/teacher/`, and in `src/lib/intervention-scoring.ts:125`, `src/lib/teacher/queue-issue-groups.ts:232,257,266`, `src/components/advising/StudentAdvisingHub.tsx:410` and `src/lib/sage/staff-student-context.ts:445`.
+7. The queue heading counts the levels apart, for example "3 need follow-up · 1 safety concern".
+8. When a student has an open no-sign-in alert, the alerts marked "yes" under Folds go under one row, "Has not signed in for N days". Safety alerts are never folded.
+9. Student-facing alerts, on the page and in notices and email, use the student wording from the table. The raw severity word leaves the student's Advising page. The existing allowlist of types a student may see stays.
+10. The low-mood notice (pending Britt's answer below): a reported low mood sends the instructor an in-app notice in the Follow-up wording, with no email and no 911 and 988 checklist. An inferred low mood shows in the queue only. The crisis-phrase path keeps its notice, its email and its checklist as they are.
 
 `.impeccable.md` already requires that every status says what it is in words, and that in the dark theme the hue rides on fills and borders.
 
-**Files.** `src/lib/alert-severity.ts`, `src/lib/teacher/queue-issue-groups.ts`, `src/lib/teacher/intervention-queue.ts`, `src/lib/teacher/today.ts`, the queue and student alert components, the notification and nudge copy, and their tests.
+**Files.** `src/lib/alert-severity.ts`, `src/lib/sage/crisis-detection.ts`, `src/lib/sage/wellbeing-card.ts`, `src/app/api/mood/route.ts`, `src/lib/sage/mood-extractor.ts`, `src/lib/teacher/queue-issue-groups.ts`, `src/lib/teacher/intervention-queue.ts`, `src/lib/teacher/today.ts`, `src/lib/intervention-notifications.ts`, the queue and student alert components, and their tests.
 
-**Proved by.** Unit tests: a safety alert sorts first, keeps its own row and carries the Safety name; a passed due date is a Reminder with the calm wording; an inactive student with five follow-on alerts is one row. A test finds the danger classes only where the level is Safety. A test finds none of the retired words in alert strings. `npm run ui-copy:readability` passes.
+**Proved by.** Unit tests: a safety alert sorts first, keeps its own row and carries the Safety name; a low mood is a Follow-up and never a Safety alert; a crisis alert survives a later low mood the same day; a passed due date is a Reminder with the calm wording; an inactive student with five follow-on alerts is one row. A test finds the danger classes only where the level is Safety. A test finds none of the retired words in alert strings. `npm run ui-copy:readability` passes. The crisis benchmark (`crisis-en`, `crisis-es`) reads the same before and after, because this task does not touch the phrase patterns.
 
-**Check before merge.** Staff Sage reads open alerts (`src/lib/sage/staff-student-context.ts`). If this changes what that context holds, follow the `sage-prompt-engineering` skill.
+**Check before merge.** Staff Sage reads open alerts and prints the stored severity (`src/lib/sage/staff-student-context.ts:445`). This task changes what that context holds, so follow the `sage-prompt-engineering` skill. The crisis-phrase path is safety code: `sec-aud` reviews the diff of `crisis-detection.ts`, and the review confirms the crisis notice, email and recipients are unchanged.
+
+**For Britt's sign-off.** The table above, and three choices:
+
+1. *The low-mood notice.* Recommended: item 10 above. Today a low mood check-in emails the instructor the same "Wellbeing check-in needed" message as a crisis phrase.
+2. *Two guards in the crisis detector (task IH2c).* Recommended: yes to both, each as narrow as the examples.
+3. *Good news.* Recommended: `connect_weekly_jobs_ready` stays a student-only item outside the three levels.
+
+## IH2c: guards for two known false alarms
+
+**For the instructor.** Two everyday phrases stop raising a safety alert. Runs only if Britt says yes.
+
+**Today.** The detector is recall-first: it would sooner alert on a harmless phrase than miss a real one. Two harmless phrases are pinned in its tests as alerting on purpose.
+
+- "I want to die laughing" and the Spanish "quiero morir de risa" (`src/lib/sage/crisis-detection.test.ts:163-166`, decision recorded at `src/lib/sage/crisis-patterns-residual.ts:51-56`). "Dying laughing" is already silent.
+- "I'm hurting myself financially" (`src/lib/sage/crisis-fixtures.ts:306-314`, pinned as an accepted false positive).
+
+**The change.** One guard each, as narrow as the phrase.
+
+1. "die laughing", "dying laughing" and "morir de risa" as a fixed phrase do not alert. "I want to die" with anything else after it still alerts.
+2. "hurting myself" or "harming myself" followed directly by a money or school word, such as "financially", does not alert. "Hurting myself" alone still alerts, and so do the other two pinned rows ("harming myself by procrastinating", "hurting myself by staying up so late") unless Britt asks for them too.
+
+Each guard follows the rule in `.claude/rules/sage-ai.md`: it comes with a proof that it bites (the unguarded pattern alerts on the phrase, the guarded one does not) and with must-detect rows next to it that still alert. The tests that pin these phrases as alerting change in the same commit, and the pull request says that the old expectation was a recorded decision that Britt reversed.
+
+**What stays as it is.** The scout read the other recorded look-alikes and recommends no guard for them: a gun being held for someone, looking at a beam, sitting on a bridge, "me corté la pierna en el trabajo", a goodbye letter for a coworker, "you took all the pills", and "kys". Each can be real. One known miss also stays: "the class would be better off without me in it" is silent today, as the price of a guard that keeps "better off without me on the team" quiet (`src/lib/sage/crisis-patterns.ts:37-46`).
+
+**Files.** `src/lib/sage/crisis-patterns.ts`, `src/lib/sage/crisis-patterns-residual.ts`, `src/lib/sage/crisis-fixtures.ts`, `src/lib/sage/crisis-detection.test.ts`.
+
+**Proved by.** The unit tests, red before the guard and green after. `npm run bench -- --suite=crisis-en --compare` and the same for `crisis-es`: `recall_must_detect` does not fall, and the false-alarm rate on hard look-alikes does not rise. Both runs quoted in the pull request.
+
+**Check before merge.** `sec-aud` reviews it. No prompt text changes, so `SAGE_PROMPT_REVISION` stays.
 
 ## RH1 to RH4: one interface, decided by permissions
 
