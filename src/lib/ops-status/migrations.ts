@@ -18,15 +18,15 @@ import { MIGRATION_NAME_PATTERN, type OpsMigrations } from "./schema";
  * folder is looked for there as well as in the working directory. When it
  * cannot be read, `pending` is null and only the ledger's own counts are given.
  */
-const MIGRATION_DIR_CANDIDATES = [
-  path.join(process.cwd(), "prisma", "migrations"),
-  path.join(process.cwd(), "..", "..", "prisma", "migrations"),
-];
+function migrationDirCandidates(): string[] {
+  const cwd = process.cwd();
+  return [path.join(cwd, "prisma", "migrations"), path.join(cwd, "..", "..", "prisma", "migrations")];
+}
 
 interface LedgerRow { name: string; finished: boolean }
 
 async function shippedMigrations(): Promise<string[] | null> {
-  for (const dir of MIGRATION_DIR_CANDIDATES) {
+  for (const dir of migrationDirCandidates()) {
     try {
       const names = (await readdir(dir)).filter((name) => MIGRATION_NAME_PATTERN.test(name));
       if (names.length > 0) return names.sort();

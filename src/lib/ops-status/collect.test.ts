@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { before, beforeEach, it, mock } from "node:test";
 import { fakeDb, freshState, type FakeDbState } from "./fake-db";
@@ -54,6 +55,20 @@ it("reads the ledger from public when that is where it lives", async () => {
   const status = await collectOpsStatus({ env: allSet(), commit: null });
   assert.equal(status.migrations.state, "ok");
   assert.equal(status.migrations.pending, 0);
+});
+
+it("reports pending as unknown when the shipped migrations folder cannot be found", async () => {
+  state.ledger = [...MIGRATIONS.slice(0, 3).map((name) => ({ name, finished: true })), { name: PLANTED_EMAIL, finished: true }];
+  const home = process.cwd();
+  const empty = mkdtempSync(path.join(tmpdir(), "ops-status-"));
+  try {
+    process.chdir(empty);
+    const { migrations } = await collectOpsStatus({ env: allSet(), commit: null });
+    assert.deepEqual(migrations, { state: "ok", applied: 4, pending: null, failed: 0, newestApplied: MIGRATIONS[2] });
+  } finally {
+    process.chdir(home);
+    rmSync(empty, { recursive: true, force: true });
+  }
 });
 
 it("reports each expected job's last run and result, and never-run jobs", async () => {
