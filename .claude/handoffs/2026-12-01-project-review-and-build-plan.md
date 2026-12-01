@@ -5,6 +5,7 @@ Britt asked for a whole-project review after a month's pause, then for a plan a 
 ## What was written
 
 - `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 63 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
+- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 61 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
 - `docs/plans/2026-12-01-review-findings-specs.md`: one section per larger task, with the research sources.
 - Five rows in `docs/decisions/engineering-log.md` for Britt's decisions.
 
@@ -51,3 +52,8 @@ Britt asked for the plan to be built by subagents on Opus 5.5, with the orchestr
 Waiting on Britt: sign-off on the IH2a table and its three choices (the low-mood notice, the two guards, the good-news item), and OW1. Nothing merges until OW1 is answered, because a merge to `main` starts a Render deploy. Until then a task whose "After" task is reviewed and green starts from that task's branch.
 
 Next for the orchestrator: verify each builder's follow-up from its diff and CI run, record DB1's three results from CI, then start TS3 after DB1, and RH2, MON2 and MON3 after MON1's fixes. Wave 1 has a date on it: the cohort demo ends 2026-12-18.
+- TS1 and SG8 builders were running when this was written. Each opens a draft pull request against `main` and merges nothing.
+
+Waiting on Britt: sign-off on the IH2a table and its three choices (the low-mood notice, the two guards, the good-news item), and OW1. Nothing merges until OW1 is answered, because a merge to `main` starts a Render deploy.
+
+Next for the orchestrator: when TS1 and SG8 report, verify each from its diff and CI run, send it to a separate reviewer, then start MON1, PM3, TS2, TS3, DB1 and RH2 in the order the plan gives. Wave 1 has a date on it: the cohort demo ends 2026-12-18.
