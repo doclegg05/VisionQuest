@@ -13,8 +13,8 @@ import { createPrisma, resetStudentToDayOne } from "./helpers/db";
  *   npx tsx scripts/seed-e2e-users.ts
  *
  * Two fixture students split the journey at the point where today's product
- * actually splits it: the day-1 student exercises sign-in → welcome flow →
- * path choice; the established student (seeded confirmed goal) sees the
+ * actually splits it: the day-1 student exercises sign-in → welcome tour →
+ * orientation; the established student (seeded confirmed goal) sees the
  * dashboard as home with exactly one "Current Target" and an actionable CTA.
  *
  * Two gaps this spec used to work around are now product behaviour it
@@ -23,14 +23,13 @@ import { createPrisma, resetStudentToDayOne } from "./helpers/db";
  *  1. The flow no longer self-destructs. The (student) layout's
  *     ProgressionProvider still calls GET /api/progression on mount, and that
  *     call still creates the Progression row — but neither redirect reads
- *     that row any more, so the walkthrough survives the provider, a reload,
- *     and the quick-win writes it makes itself. This spec runs with nothing
- *     stubbed or aborted; if the self-destruct returns, it fails at step 0.
+ *     that row any more, so the walkthrough survives the provider and a
+ *     reload. This spec runs with nothing stubbed or aborted; if the
+ *     self-destruct returns, it fails on the tour's first stop.
  *
- *  2. No path choice loops. Leaving the flow records an explicit completion
- *     fact, so a student who picks any of the three doors — including "View
- *     My Employment Journey Map", which lands on the very page that used to
- *     bounce them back — stays where they chose to go.
+ *  2. Leaving the tour does not loop. "Start orientation" records an
+ *     explicit completion fact first, so the dashboard keeps the student
+ *     afterwards instead of sending them back to the tour (FS2).
  */
 
 test.describe("Day-1 student journey", () => {
@@ -78,7 +77,7 @@ test.describe("Day-1 student journey", () => {
     return page;
   }
 
-  test("new student signs in, lands on the welcome flow, and a path choice works", async ({ page }) => {
+  test("new student signs in, takes the welcome tour, and it ends at orientation", async ({ page }) => {
     // Restore true day-1 state BEFORE the browser touches anything, so the
     // walkthrough that follows is the student's real first session. (Reruns
     // need this: the previous run left a welcome-completion event behind.)
@@ -92,19 +91,19 @@ test.describe("Day-1 student journey", () => {
     // Real sign-in form — the actual day-1 entry path.
     await page.goto("/");
     await page.getByLabel(/username or email/i).fill(E2E_JOURNEY_STUDENT.login);
-    await page.getByLabel(/password/i).fill(E2E_JOURNEY_STUDENT.password);
+    await page.getByLabel("Password", { exact: true }).fill(E2E_JOURNEY_STUDENT.password);
     await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
 
     // Login lands every student on /dashboard, which sends a day-1 student to
-    // the welcome flow. Nothing is stubbed here: the ProgressionProvider that
+    // the welcome tour. Nothing is stubbed here: the ProgressionProvider that
     // used to end this walkthrough is mounted and firing.
     await page.waitForURL(/\/welcome/, { timeout: 20_000 });
+    const main = page.locator("#main-content");
 
-    // Step 0 — personalized welcome.
-    const step0Heading = page.getByRole("heading", {
-      name: new RegExp(`welcome, ${E2E_JOURNEY_STUDENT.displayName}`, "i"),
-    });
-    await expect(step0Heading).toBeVisible();
+    // The tour's first stop: orientation, greeted by name.
+    const firstStop = main.getByRole("heading", { name: /start with orientation/i });
+    await expect(firstStop).toBeVisible();
+    await expect(main.getByText(new RegExp(`hi, ${E2E_JOURNEY_STUDENT.displayName}`, "i"))).toBeVisible();
 
     // The self-destruct, reproduced on purpose: by now the mounted
     // ProgressionProvider has called GET /api/progression at least once, so
@@ -119,58 +118,33 @@ test.describe("Day-1 student journey", () => {
       .toBeGreaterThan(0);
     await page.reload();
     await expect(page).toHaveURL(/\/welcome/);
-    await expect(step0Heading).toBeVisible();
+    await expect(firstStop).toBeVisible();
 
-    await page.getByRole("button", { name: /let's get started/i }).click();
+    // Next, then Back, returns to the first stop.
+    const next = main.getByRole("button", { name: "Next", exact: true });
+    await next.click();
+    await expect(main.getByText(/^2 of \d+$/)).toBeVisible();
+    await main.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(firstStop).toBeVisible();
 
-    // Step 1 — Meet Sage.
-    await expect(page.getByRole("heading", { name: /meet sage/i })).toBeVisible();
-    await page.getByRole("button", { name: /^next/i }).click();
+    // Walk every stop to the one closing button. Skip is not offered there.
+    const startOrientation = main.getByRole("button", { name: "Start orientation", exact: true });
+    for (let stop = 0; stop < 10 && !(await startOrientation.isVisible()); stop += 1) {
+      await next.click();
+    }
+    await expect(startOrientation).toBeVisible();
+    await expect(main.getByRole("button", { name: "Skip the tour", exact: true })).toHaveCount(0);
 
-    // Step 2 — quick wins. The seed guarantees at least one quick-win-
-    // eligible orientation item and this test reset the journey student's
-    // progress, so a quick win is always offered. Completing it writes a
-    // real OrientationProgress row through POST /api/orientation.
-    await expect(page.getByRole("heading", { name: /your first wins/i })).toBeVisible();
-    const readButtons = page.getByRole("button", { name: /i've read this/i });
-    await expect(readButtons.first()).toBeVisible();
-    await readButtons.first().click();
+    // The tour ends at orientation.
+    await startOrientation.click();
+    await expect(page).toHaveURL(/\/orientation/, { timeout: 20_000 });
+    await expect(main.getByRole("heading", { name: "Orientation", exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
 
-    // Two legitimate continuations, depending on how many quick wins the
-    // database offers: completing the ONLY one plays the readiness-score
-    // animation and auto-advances after a timer; with more remaining, "Skip
-    // for now" advances manually. Poll rather than branch once — deciding
-    // from a single snapshot races the auto-advance, which detaches the Skip
-    // button out from under the click.
-    const pathHeading = page.getByRole("heading", { name: /your path to employment/i });
-    const skipButton = page.getByRole("button", { name: /skip for now/i });
-    await expect
-      .poll(
-        async () => {
-          if (await pathHeading.isVisible()) return true;
-          if (await skipButton.isVisible()) {
-            await skipButton.click({ timeout: 2_000 }).catch(() => {});
-          }
-          return pathHeading.isVisible();
-        },
-        { message: "the path chooser should be reachable", timeout: 20_000 },
-      )
-      .toBe(true);
-
-    // All three doors are offered, including the one that used to loop.
-    await expect(page.getByRole("link", { name: /view my employment journey map/i })).toHaveAttribute(
-      "href",
-      "/dashboard",
-    );
-
-    // Step 3 — the recommended path choice routes to the Sage conversation.
-    await page.getByRole("link", { name: /discover my career path/i }).click();
-    await expect(page).toHaveURL(/\/chat/, { timeout: 20_000 });
-    await expect(page.getByLabel("Message to Sage")).toBeVisible({ timeout: 20_000 });
-
-    // Choosing a path recorded that this student finished the intro, and that
-    // fact is what closes the loop: the dashboard keeps them (it would have
-    // bounced a student with no goals and no conversation straight back)...
+    // Finishing the tour recorded that this student finished the intro, and
+    // that fact is what closes the loop: the dashboard keeps them (it would
+    // have bounced a student with no goals and no conversation straight back)...
     // Wait for real dashboard content before judging the URL: this page group
     // streams, so a redirect arrives AFTER the shell — a URL checked too early
     // would read /dashboard even on a bounce.
