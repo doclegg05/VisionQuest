@@ -398,11 +398,12 @@ connection string from `/Users/brittlegg/MacDev/companies/education/VisionQuest/
 (`ADMIN_DATABASE_URL`):
 
 ```bash
-set -a; source .env.local; set +a
-DATABASE_URL="$ADMIN_DATABASE_URL" DIRECT_URL="$ADMIN_DATABASE_URL" npx prisma migrate resolve --rolled-back 20261201120000_cron_health_monitor_role
+( set -a; . ./.env.local; set +a; DATABASE_URL="$ADMIN_DATABASE_URL" DIRECT_URL="$ADMIN_DATABASE_URL" npx prisma migrate resolve --rolled-back 20261201120000_cron_health_monitor_role )
 ```
 
-Use `20261201180000_cron_health_function_hardening` instead if that is the one
+The parentheses run it in a subshell, so none of the file's secrets stay
+exported in your shell after this one command. Use
+`20261201180000_cron_health_function_hardening` instead if that is the one
 that failed. Then redeploy.
 
 ### Owner steps, after both migrations are live
@@ -445,13 +446,26 @@ Do these in order.
    The first prints `search_path=pg_catalog, pg_temp`. The second returns one
    `cron_job` row per job, `http` rows and `queue` rows.
 
-4. Run the privilege sweep: paste `scripts/sql/cron-monitor-privilege-sweep.sql`
-   into the SQL editor and run it as postgres. It lists what the role could
-   reach beyond its two grants, including anything granted to `PUBLIC`.
-   Expected: no rows, except `cron.job` and `cron.job_run_details` with
-   `row_filtered` true (pg_cron grants SELECT on them to `PUBLIC` and shows
-   each role only the jobs it scheduled). Any other row: stop, and bring it
-   back before going on.
+4. Run the privilege sweep, before the role has a login: open
+   `scripts/sql/cron-monitor-privilege-sweep.sql`, paste the whole file into
+   the SQL editor, and run it as postgres. It lists what `vq_cron_monitor`
+   can really reach beyond its two grants, including anything granted to
+   `PUBLIC`, looking only at schemas the role can use.
+
+   A clean result has:
+   - no `owner-rights function`, `network or file function` or `schema
+     create` row;
+   - `table access` rows for `cron.job` and `cron.job_run_details` only, both
+     `row-filtered` (pg_cron grants SELECT on them to `PUBLIC` and shows each
+     role only the jobs it scheduled, which for this role is none);
+   - `ordinary functions` rows only for a schema that holds extension helpers,
+     such as `public` or `extensions` (pgvector's functions; they run with the
+     role's own rights and read no table it cannot read).
+
+   If any other row appears, stop here. Do not run steps 5 to 7, so the role
+   keeps no login. Copy the rows (they hold object names only) into the MON2
+   follow-up issue or bring them back to a session, and decide on a `REVOKE`
+   before going on.
 
 5. In your own terminal, from the main checkout, first see what it will do,
    then run it:
