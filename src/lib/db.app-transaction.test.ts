@@ -9,12 +9,29 @@
  * would fail with a connection error, not the error it asserts.
  */
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
+
+/** Every warning the code under test logs, so a case can count them. */
+const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
+const quiet = () => undefined;
+mock.module("./logger", {
+  namedExports: {
+    logger: {
+      debug: quiet,
+      info: quiet,
+      error: quiet,
+      warn: (message: string, context: Record<string, unknown> = {}) => {
+        warnings.push({ message, context });
+      },
+    },
+  },
+});
 
 const UNREACHABLE_URL = "postgresql://nobody:nothing@127.0.0.1:1/none";
 const FAKE_STUDENT = "stu-fake-db2";
 
 let prisma: typeof import("./db").prisma;
+let transactionOptionsWithDefaults: typeof import("./db").transactionOptionsWithDefaults;
 let withRlsContext: typeof import("./rls-context").withRlsContext;
 let runInAppTransactionScope: typeof import("./app-transaction-scope").runInAppTransactionScope;
 
@@ -37,9 +54,13 @@ before(async () => {
   process.env.RLS_CONTEXT_INJECTION = "true";
   process.env.RLS_CONTEXT_STRICT = "true";
   Reflect.set(process.env, "NODE_ENV", "test");
-  ({ prisma } = await import("./db"));
+  ({ prisma, transactionOptionsWithDefaults } = await import("./db"));
   ({ withRlsContext } = await import("./rls-context"));
   ({ runInAppTransactionScope } = await import("./app-transaction-scope"));
+});
+
+beforeEach(() => {
+  warnings.length = 0;
 });
 
 after(async () => {
@@ -90,18 +111,76 @@ describe("app client $transaction, strict mode, no database", () => {
   });
 
   it("the scope closes with its transaction, so later work on the global client is not refused for it", async () => {
-    let escaped: (() => Promise<number>) | undefined;
-    await asStudent(() =>
-      runInAppTransactionScope(async () => {
-        escaped = () => prisma.notification.count();
-      }),
-    );
-    if (!escaped) throw new Error("the scope did not run");
-    const late = escaped;
+    // The late query starts inside the scope, so it inherits the scope's
+    // store, and runs only after the scope has closed. It is awaited inside
+    // the RLS context: a lazy Prisma promise awaited outside would run with no
+    // context and fail for that reason, whatever the scope did.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await asStudent(async () => {
+      let late: Promise<number> | undefined;
+      await runInAppTransactionScope(async () => {
+        late = (async () => {
+          await gate;
+          return prisma.notification.count();
+        })();
+        late.catch(() => undefined);
+      });
+      if (!late) throw new Error("the scope did not run");
+      release();
+      await assert.rejects(
+        late,
+        (error: unknown) =>
+          error instanceof Error &&
+          Object.getPrototypeOf(error) !== Error.prototype &&
+          !/inside an open app transaction|no RLS context/.test(error.message),
+        "a query after the transaction ended reached the database and was not refused as inside it",
+      );
+    });
+  });
+
+  it("refuses the array form at run time, so a variable or an alias cannot bring it back", async () => {
+    const queries: never[] = [];
     await assert.rejects(
-      () => asStudent(late),
-      (error: unknown) => !guardError(/inside an open app transaction/)(error),
-      "a query after the transaction ended must not be refused as inside it",
+      () => asStudent(() => prisma.$transaction(queries)),
+      guardError(/array form/),
     );
+  });
+});
+
+describe("app client $transaction in production, no database", () => {
+  it("warns once per call site when the global client runs inside an open app transaction, with no ids", async () => {
+    Reflect.set(process.env, "NODE_ENV", "production");
+    try {
+      for (let i = 0; i < 3; i++) {
+        await assert.rejects(
+          () => asStudent(() => runInAppTransactionScope(async () => prisma.studentTask.count())),
+          (error: unknown) => !guardError(/inside an open app transaction/)(error),
+          "production must not refuse the query",
+        );
+      }
+    } finally {
+      Reflect.set(process.env, "NODE_ENV", "test");
+    }
+    const outOfBand = warnings.filter((entry) => /inside an open app transaction/.test(entry.message));
+    assert.equal(outOfBand.length, 1, "one warning per call site, not one per query");
+    assert.deepEqual(outOfBand[0].context, { model: "StudentTask", operation: "count" });
+  });
+});
+
+describe("transaction options", () => {
+  it("an explicit undefined keeps the default instead of Prisma's", () => {
+    const options = transactionOptionsWithDefaults({ maxWait: undefined, timeout: undefined });
+    assert.equal(options.maxWait, 10_000);
+    assert.equal(options.timeout, 10_000);
+    assert.equal("isolationLevel" in options, false);
+  });
+
+  it("a caller's own values win", () => {
+    const options = transactionOptionsWithDefaults({ timeout: 30_000, isolationLevel: "Serializable" });
+    assert.equal(options.timeout, 30_000);
+    assert.equal(options.isolationLevel, "Serializable");
   });
 });

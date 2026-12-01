@@ -56,6 +56,10 @@ function meets(value: AlertValue, condition: Condition | undefined): boolean {
 // see, not on the shape of a Prisma call. `statements` counts round trips.
 const rows = new Map<string, AlertRow>();
 let statements = 0;
+/** Each statement in order: "lock" for a raw advisory lock, else the alert method. */
+const trace: string[] = [];
+/** The values bound into each raw statement. */
+const rawValues: unknown[][] = [];
 
 function matching(where: Where): AlertRow[] {
   const unknown = Object.keys(where).filter((field) => !FILTERABLE.has(field));
@@ -82,10 +86,12 @@ const studentAlert = {
   // its `select` left out.
   findMany: async ({ where }: { where: Where }) => {
     statements += 1;
+    trace.push("findMany");
     return matching(where);
   },
   upsert: async (args: { where: { alertKey: string }; create: AlertCreate; update: Partial<AlertRow> }) => {
     statements += 1;
+    trace.push("upsert");
     const row = rows.get(args.where.alertKey);
     const written: AlertRow = row
       ? { ...row, ...args.update }
@@ -102,16 +108,26 @@ const studentAlert = {
   },
   update: async ({ where, data }: { where: { alertKey: string }; data: Partial<AlertRow> }) => {
     statements += 1;
+    trace.push("update");
     rows.set(where.alertKey, { ...requireRow(where.alertKey), ...data });
   },
   updateMany: async ({ where, data }: { where: Where; data: Partial<AlertRow> }) => {
     statements += 1;
+    trace.push("updateMany");
     const hits = matching(where);
     for (const row of hits) rows.set(row.alertKey, { ...row, ...data });
     return { count: hits.length };
   },
 };
-const fakeTx = { studentAlert };
+const fakeTx = {
+  studentAlert,
+  $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    statements += 1;
+    trace.push(strings.join("?").includes("pg_advisory_xact_lock") ? "lock" : "raw");
+    rawValues.push(values);
+    return 1;
+  },
+};
 
 mock.module("@/lib/db", {
   namedExports: {
@@ -130,6 +146,8 @@ before(async () => {
 beforeEach(() => {
   rows.clear();
   statements = 0;
+  trace.length = 0;
+  rawValues.length = 0;
 });
 
 const STUDENT = "student-1";
@@ -388,28 +406,30 @@ describe("applyStudentAlertSyncPlan and a hold that lands after the read", () =>
 describe("applyStudentAlertSyncPlan round trips", () => {
   const alerts = ["a", "b", "c"].map((suffix) => ({ ...STALLED, alertKey: `overdue_task:${suffix}` }));
 
-  it("issues one statement per alert that is still open", async () => {
+  // Every sync that writes starts with the student's advisory lock (review
+  // findings DB2): one statement more than the writes themselves.
+  it("issues the lock, then one statement per alert that is still open", async () => {
     for (const alert of alerts) seed(alert);
 
     await runSync(THREE_WEEKS_LATER, alerts);
 
-    assert.equal(statements, alerts.length);
+    assert.equal(statements, alerts.length + 1);
   });
 
   // New and reopened alerts share one lookup of the resolved rows, then one write each.
-  it("issues one lookup, then one statement per new alert", async () => {
+  it("issues the lock and one lookup, then one statement per new alert", async () => {
     await runSync(THREE_WEEKS_LATER, alerts);
 
-    assert.equal(statements, alerts.length + 1);
+    assert.equal(statements, alerts.length + 2);
     for (const alert of alerts) assert.equal(stored(alert).status, "open");
   });
 
-  it("issues one lookup, then one statement per resolved alert it reopens", async () => {
+  it("issues the lock and one lookup, then one statement per resolved alert it reopens", async () => {
     for (const alert of alerts) seed(alert, { status: "resolved", resolvedAt: NEXT_DAY });
 
     await runSync(THREE_WEEKS_LATER, alerts);
 
-    assert.equal(statements, alerts.length + 1);
+    assert.equal(statements, alerts.length + 2);
     for (const alert of alerts) {
       assert.equal(stored(alert).status, "open");
       assert.deepEqual(stored(alert).detectedAt, THREE_WEEKS_LATER);
@@ -420,6 +440,20 @@ describe("applyStudentAlertSyncPlan round trips", () => {
     await runSync(THREE_WEEKS_LATER, []);
 
     assert.equal(statements, 0);
+  });
+});
+
+// Two syncs for one student whose plans differ would take the alert rows'
+// locks in different orders and deadlock (40P01). A per-student advisory lock,
+// taken first, makes the second wait instead (review findings DB2).
+describe("applyStudentAlertSyncPlan's student lock", () => {
+  it("takes the student's alert-sync advisory lock before any other statement", async () => {
+    await runSync(THREE_WEEKS_LATER, [STALLED]);
+
+    assert.equal(trace[0], "lock");
+    assert.ok(trace.length > 1, "the writes follow the lock");
+    assert.equal(rawValues[0][0], 3, "class 3, the alert-sync class, so it cannot meet another lock's key");
+    assert.equal(rawValues[0][1], STUDENT, "keyed on the student being synced");
   });
 });
 

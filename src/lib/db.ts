@@ -460,8 +460,13 @@ async function runCallbackTransaction<R>(
       if (ctx) await setRlsContext(tx, ctx);
       return runInAppTransactionScope(() => fn(tx));
     },
-    { maxWait: TRANSACTION_MAX_WAIT_MS, timeout: TRANSACTION_TIMEOUT_MS, ...options },
+    transactionOptionsWithDefaults(options),
   );
+}
+
+/** A callback transaction's options with this file's wait and run limits as defaults. */
+export function transactionOptionsWithDefaults(options?: CallbackTransactionOptions): CallbackTransactionOptions {
+  return { maxWait: TRANSACTION_MAX_WAIT_MS, timeout: TRANSACTION_TIMEOUT_MS, ...options };
 }
 
 function isTransactionCallback(arg: unknown): arg is TransactionCallback<unknown> {
