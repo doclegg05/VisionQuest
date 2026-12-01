@@ -60,3 +60,19 @@ describe("WizardCompletion", () => {
     assert.match(html, /Your instructor will still check 1 optional step\./);
   });
 });
+
+// FS10: while orientation waits on the instructor, home is closed.
+describe("WizardCompletion while orientation is locked", () => {
+  it("celebrates the finish, says the instructor opens the rest, and offers no way home", () => {
+    const html = renderToString(<WizardCompletion completedForms={forms} locked />).replaceAll("<!-- -->", "");
+    assert.match(html, /Orientation Complete!/);
+    assert.match(html, /Your instructor will check your orientation and approve it\. Then the rest of VisionQuest opens\./);
+    assert.ok(!html.includes('href="/dashboard"'));
+    assert.ok(!html.includes("Go to Home"));
+  });
+
+  it("keeps the way home once approved", () => {
+    const html = renderToString(<WizardCompletion completedForms={forms} celebrate={false} />);
+    assert.match(html, /href="\/dashboard"/);
+  });
+});

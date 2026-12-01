@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
-import { WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
+import { WizardAwaitingApproval, WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
 
 const primaryLinks = (html: string) => html.match(/<a [^>]*class="[^"]*primary-button[^"]*"[^>]*>/g) ?? [];
 
@@ -65,5 +65,28 @@ describe("WizardWatchVideo", () => {
   it("says the instructor checks the other steps when some are waiting", () => {
     const html = renderToString(<WizardWatchVideo othersWaiting />);
     assert.match(html, /Watch the welcome video above\. It is your last step\. Then your instructor will check your other steps\./);
+  });
+});
+
+// FS10: the screens a student sees while the instructor has not approved orientation.
+describe("WizardAwaitingApproval", () => {
+  it("says the work is saved and the instructor opens the rest, with one link, to Help", () => {
+    const html = renderToString(<WizardAwaitingApproval />);
+    assert.match(html, /Your instructor will check your orientation/);
+    assert.match(html, /Your work is saved\. Your instructor will approve it\. Then the rest of VisionQuest opens\./);
+    const primaries = primaryLinks(html);
+    assert.equal(primaries.length, 1);
+    assert.match(primaries[0] ?? "", /href="\/help"/);
+    assert.match(primaries[0] ?? "", /min-h-11/);
+    assert.ok(!html.includes("/dashboard"));
+    assert.ok(!html.includes("Orientation Complete"), "no celebration again");
+  });
+});
+
+describe("WizardAwaitingInstructor while locked", () => {
+  it("points to Help, not home", () => {
+    const html = renderToString(<WizardAwaitingInstructor pendingItems={[{ id: "a", label: "Tour" }]} locked />);
+    assert.ok(!html.includes("/dashboard"));
+    assert.match(primaryLinks(html)[0] ?? "", /href="\/help"/);
   });
 });

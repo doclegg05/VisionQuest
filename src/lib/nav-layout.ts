@@ -1,5 +1,5 @@
 import type { NavItem, NavPhase } from "./nav-progression";
-import { getVisibleNavItems, getVisibleSecondaryNavItems } from "./nav-items";
+import { getVisibleNavItems, getVisibleSecondaryNavItems, HELP_NAV_ITEM, ORIENTATION_NAV_ITEM } from "./nav-items";
 
 /**
  * The places NavBar draws a menu: the desktop sidebar (a main list and, for
@@ -29,6 +29,23 @@ export function studentNavLayout(phase: NavPhase, orientationComplete?: boolean)
     phoneBar: all.slice(0, 2),
     phoneLearning: all.find((item) => item.href === "/learning"),
     moreSheet: all.filter((item) => !STUDENT_PHONE_BAR_HREFS.has(item.href)),
+  };
+}
+
+/**
+ * FS10: the menu while an instructor has not approved the student's
+ * orientation. Orientation and Help on the sidebar and the phone bar; the
+ * sidebar footer and the More sheet add Settings and Log out. No Sage button,
+ * no third tab, and no link to a closed page.
+ */
+export function lockedStudentNavLayout(): NavLayout {
+  const items = [ORIENTATION_NAV_ITEM, HELP_NAV_ITEM];
+  return {
+    sidebarMain: items,
+    sidebarLower: [],
+    phoneBar: items,
+    phoneLearning: undefined,
+    moreSheet: [],
   };
 }
 

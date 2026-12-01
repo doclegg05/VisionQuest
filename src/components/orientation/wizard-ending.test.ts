@@ -33,8 +33,8 @@ const last = (states: readonly WizardEndState[]) => states[states.length - 1]!;
 
 // One step left for the student ("a"), one already done ("b"), and the video.
 const fresh = [item("a", false), item("b", true), item(VIDEO, false)];
-const load = (items = fresh, savedComplete = false): WizardEndAction =>
-  ({ type: "loaded", items, savedComplete, hasSteps: items.some((i) => i.id !== VIDEO && !i.completed && i.verificationStatus !== "pending") });
+const load = (items = fresh, savedComplete = false, approved = savedComplete): WizardEndAction =>
+  ({ type: "loaded", items, savedComplete, approved, hasSteps: items.some((i) => i.id !== VIDEO && !i.completed && i.verificationStatus !== "pending") });
 
 describe("wizardEndReducer", () => {
   it("video first, then the last step: ends complete", () => {
@@ -86,10 +86,30 @@ describe("wizardEndReducer", () => {
     assert.deepEqual(last(states).ending, { kind: "steps" });
   });
 
-  it("a page opened with every required item done but no approval yet: complete, without moving focus", () => {
+  // FS10: "saved complete" means approved. A student who comes back before
+  // the instructor approves sees a waiting screen, not the celebration again.
+  it("a page opened with every required item done but no approval yet: waiting for approval, without moving focus", () => {
     const states = run([load([item("a", true), item(VIDEO, true)])]);
-    assert.deepEqual(last(states).ending, complete(true));
+    assert.deepEqual(last(states).ending, { kind: "awaitingApproval" });
     assert.equal(last(states).reachedThisVisit, false);
+  });
+
+  it("keeps waiting for approval when an optional step is finished on that later visit", () => {
+    const items = [item("a", true), optional("opt", false, "pending"), item(VIDEO, true)];
+    const states = run([load(items), { type: "itemFinished", itemId: "opt", pending: false }]);
+    assert.deepEqual(last(states).ending, { kind: "awaitingApproval" });
+  });
+
+  it("celebrates only on the visit the student reaches the end", () => {
+    const reached = run([load(), { type: "videoCompleted" }, { type: "lastStepFinished", completedIds: ["a"], pendingIds: [] }]);
+    assert.deepEqual(last(reached).ending, complete(true));
+    const cameBack = run([load([item("a", true), item("b", true), item(VIDEO, true)])]);
+    assert.deepEqual(last(cameBack).ending, { kind: "awaitingApproval" });
+  });
+
+  it("approved without the milestone saved (an unfinished approval): the quiet complete screen", () => {
+    const states = run([load([item("a", true), item(VIDEO, true)], false, true)]);
+    assert.deepEqual(last(states).ending, complete(false));
   });
 
   // Finding B: the wizard knows orientation is already saved as complete.

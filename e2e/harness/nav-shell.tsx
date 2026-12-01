@@ -2,7 +2,7 @@
  * Browser harness for the app shell. e2e/nav-shell-fit.spec.ts bundles this with esbuild
  * (next/link, next/image and next/navigation swapped for the stubs beside it) and the app's
  * compiled stylesheet, then measures the phone top bar and the sidebar. The query string picks
- * the role, the current path and the student's nav phase. No app server or login is involved.
+ * the role, the current path, the student's nav phase and whether orientation is locked (FS10). No app server or login is involved.
  */
 import { createRoot } from "react-dom/client";
 import NavBar from "@/components/ui/NavBar";
@@ -35,5 +35,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 };
 
 createRoot(document.getElementById("root")!).render(
-  <NavBar studentName={name} role={role} navPhase={phase} orientationComplete={params.get("oriented") === "1"} />,
+  <NavBar
+    studentName={name}
+    role={role}
+    navPhase={phase}
+    orientationComplete={params.get("oriented") === "1"}
+    orientationLocked={params.get("locked") === "1"}
+  />,
 );

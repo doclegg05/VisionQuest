@@ -14,12 +14,18 @@ export type WizardEnding =
   /** The student still has wizard steps. */
   | { kind: "steps" }
   /**
-   * Every required item done (the approval rule). `celebrate` is false when
-   * orientation was already approved before this visit. `everyItemDone` is false
+   * Every required item done (the approval rule). `celebrate` is true only on
+   * the visit the student reaches the end (FS10); an approved student coming
+   * back gets the quiet done screen. `everyItemDone` is false
    * when an optional item is not completed; `stillWaitingIds` are the items
    * still with the instructor (optional ones, since every required one is done).
    */
   | { kind: "complete"; celebrate: boolean; everyItemDone: boolean; stillWaitingIds: readonly string[] }
+  /**
+   * FS10: every required item was already done when the page opened, and the
+   * instructor has not approved orientation yet. No celebration again.
+   */
+  | { kind: "awaitingApproval" }
   /** Every item is done or waiting on the instructor; these are the waiting ones. */
   | { kind: "waiting"; pendingIds: readonly string[] }
   /** Only the welcome video is left; `othersWaiting` when other steps wait on the instructor. */
@@ -31,8 +37,10 @@ export interface WizardEndState {
   readonly completedIds: ReadonlySet<string>;
   /** Items sent to the instructor this visit. */
   readonly pendingIds: ReadonlySet<string>;
-  /** Orientation was approved when the page opened (the saved `orientationComplete` flag). */
+  /** The saved `orientationComplete` flag when the page opened. Only the approval sets it. */
   readonly savedComplete: boolean;
+  /** FS10: the session says an instructor approved orientation. */
+  readonly approved: boolean;
   /** No wizard step is left for the student. */
   readonly stepsDone: boolean;
   readonly ending: WizardEnding;
@@ -41,7 +49,7 @@ export interface WizardEndState {
 }
 
 export type WizardEndAction =
-  | { type: "loaded"; items: readonly EndStateItem[]; savedComplete: boolean; hasSteps: boolean }
+  | { type: "loaded"; items: readonly EndStateItem[]; savedComplete: boolean; approved: boolean; hasSteps: boolean }
   /** One item's last step was finished: completed, or sent to the instructor. */
   | { type: "itemFinished"; itemId: string; pending: boolean }
   | { type: "lastStepFinished"; completedIds: readonly string[]; pendingIds: readonly string[] }
@@ -52,6 +60,7 @@ export const initialWizardEndState: WizardEndState = {
   completedIds: new Set(),
   pendingIds: new Set(),
   savedComplete: false,
+  approved: false,
   stepsDone: false,
   ending: { kind: "steps" },
   reachedThisVisit: false,
@@ -62,14 +71,21 @@ function isWaiting(item: EndStateItem, state: WizardEndState): boolean {
   return item.verificationStatus === ORIENTATION_PENDING_STATUS || state.pendingIds.has(item.id);
 }
 
-function decide(state: WizardEndState): WizardEnding {
+/**
+ * `reachingNow` is true when this decision follows something the student did
+ * on this visit and the ending was not already waiting for approval: only
+ * then does a finished, unapproved orientation celebrate.
+ */
+function decide(state: WizardEndState, reachingNow: boolean): WizardEnding {
   if (!state.stepsDone) return { kind: "steps" };
+  const approved = state.approved || state.savedComplete;
   const finished = { completedIds: state.completedIds, pendingIds: state.pendingIds };
-  const end = orientationEndState(state.items, finished, state.savedComplete);
+  const end = orientationEndState(state.items, finished, approved);
   const waitingIds = state.items.filter((item) => isWaiting(item, state)).map((item) => item.id);
   if (end === "complete") {
+    if (!approved && !reachingNow) return { kind: "awaitingApproval" };
     const everyItemDone = state.items.every((item) => item.completed || state.completedIds.has(item.id));
-    return { kind: "complete", celebrate: !state.savedComplete, everyItemDone, stillWaitingIds: waitingIds };
+    return { kind: "complete", celebrate: !approved, everyItemDone, stillWaitingIds: waitingIds };
   }
   if (end === "waitingOnInstructor") return { kind: "waiting", pendingIds: waitingIds };
   // The wizard's steps cover every item but the video, so the step left is the video.
@@ -83,7 +99,7 @@ function sameEnding(a: WizardEnding, b: WizardEnding): boolean {
 /** Recomputes the ending; keeps the same object when nothing changed. */
 function settle(prev: WizardEndState, next: Omit<WizardEndState, "ending" | "reachedThisVisit">, thisVisit: boolean): WizardEndState {
   const merged = { ...prev, ...next };
-  const ending = decide(merged);
+  const ending = decide(merged, thisVisit && prev.ending.kind !== "awaitingApproval");
   const changed = !sameEnding(prev.ending, ending);
   return {
     ...next,
@@ -100,6 +116,7 @@ export function wizardEndReducer(state: WizardEndState, action: WizardEndAction)
         completedIds: new Set(),
         pendingIds: new Set(),
         savedComplete: action.savedComplete,
+        approved: action.approved,
         stepsDone: !action.hasSteps,
       }, false);
     case "itemFinished": {

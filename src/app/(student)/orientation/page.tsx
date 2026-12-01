@@ -5,22 +5,24 @@ import PageIntro from "@/components/ui/PageIntro";
 import { getSession } from "@/lib/auth";
 import { readPageShell } from "@/lib/dashboard/signals";
 import { createInitialState, parseState } from "@/lib/progression/engine";
+import { isOrientationLocked } from "@/lib/orientation-gate";
 
 /**
- * Whether orientation was saved as complete before this visit. The student
- * layout reads the same shell for this request (readPageShell is shared per
- * request), so this costs no query of its own.
+ * Whether orientation was saved as complete before this visit, and whether
+ * the session says an instructor approved it (FS10). The student layout reads
+ * the same shell for this request (readPageShell is shared per request), so
+ * this costs no query of its own.
  */
-async function readSavedComplete(): Promise<boolean> {
+async function readOrientationFacts(): Promise<{ savedComplete: boolean; approved: boolean }> {
   const session = await getSession();
   if (!session) redirect("/");
   const shell = await readPageShell(session);
   const state = shell.progressionState ? parseState(shell.progressionState) : createInitialState();
-  return Boolean(state.orientationComplete);
+  return { savedComplete: Boolean(state.orientationComplete), approved: !isOrientationLocked(session) };
 }
 
 export default async function OrientationPage() {
-  const savedComplete = await readSavedComplete();
+  const { savedComplete, approved } = await readOrientationFacts();
   return (
     <div className="page-shell">
       <PageIntro
@@ -30,7 +32,7 @@ export default async function OrientationPage() {
       />
       <OrientationWelcomeVideo />
       <div className="surface-section p-5">
-        <OrientationWizard savedComplete={savedComplete} />
+        <OrientationWizard savedComplete={savedComplete} approved={approved} />
       </div>
     </div>
   );

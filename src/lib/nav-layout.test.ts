@@ -6,6 +6,7 @@ import {
   MORE_BUTTON_LABEL,
   currentNavHref,
   isMoreSheetCurrent,
+  lockedStudentNavLayout,
   moreButtonLabel,
   staffNavLayout,
   studentNavLayout,
@@ -228,4 +229,35 @@ describe("Settings: the More button's mark and name agree for each role", () => 
       );
     });
   }
+});
+
+describe("lockedStudentNavLayout (FS10: orientation waiting on the instructor)", () => {
+  const layout = lockedStudentNavLayout();
+  const everyHref = [
+    ...hrefs(layout.sidebarMain),
+    ...hrefs(layout.sidebarLower),
+    ...hrefs(layout.phoneBar),
+    ...(layout.phoneLearning ? [layout.phoneLearning.href] : []),
+    ...hrefs(layout.moreSheet),
+  ];
+
+  it("shows Orientation then Help on the sidebar and the phone bar", () => {
+    assert.deepEqual(hrefs(layout.sidebarMain), ["/orientation", "/help"]);
+    assert.deepEqual(hrefs(layout.phoneBar), ["/orientation", "/help"]);
+  });
+
+  it("has no lower list, no third tab and nothing in the More sheet's grid (Settings and Log out sit below it)", () => {
+    assert.deepEqual(layout.sidebarLower, []);
+    assert.equal(layout.phoneLearning, undefined);
+    assert.deepEqual(layout.moreSheet, []);
+  });
+
+  it("links to no closed page", () => {
+    for (const href of everyHref) assert.ok(["/orientation", "/help"].includes(href), href);
+  });
+
+  it("marks Settings current through the More button on the phone", () => {
+    assert.equal(isMoreSheetCurrent("/settings", layout, ["/settings"], "/settings"), true);
+    assert.equal(isMoreSheetCurrent("/orientation", layout, ["/settings"], "/settings"), false);
+  });
 });

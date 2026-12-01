@@ -76,6 +76,8 @@ interface ShellOptions {
   oriented?: boolean;
   /** Student nav phase. An unfinished orientation means phase 1 or 2 in the app (computeNavPhase). */
   phase?: 1 | 2 | 3;
+  /** FS10: the student's orientation waits on an instructor, so the menu is locked. */
+  locked?: boolean;
 }
 
 function shell(theme: Theme, textScale: number): string {
@@ -105,6 +107,7 @@ async function open(page: Page, opts: ShellOptions): Promise<void> {
     name: opts.name ?? LONG_NAME,
     phase: String(opts.phase ?? 3),
     oriented: opts.oriented === false ? "0" : "1",
+    locked: opts.locked ? "1" : "0",
   });
   await page.goto(`${ORIGIN}/?${query}`);
   await page.waitForSelector("aside[aria-label='Main navigation']", { state: "attached" });
@@ -506,4 +509,47 @@ test(`orientation unfinished at ${NARROWEST_PHONE}px: the More button's name say
 
   await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/dashboard" });
   await expect(page.getByRole("button", { name: /^More navigation options/ })).toHaveAccessibleName("More navigation options");
+});
+
+// FS10: while an instructor has not approved orientation, the menu holds Orientation, Help,
+// Settings and Log out on the sidebar, the phone bar and the More sheet, and there is no Sage
+// button or mini chat. A locked student is below phase 3 in the app, so phase 1 is used.
+const LOCKED = { role: "student", oriented: false, phase: 1, locked: true } as const;
+const LOCKED_LINKS = ["/orientation", "/help", "/settings"];
+
+test(`orientation locked, phone at ${NARROWEST_PHONE}px: the bar shows Orientation and Help and no Sage`, async ({ page }) => {
+  await open(page, { ...LOCKED, width: NARROWEST_PHONE, height: 800, path: "/orientation" });
+  const bar = page.locator("nav.app-mobile-nav");
+  await expect(bar.getByRole("link")).toHaveText(["Orientation", "Help"]);
+  await expect(page.getByRole("link", { name: "Open Sage chat" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sage chat/ })).toHaveCount(0);
+  for (const link of await bar.getByRole("link").all()) {
+    const box = await link.boundingBox();
+    expect(box!.height, "a 44px target").toBeGreaterThanOrEqual(44);
+  }
+  expectBarSound(await measureTopBar(page), `locked ${NARROWEST_PHONE}px`);
+});
+
+test(`orientation locked, More sheet at ${NARROWEST_PHONE}px: Settings and Log out, and no closed page`, async ({ page }) => {
+  await open(page, { ...LOCKED, width: NARROWEST_PHONE, height: 800, path: "/orientation" });
+  await page.getByRole("button", { name: /^More navigation options/ }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  await expect(sheet.getByRole("button", { name: /Log out/ })).toBeVisible();
+  for (const link of await sheet.getByRole("link").all()) {
+    expect(LOCKED_LINKS).toContain(await link.getAttribute("href"));
+  }
+});
+
+test("orientation locked, sidebar at 1280x800: Orientation, Help, Settings and Log out, and no Sage button", async ({ page }) => {
+  await open(page, { ...LOCKED, width: 1280, height: 800, path: "/help" });
+  const aside = page.locator("aside[aria-label='Main navigation']");
+  await expect(aside.locator("nav a")).toHaveText(["Orientation", "Help"]);
+  await expect(aside.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(aside.getByRole("button", { name: /Log out/ }).first()).toBeVisible();
+  for (const link of await aside.locator("nav a").all()) {
+    expect(LOCKED_LINKS).toContain(await link.getAttribute("href"));
+  }
+  await expect(page.getByRole("button", { name: /Sage chat/ })).toHaveCount(0);
 });

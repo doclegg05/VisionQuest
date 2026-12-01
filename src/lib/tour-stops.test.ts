@@ -75,6 +75,8 @@ describe("TOUR_STOPS", () => {
     assert.match(first.body, /how SPOKES works/i);
     assert.match(first.body, /instructor/i);
     assert.match(first.body, /wait/i);
+    // FS10: the instructor's approval opens the rest of the app.
+    assert.match(first.body, /rest of VisionQuest opens/);
   });
 
   it("says when a page opens if a new student's menu does not show it yet", () => {

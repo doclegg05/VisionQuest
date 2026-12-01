@@ -11,6 +11,7 @@ import NavBar from "@/components/ui/NavBar";
 import NotificationProvider from "@/components/ui/NotificationProvider";
 import ProgressionProvider from "@/components/progression/ProgressionProvider";
 import { DemoAccountProvider } from "@/components/demo/DemoAccountContext";
+import { isOrientationLocked } from "@/lib/orientation-gate";
 
 export default async function StudentLayout({
   children,
@@ -64,13 +65,17 @@ export default async function StudentLayout({
     orientationComplete: progState.orientationComplete || false,
   });
 
+  // FS10: worked out once, from the session. A locked student's menu holds
+  // Orientation, Help, Settings and Log out, with no Sage button or mini chat.
+  const orientationLocked = isOrientationLocked(session);
+
   // NavBar renders the Sage mini chat, so the provider wraps the whole frame,
   // not only the page children. Real accounts pass null.
   return (
     <DemoAccountProvider value={session.demoAccount ?? null}>
       <NotificationProvider>
         <div className="app-frame min-h-screen">
-          <NavBar studentName={session.displayName} role={session.role} navPhase={navPhase} orientationComplete={progState.orientationComplete || false} />
+          <NavBar studentName={session.displayName} role={session.role} navPhase={navPhase} orientationComplete={progState.orientationComplete || false} orientationLocked={orientationLocked} />
           <ProgressionProvider>
             <main
               id="main-content"

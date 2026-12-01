@@ -13,7 +13,9 @@ paths:
 ## Navigation (Chat-First, 2026-06-10 decision)
 - Student home is the Sage conversation (`/dashboard`) with an ambient vitals rail (readiness, alerts, orientation nudge, daily mood check-in, tasks, next appointment); the classic dashboard was retired 2026-07-20 (`/dashboard/classic` redirects)
 - Primary student nav is phase-gated (`src/lib/nav-items.ts` + `nav-progression.ts`): Goals, Learning (merged Courses+Certs), Career (merged Jobs+Events), Advising, Portfolio — Portfolio unlocks at phase 2, Career/Advising at phase 3
-- Secondary nav: Vision Board and **Documents** (the renamed Files feature); Resources is out of nav (reachable via Learning's Resource Center card); Orientation appears only AFTER completion as a read-only archive
+- Secondary nav: Vision Board, **Documents** (the renamed Files feature), Sage Memory and Help; Resources is out of nav (reachable via Learning's Resource Center card)
+- Orientation (FS7, FS10): while unfinished it sits in the main menu after Home and Goals; once complete it moves to the secondary nav as a read-only archive
+- Locked menu (FS10): until an instructor approves orientation, a student's menu is only Orientation, Help, Settings and Log out, on the sidebar, the phone bar and the More sheet, with no Sage button or mini chat (`lockedStudentNavLayout` in `src/lib/nav-layout.ts`). Every other student page calls `requireOrientationApproval()` first, and every API route not declared open refuses (`src/lib/orientation-gate.ts`)
 - Teacher: Dashboard (intervention queue focus), Classes, Student Detail (4 tabs: Overview, Goals & Plan, Progress, Operations)
 - Out of active scope: SPOKES page (deprecated in favor of integrated SPOKES tab on Student Detail)
 

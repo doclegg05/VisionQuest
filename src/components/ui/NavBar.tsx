@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
-import { currentNavHref, isMoreSheetCurrent, moreButtonLabel, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
+import { currentNavHref, isMoreSheetCurrent, lockedStudentNavLayout, moreButtonLabel, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
 import {
   Users,
   Buildings,
@@ -86,6 +86,11 @@ interface NavBarProps {
   role: string;
   navPhase?: NavPhase;
   orientationComplete?: boolean;
+  /**
+   * FS10: the student's orientation waits on an instructor. The menu shows
+   * Orientation, Help, Settings and Log out, and no Sage button or mini chat.
+   */
+  orientationLocked?: boolean;
 }
 
 /** Sidebar items for a staff role. Both coordinator roles share the coordinator list. */
@@ -95,7 +100,7 @@ export function staffPrimaryNavItemsFor(role: string): NavItem[] {
   return STAFF_ITEMS;
 }
 
-export default function NavBar({ studentName, role, navPhase, orientationComplete }: NavBarProps) {
+export default function NavBar({ studentName, role, navPhase, orientationComplete, orientationLocked = false }: NavBarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -122,7 +127,9 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
-  const homeHref = getRoleHomePath(role);
+  const locked = role === "student" && orientationLocked;
+  // Home is closed while locked, so the brand mark goes to Orientation.
+  const homeHref = locked ? "/orientation" : getRoleHomePath(role);
   const settingsHref = getRoleSettingsPath(role);
 
   // Primary nav items for the sidebar. Each role's list is the exported
@@ -134,8 +141,9 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   // list and the displayed list the same list.
   // Sidebar lists, phone bar (Home, Goals, Sage, Learning, More) and More sheet
   // come from one pure split, pinned by src/lib/nav-layout.test.ts.
-  const layout =
-    role === "student"
+  const layout = locked
+    ? lockedStudentNavLayout()
+    : role === "student"
       ? studentNavLayout(navPhase ?? 3, orientationComplete)
       : staffNavLayout(staffPrimaryNavItemsFor(role));
   const { sidebarMain: primaryItems, sidebarLower: secondaryItems, phoneBar: mobileMain, phoneLearning: mobileLearningItem, moreSheet: mobileMore } = layout;
@@ -273,8 +281,8 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
           {/* Tab 2: Goals */}
           {mobileMain[1] && renderTab(mobileMain[1])}
 
-          {/* Tab 3: Sage — elevated center FAB */}
-          <Link
+          {/* Tab 3: Sage — elevated center FAB. Closed while orientation is locked (FS10). */}
+          {!locked && <Link
             href="/chat"
             className="flex min-h-11 flex-col items-center gap-0.5 px-3"
             aria-label="Open Sage chat"
@@ -283,7 +291,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
               <ChatCircle size={22} weight="fill" />
             </div>
             <span className={`text-xs font-medium ${pathname === "/chat" ? "text-success" : "text-[var(--ink-muted)]"}`}>Sage</span>
-          </Link>
+          </Link>}
 
           {/* Tab 4: Learning */}
           {mobileLearningItem && renderTab(mobileLearningItem)}
@@ -293,7 +301,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label={moreLabel}>{renderMoreLabel("text-[var(--ink-muted)]")}</button></Dialog.Trigger>
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
-              <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
+              {mobileMore.length > 0 && <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>}
               <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={(event) => logoutState.logout("sheet", event.currentTarget)} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
               <LogoutErrorNotice {...noticeProps("sheet")} />
             </Dialog.Content></Dialog.Portal>
@@ -478,8 +486,8 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
         </div>
       </aside>
 
-      {/* Floating Sage button + mini chat */}
-      {pathname !== "/chat" && pathname !== "/dashboard" && pathname !== "/teacher/chat" && pathname !== "/admin/chat" && pathname !== "/coordinator/chat" && (
+      {/* Floating Sage button + mini chat. None while orientation is locked (FS10). */}
+      {!locked && pathname !== "/chat" && pathname !== "/dashboard" && pathname !== "/teacher/chat" && pathname !== "/admin/chat" && pathname !== "/coordinator/chat" && (
         <>
           <button
             onClick={() => setSageMiniOpen((v) => !v)}

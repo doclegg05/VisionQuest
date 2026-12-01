@@ -33,7 +33,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: "orientation",
     route: "/orientation",
     heading: "Start with orientation",
-    body: "Orientation is your first step. You fill out forms and learn how SPOKES works, with your instructor, so you may need to wait for them.",
+    // FS10: the rest of VisionQuest stays closed until the instructor approves orientation.
+    body: "Orientation is your first step, with forms and how SPOKES works. Then you wait for your instructor to say yes, and the rest of VisionQuest opens.",
     icon: ClipboardText,
   },
   {

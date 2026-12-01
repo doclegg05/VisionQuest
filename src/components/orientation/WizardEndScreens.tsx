@@ -5,6 +5,9 @@
  * student did their part and waits on the instructor, or only the welcome
  * video is left. Which one shows is the wizard's ending (./wizard-ending.ts).
  * The completion screen is WizardCompletion.
+ *
+ * FS10: while the instructor has not approved orientation, home is closed, so
+ * these screens point to Help instead of home.
  */
 import { useEffect, useRef } from "react";
 import Link from "next/link";
@@ -27,6 +30,41 @@ export function useHeadingFocus(focusOnMount: boolean) {
 }
 
 const HEADING_CLASS = "font-display text-2xl text-[var(--ink-strong)] focus:outline-none";
+const PRIMARY_LINK_CLASS = "primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm";
+
+/** Home for an approved student; Help, the open page, for one still waiting (FS10). */
+function OnwardLink({ locked }: { locked: boolean }) {
+  return locked ? (
+    <Link href="/help" className={PRIMARY_LINK_CLASS}>Go to Help</Link>
+  ) : (
+    <Link href="/dashboard" className={PRIMARY_LINK_CLASS}>Go to Home</Link>
+  );
+}
+
+interface WizardAwaitingApprovalProps {
+  focusOnMount?: boolean;
+}
+
+/**
+ * FS10: the student finished every required step on an earlier visit and the
+ * instructor has not approved orientation yet. No celebration again, no
+ * consent choice again, and no way home, which is still closed.
+ */
+export function WizardAwaitingApproval({ focusOnMount = false }: WizardAwaitingApprovalProps) {
+  const headingRef = useHeadingFocus(focusOnMount);
+  return (
+    <div className="mx-auto max-w-xl py-10 text-center">
+      <div className="mb-4 text-5xl" aria-hidden="true">⏳</div>
+      <h2 ref={headingRef} tabIndex={-1} className={HEADING_CLASS}>
+        Your instructor will check your orientation
+      </h2>
+      <p className="mt-3 text-base text-[var(--ink-muted)]">
+        Your work is saved. Your instructor will approve it. Then the rest of VisionQuest opens.
+      </p>
+      <OnwardLink locked />
+    </div>
+  );
+}
 
 interface WizardWatchVideoProps {
   /** Other steps wait on the instructor's check. */
@@ -64,6 +102,8 @@ interface WizardAwaitingInstructorProps {
   /** The steps the student sent that the instructor still has to check. */
   pendingItems: readonly { id: string; label: string }[];
   focusOnMount?: boolean;
+  /** FS10: orientation is not approved yet, so the way on is Help, not home. */
+  locked?: boolean;
 }
 
 /**
@@ -71,7 +111,7 @@ interface WizardAwaitingInstructorProps {
  * instructor's checks are left. A step the instructor sends back comes back
  * to this page as a step to redo (deriveSteps in OrientationWizard.tsx).
  */
-export function WizardAwaitingInstructor({ pendingItems, focusOnMount = false }: WizardAwaitingInstructorProps) {
+export function WizardAwaitingInstructor({ pendingItems, focusOnMount = false, locked = false }: WizardAwaitingInstructorProps) {
   const headingRef = useHeadingFocus(focusOnMount);
   const count = pendingItems.length;
   return (
@@ -100,9 +140,7 @@ export function WizardAwaitingInstructor({ pendingItems, focusOnMount = false }:
       <p className="mt-4 text-sm text-[var(--ink-muted)]">
         You can leave now. If your instructor needs you to fix something, you will see it here.
       </p>
-      <Link href="/dashboard" className="primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm">
-        Go to Home
-      </Link>
+      <OnwardLink locked={locked} />
     </div>
   );
 }

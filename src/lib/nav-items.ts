@@ -27,6 +27,9 @@ export const STUDENT_NAV_ITEMS: NavItem[] = [
 // is presented as "Documents" (Sage files chat uploads there). Orientation is
 // in the main menu while it is unfinished (FS7: it is a new student's first
 // job) and moves here, as a read-only archive of signed documents, once done.
+/** Help. The secondary list and the locked menu (FS10) both draw it. */
+export const HELP_NAV_ITEM: NavItem = { href: "/help", label: "Help", icon: Lifebuoy, phase: 1 };
+
 export const STUDENT_SECONDARY_NAV: NavItem[] = [
   { href: "/vision-board", label: "Vision Board", icon: ImageSquare, phase: 1 },
   { href: "/files", label: "Documents", icon: FolderOpen, phase: 1 },
@@ -35,15 +38,17 @@ export const STUDENT_SECONDARY_NAV: NavItem[] = [
   { href: "/memory", label: "Sage Memory", icon: Brain, phase: 1 },
   // Give every dead end a human exit: Help is always reachable, even when
   // Sage (the designed help channel) is the thing that's down.
-  { href: "/help", label: "Help", icon: Lifebuoy, phase: 1 },
+  HELP_NAV_ITEM,
 ];
 
-const ORIENTATION_ITEM: NavItem = {
+export const ORIENTATION_NAV_ITEM: NavItem = {
   href: "/orientation",
   label: "Orientation",
   icon: ClipboardText,
   phase: 1,
 };
+
+const ORIENTATION_ITEM = ORIENTATION_NAV_ITEM;
 
 /**
  * Where unfinished Orientation sits in the main menu: after Home and Goals.

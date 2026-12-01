@@ -12,7 +12,7 @@ import { SAGE_NOTICE_VERSION } from "@/lib/about-sage/notice";
 
 class RedirectSignal extends Error {}
 
-let session: { id: string; studentId: string; displayName: string; role: string; demoAccount?: "student" | "instructor" } | null;
+let session: { id: string; studentId: string; displayName: string; role: string; demoAccount?: "student" | "instructor"; orientationApproved?: boolean } | null;
 let questionKeys: string[];
 // Scopes of the student's open ConsentRecord rows (the Sage notice is one).
 let consentScopes: string[];
@@ -63,7 +63,16 @@ mock.module("@/lib/db", {
 });
 
 // The chrome around the page is not under test.
-mock.module("@/components/ui/NavBar", { exports: { default: () => null } });
+// It records the props the layout hands it, so the FS10 menu flag can be read.
+let navProps: Record<string, unknown> | null = null;
+mock.module("@/components/ui/NavBar", {
+  exports: {
+    default: (props: Record<string, unknown>) => {
+      navProps = props;
+      return null;
+    },
+  },
+});
 mock.module("@/components/ui/NotificationProvider", {
   exports: { default: ({ children }: { children: unknown }) => children },
 });
@@ -267,5 +276,34 @@ describe("student layout reads the nav facts fresh on every page load", () => {
     assert.equal(await redirectTarget(), null);
     assert.equal(await redirectTarget(), null);
     assert.equal(progressionReads, 2);
+  });
+});
+
+// FS10: the layout works out "locked" once, from the session, and hands it to
+// the menu. A session that does not say approved is locked.
+describe("student layout tells the menu whether orientation is locked", () => {
+  beforeEach(() => {
+    questionKeys = SECURITY_QUESTIONS.map((question) => question.key);
+    consentScopes = [CURRENT_NOTICE];
+    navProps = null;
+  });
+
+  async function lockedFlagFor(orientationApproved: boolean | undefined): Promise<unknown> {
+    session = { id: "stu-1", studentId: "student1", displayName: "Test Student", role: "student", orientationApproved };
+    const tree = await Layout({ children: null });
+    renderToString(tree);
+    return navProps?.orientationLocked;
+  }
+
+  it("locks the menu for a student who is not approved", async () => {
+    assert.equal(await lockedFlagFor(false), true);
+  });
+
+  it("locks the menu when the session does not say approved at all", async () => {
+    assert.equal(await lockedFlagFor(undefined), true);
+  });
+
+  it("opens the menu for an approved student", async () => {
+    assert.equal(await lockedFlagFor(true), false);
   });
 });

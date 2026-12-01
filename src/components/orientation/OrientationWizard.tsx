@@ -11,7 +11,7 @@ import SignaturePad from "@/components/ui/SignaturePad";
 import StudentProfileFormStep from "./StudentProfileFormStep";
 import WizardStepIndicator from "./WizardStepIndicator";
 import WizardCompletion from "./WizardCompletion";
-import { WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
+import { WizardAwaitingApproval, WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
 import { WELCOME_VIDEO_COMPLETED_EVENT } from "./orientation-end-state";
 import { initialWizardEndState, wizardEndReducer } from "./wizard-ending";
 import { WELCOME_VIDEO_ORIENTATION_ITEM_ID } from "@/lib/orientation-welcome-video";
@@ -260,9 +260,15 @@ interface CompletedForm {
 interface OrientationWizardProps {
   /** Orientation was saved as complete before this visit (the student layout's progression state). */
   savedComplete?: boolean;
+  /**
+   * FS10: the session says an instructor approved orientation. Left out, the
+   * student is treated as waiting, so no screen offers the closed home page.
+   */
+  approved?: boolean;
 }
 
-export default function OrientationWizard({ savedComplete = false }: OrientationWizardProps) {
+export default function OrientationWizard({ savedComplete = false, approved = false }: OrientationWizardProps) {
+  const locked = !approved;
   const [items, setItems] = useState<OrientationItem[]>([]);
   const [steps, setSteps] = useState<WizardStep[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
@@ -304,9 +310,9 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
     setPendingIds(new Set(pending.map((item) => item.id)));
 
     const derivedSteps = deriveSteps(fetchedItems);
-    dispatchEnd({ type: "loaded", items: fetchedItems, savedComplete, hasSteps: derivedSteps.length > 0 });
+    dispatchEnd({ type: "loaded", items: fetchedItems, savedComplete, approved, hasSteps: derivedSteps.length > 0 });
     setSteps(derivedSteps);
-  }, [savedComplete]);
+  }, [savedComplete, approved]);
 
   const fetchData = useCallback(async () => {
     try {
@@ -519,9 +525,14 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
           everyItemDone={ending.everyItemDone}
           stillWaitingCount={ending.stillWaitingIds.length}
           focusOnMount={focusOnMount}
+          locked={locked}
         />
       </div>
     );
+  }
+
+  if (ending.kind === "awaitingApproval") {
+    return <WizardAwaitingApproval focusOnMount={focusOnMount} />;
   }
 
   if (ending.kind === "waiting") {
@@ -529,6 +540,7 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
       <WizardAwaitingInstructor
         pendingItems={items.filter((item) => ending.pendingIds.includes(item.id))}
         focusOnMount={focusOnMount}
+        locked={locked}
       />
     );
   }

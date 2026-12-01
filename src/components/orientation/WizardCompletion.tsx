@@ -26,6 +26,11 @@ interface WizardCompletionProps {
   /** Optional steps still waiting on the instructor's check. */
   stillWaitingCount?: number;
   focusOnMount?: boolean;
+  /**
+   * FS10: the instructor has not approved orientation yet, so home and the
+   * rest of VisionQuest are closed. No "Go to Home".
+   */
+  locked?: boolean;
 }
 
 /**
@@ -40,6 +45,9 @@ const SIGNED_FORMS_NOTE = "Your instructor has your signed forms. Ask them if yo
  * the milestone and its points, so this screen says what happens next.
  */
 const APPROVAL_NEXT = "Your instructor will check your orientation and approve it.";
+
+/** FS10: what the approval opens, said while the student waits for it. */
+const LOCKED_NEXT = "Then the rest of VisionQuest opens.";
 
 const HOME_LINK_CLASS = "primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm";
 
@@ -58,6 +66,7 @@ export default function WizardCompletion({
   everyItemDone = true,
   stillWaitingCount = 0,
   focusOnMount = false,
+  locked = false,
 }: WizardCompletionProps) {
   const headingRef = useHeadingFocus(focusOnMount);
 
@@ -76,7 +85,7 @@ export default function WizardCompletion({
         </ul>
         <StillWaitingNote count={stillWaitingCount} />
         <p className="mt-3 text-sm text-[var(--ink-muted)]">{SIGNED_FORMS_NOTE}</p>
-        <Link href="/dashboard" className={HOME_LINK_CLASS}>Go to Home</Link>
+        {!locked && <Link href="/dashboard" className={HOME_LINK_CLASS}>Go to Home</Link>}
       </div>
     );
   }
@@ -88,7 +97,7 @@ export default function WizardCompletion({
         Orientation Complete!
       </h2>
       <p className="mt-2 text-sm text-[var(--ink-muted)]">
-        {`${everyItemDone ? "You finished every step." : "You finished every step you need."} ${APPROVAL_NEXT}`}
+        {`${everyItemDone ? "You finished every step." : "You finished every step you need."} ${APPROVAL_NEXT}${locked ? ` ${LOCKED_NEXT}` : ""}`}
       </p>
       <StillWaitingNote count={stillWaitingCount} />
 
@@ -115,7 +124,7 @@ export default function WizardCompletion({
         <ConsentSection />
       </div>
 
-      <Link href="/dashboard" className={HOME_LINK_CLASS}>Go to Home</Link>
+      {!locked && <Link href="/dashboard" className={HOME_LINK_CLASS}>Go to Home</Link>}
     </div>
   );
 }
