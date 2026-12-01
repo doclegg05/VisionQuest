@@ -46,7 +46,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "sage",
     route: "/chat",
-    heading: "Meet Sage, your coach",
+    heading: "Meet Sage, your AI coach",
     body: "Ask Sage about goals, forms, classes or jobs, and check big things with your instructor. Sage is a computer program, not a person, so it can make mistakes.",
     icon: ChatCircleDots,
   },

@@ -352,9 +352,9 @@ export function getOrientationStepDetail(itemLabel: string): OrientationStepDeta
 // document (e.g. ai-data-consent) surface in the wizard as paper "no-pdf"
 // steps, so they do not count here.
 //
-// Used by the welcome quick-win filter and the POST /api/orientation guard so
-// students can never mark a signature-required item complete via a bare
-// "I've read this" acknowledgement (P0-1 compliance fix).
+// Used by the POST /api/orientation guard so students can never mark a
+// signature-required item complete via a bare "I've read this"
+// acknowledgement (P0-1 compliance fix).
 // ---------------------------------------------------------------------------
 
 /** True when this form is completed as a `sign` wizard step (SignaturePad → /api/forms/sign). */

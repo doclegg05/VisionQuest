@@ -59,6 +59,7 @@ describe("TOUR_STOPS", () => {
   it("tells the student that Sage is a computer program, not a person, and can be wrong", () => {
     const sage = TOUR_STOPS.find((stop) => stop.route === "/chat");
     assert.ok(sage, "no stop describes Sage");
+    assert.match(sage.heading, /\bAI\b/, "the heading names Sage as an AI");
     assert.match(sage.body, /computer program/i);
     assert.match(sage.body, /not a person/i);
     assert.match(sage.body, /mistake|wrong/i);
