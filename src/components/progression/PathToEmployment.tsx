@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { CheckCircle, Clock, Lock, Sparkle, WarningCircle, ArrowRight } from "@phosphor-icons/react";
 import type { PathStep, PathStepKey } from "@/lib/progression/student-next-step";
+import { WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
 
 export interface PathToEmploymentProps {
   currentStepKey: PathStepKey;
@@ -26,8 +27,6 @@ export interface PathToEmploymentProps {
    */
   waitingOnInstructor?: boolean;
 }
-
-const WAITING_ON_INSTRUCTOR = "Waiting on your instructor";
 
 /** The waiting link: outlined in the ink colour, not the filled primary. Tokens only. */
 const WAITING_LINK_CLASSES = `inline-flex min-h-[48px] shrink-0 self-start items-center justify-center gap-2

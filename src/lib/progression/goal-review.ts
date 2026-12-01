@@ -13,6 +13,9 @@ export type GoalSection = "bigVision" | "roadmap";
  */
 export const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
 
+/** The waiting state's badge words, on the home page's next step and the chat's goal receipt. */
+export const WAITING_ON_INSTRUCTOR = "Waiting on your instructor";
+
 /** Each section's anchor on the Goals page (ids in GoalsPageClient). */
 export const GOAL_SECTION_LINKS: Readonly<Record<GoalSection, string>> = {
   bigVision: "/goals#big-vision",
