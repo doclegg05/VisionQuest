@@ -74,11 +74,13 @@ async function syncGoalStaleAlerts(stale: StaleGoalAlert[], now: Date): Promise<
 export interface GoalStaleSummary {
   scanned: number;
   newAlerts: number;
+  /** Students whose alerts this run skipped because their alert-sync lock was busy. */
+  skippedStudents: number;
 }
 
 /** Scans every non-terminal goal and syncs its goal_stale alert. */
 export async function runGoalStaleDetection(now: Date): Promise<GoalStaleSummary> {
   const { scanned, stale } = await findStaleGoalAlerts(now);
   const newAlerts = await syncGoalStaleAlerts(stale, now);
-  return { scanned, newAlerts };
+  return { scanned, newAlerts, skippedStudents: 0 };
 }

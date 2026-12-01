@@ -31,8 +31,9 @@
  * rollback on a table the chat-context write-through watches, two students
  * at once, the alert sync's advisory lock, the identity fixed when the
  * transaction opens, the caller's isolation level, and a context that comes
- * from the request headers. `next/headers` and `server-only` are mocked, so
- * the script runs with --experimental-test-module-mocks.
+ * from the request headers. `next/headers` is mocked, so the script runs with
+ * --experimental-test-module-mocks. The alert-sync lock cases live in
+ * src/lib/alert-sync-lock.db.test.ts.
  *
  * Prerequisites (auto-skipped when missing):
  *   - DATABASE_URL points at a migrated, NON-PRODUCTION Postgres on this
@@ -48,7 +49,6 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, it, mock } from "node:test";
 import { Prisma, PrismaClient } from "@prisma/client";
-import type { AlertDescriptor } from "./advising-alerts";
 
 const SHOULD_RUN = process.env.DB_TRANSACTION_TEST_ENABLED === "true" && !!process.env.DATABASE_URL;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -160,8 +160,6 @@ if (!SHOULD_RUN) {
     let withSubjectLock: typeof import("./sage/memory/store").withSubjectLock;
     let recordCampaignStep: typeof import("./sage/campaign/record-campaign-step").recordCampaignStep;
     let withStudentRlsContext: typeof import("./rls-context").withStudentRlsContext;
-    let applyStudentAlertSyncPlan: typeof import("./advising-sync").applyStudentAlertSyncPlan;
-    let alertSyncLockClass = 0;
 
     const outside = (): PrismaClient => {
       if (!setup) throw new Error("The setup client is not connected.");
@@ -177,16 +175,6 @@ if (!SHOULD_RUN) {
         SELECT current_setting('app.current_user_id', true) AS "userId"`;
       return row.userId;
     };
-    const alerts = (label: string, keys: string[]): AlertDescriptor[] =>
-      keys.map((alertKey) => ({
-        alertKey,
-        type: "db2_test",
-        severity: "low",
-        title: `${label} ${alertKey}`,
-        summary: "Made-up alert for the transaction test.",
-        sourceType: "test",
-        sourceId: alertKey,
-      }));
     /** The app connection's current user setting, read inside the given scope. */
     const currentUserSetting = async (): Promise<string | null> => {
       const [row] = await prisma.$queryRaw<Array<{ userId: string | null }>>`
@@ -228,15 +216,12 @@ if (!SHOULD_RUN) {
       process.env.RLS_CONTEXT_STRICT = "true";
 
       mock.module("next/headers", { namedExports: { headers: async () => requestHeaders } });
-      mock.module("server-only", { namedExports: {} });
       ({ prisma, prismaAdmin, withAppTransaction } = await import("./db"));
       appClientLoaded = true;
       ({ withRlsContext } = await import("./rls-context"));
       ({ withSubjectLock } = await import("./sage/memory/store"));
       ({ recordCampaignStep } = await import("./sage/campaign/record-campaign-step"));
       ({ withStudentRlsContext } = await import("./rls-context"));
-      ({ applyStudentAlertSyncPlan } = await import("./advising-sync"));
-      ({ ADVISORY_LOCK_CLASS: { alertSync: alertSyncLockClass } } = await import("./nudges/sms-policy-shared"));
     });
 
     /** A second student with one notification, twenty tasks, and a campaign whose update the trigger refuses. */
@@ -580,11 +565,12 @@ if (!SHOULD_RUN) {
     });
 
     it("a rollback on a table the chat-context write-through watches leaves the old rows", async () => {
+      let deleted = -1;
       await assert.rejects(
         () =>
           asStudent(() =>
             prisma.$transaction(async (tx) => {
-              await tx.securityQuestionAnswer.deleteMany({ where: { studentId: studentRowId } });
+              ({ count: deleted } = await tx.securityQuestionAnswer.deleteMany({ where: { studentId: studentRowId } }));
               await tx.securityQuestionAnswer.createMany({
                 data: [{ studentId: studentRowId, questionKey: "db2-new", answerHash: "y" }],
               });
@@ -593,6 +579,7 @@ if (!SHOULD_RUN) {
           ),
         IntendedRollback,
       );
+      assert.equal(deleted, answerIds.length, "the delete inside the transaction removed the student's rows");
       const rows = await outside().securityQuestionAnswer.findMany({ where: { studentId: studentRowId }, select: { id: true } });
       assert.deepEqual(rows.map((row) => row.id).sort(), answerIds, "the delete or the insert committed on its own");
     });
@@ -600,17 +587,19 @@ if (!SHOULD_RUN) {
     it("two students at once each see their own context and not the other's row", async () => {
       const probe = (foreignNotificationId: string) =>
         prisma.$transaction(async (tx) => {
+          const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
           await tx.$executeRaw`SELECT pg_sleep(0.2)`;
           const userId = await userSettingOn(tx);
           const foreign = await tx.notification.count({ where: { id: foreignNotificationId } });
-          return { userId, foreign };
+          return { pid, userId, foreign };
         });
       const [mine, theirs] = await Promise.all([
         asStudent(() => probe(otherNotificationId)),
         asOther(() => probe(ownNotificationId)),
       ]);
-      assert.deepEqual(mine, { userId: studentRowId, foreign: 0 });
-      assert.deepEqual(theirs, { userId: otherRowId, foreign: 0 });
+      assert.notEqual(mine.pid, theirs.pid, "the two transactions ran on one connection, one after the other");
+      assert.deepEqual({ userId: mine.userId, foreign: mine.foreign }, { userId: studentRowId, foreign: 0 });
+      assert.deepEqual({ userId: theirs.userId, foreign: theirs.foreign }, { userId: otherRowId, foreign: 0 });
     });
 
     it("the identity is fixed when the transaction opens: an inner context does not change it", async () => {
@@ -643,39 +632,6 @@ if (!SHOULD_RUN) {
       } finally {
         requestHeaders = new Headers();
       }
-    });
-
-    it("two alert syncs for one student with different plans both complete", async () => {
-      const keys = Array.from({ length: 12 }, (_, i) => `db2-alert-${run}-${i}`);
-      const apply = (desiredAlerts: AlertDescriptor[]) =>
-        asStudent(() => applyStudentAlertSyncPlan({ studentId: studentRowId, now: new Date(), existing: [], desiredAlerts }));
-      await Promise.all([apply(alerts("first", keys)), apply(alerts("second", [...keys].reverse()))]);
-      assert.equal(await outside().studentAlert.count({ where: { alertKey: { in: keys } } }), keys.length);
-    });
-
-    it("an alert sync waits while another holds the student's sync lock", async () => {
-      const events: string[] = [];
-      let markHeld: () => void = () => undefined;
-      const held = new Promise<void>((resolve) => {
-        markHeld = resolve;
-      });
-      const holder = outside().$transaction(async (t) => {
-        await t.$executeRaw`SELECT pg_advisory_xact_lock(${alertSyncLockClass}::int, hashtext(${studentRowId}))`;
-        markHeld();
-        await sleep(HOLD_MS);
-        events.push("holder:release");
-      });
-      await held;
-      const sync = asStudent(() =>
-        applyStudentAlertSyncPlan({
-          studentId: studentRowId,
-          now: new Date(),
-          existing: [],
-          desiredAlerts: alerts("waiting", [`db2-alert-wait-${run}`]),
-        }),
-      ).then(() => events.push("sync:done"));
-      await Promise.all([holder, sync]);
-      assert.deepEqual(events, ["holder:release", "sync:done"], "the sync ran while the lock was held");
     });
   });
 }
