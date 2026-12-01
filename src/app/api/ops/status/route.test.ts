@@ -7,6 +7,8 @@ import { fakeDb, freshState, type FakeDbState } from "@/lib/ops-status/fake-db";
 const TOKEN = "a".repeat(64);
 let state: FakeDbState = freshState();
 const logs: Array<{ level: string; message: string; context: unknown }> = [];
+/** Every log line in this file, never reset: the once-per-process alert is counted here. */
+const allLogs: typeof logs = [];
 let GET: typeof import("./route").GET;
 let opsStatusBodySchema: typeof import("@/lib/ops-status/schema").opsStatusBodySchema;
 const savedToken = process.env.OPS_READ_TOKEN;
@@ -14,7 +16,7 @@ const savedToken = process.env.OPS_READ_TOKEN;
 before(async () => {
   mock.module("@/lib/db", { namedExports: { prismaAdmin: new Proxy({}, { get: (_t, key) => Reflect.get(fakeDb(state), key) }) } });
   mock.module("@/lib/sage-availability", { namedExports: { getSageAvailability: async () => ({ connected: false, checkedAt: "x" }) } });
-  const record = (level: string) => (message: string, context: unknown) => { logs.push({ level, message, context }); };
+  const record = (level: string) => (message: string, context: unknown) => { logs.push({ level, message, context }); allLogs.push({ level, message, context }); };
   mock.module("@/lib/logger", { namedExports: { logger: { error: record("error"), warn: record("warn"), info: record("info") } } });
   ({ GET } = await import("./route"));
   ({ opsStatusBodySchema } = await import("@/lib/ops-status/schema"));
@@ -50,16 +52,29 @@ it("answers 401 to a wrong token of a different length", async () => {
   await expectUnauthorized(await GET(request(`Bearer ${TOKEN}0`)));
 });
 
-it("is closed, never open, when the token is unset, empty or short", async () => {
-  for (const configured of [undefined, "", "short"]) {
+it("answers a plain 401, never open, when the token is unset or not 64 hex characters", async () => {
+  for (const configured of [undefined, "", "short", "g".repeat(64), "a".repeat(63)]) {
     state.rateCount = 0;
     if (configured === undefined) delete process.env.OPS_READ_TOKEN; else process.env.OPS_READ_TOKEN = configured;
     for (const header of [undefined, "Bearer ", `Bearer ${configured ?? ""}`, `Bearer ${TOKEN}`]) {
-      const res = await GET(request(header));
-      assert.equal(res.status, 503);
-      assert.deepEqual(await res.json(), { success: false, data: null, error: "Unavailable" });
+      await expectUnauthorized(await GET(request(header)));
     }
   }
+});
+
+it("logs the unconfigured alert at most once per process, and no per-call line for it", async () => {
+  delete process.env.OPS_READ_TOKEN;
+  for (let call = 0; call < 3; call += 1) await GET(request(`Bearer ${TOKEN}`));
+  const alerts = allLogs.filter((entry) => JSON.stringify(entry.context).includes("ops_token_unconfigured"));
+  assert.equal(alerts.length, 1, `alert logged ${alerts.length} times in this process`);
+  assert.equal(logs.filter((entry) => entry.level !== "error").length, 0);
+});
+
+it("answers 503 only when the rate limiter itself is down", async () => {
+  state.rateFails = true;
+  const res = await GET(request(`Bearer ${TOKEN}`));
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { success: false, data: null, error: "Unavailable" });
 });
 
 it("answers 200 with a body the strict schema accepts for the right token", async () => {

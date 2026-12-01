@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { checkOpsToken, MIN_OPS_TOKEN_LENGTH } from "./token";
+import { checkOpsToken, OPS_TOKEN_PATTERN } from "./token";
 
 const TOKEN = "a".repeat(64);
 
-it("needs a token of at least 32 characters", () => assert.equal(MIN_OPS_TOKEN_LENGTH, 32));
-it("is closed when the token is unset, empty, blank or short", () => {
-  for (const configured of [undefined, "", "   ", "a".repeat(31)]) {
-    assert.equal(checkOpsToken(`Bearer ${configured ?? ""}`, configured), "unconfigured");
+it("accepts only 64 hex characters as a configured token", () => {
+  assert.ok(OPS_TOKEN_PATTERN.test(TOKEN));
+  assert.ok(OPS_TOKEN_PATTERN.test("0F".repeat(32)));
+});
+it("is unconfigured when the token is unset, empty, blank, short, long or not hex", () => {
+  for (const configured of [undefined, "", "   ", "a".repeat(63), "a".repeat(65), "g".repeat(64), `${"a".repeat(63)} `, "a".repeat(32)]) {
+    assert.equal(checkOpsToken(`Bearer ${configured ?? ""}`, configured), "unconfigured", JSON.stringify(configured));
   }
 });
 it("denies a missing, malformed, wrong or near header", () => {

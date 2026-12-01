@@ -12,6 +12,7 @@ export interface FakeDbState {
   openFailedExtractions: number;
   rateCount: number;
   failCounts: boolean;
+  rateFails: boolean;
 }
 
 export function freshState(): FakeDbState {
@@ -25,6 +26,7 @@ export function freshState(): FakeDbState {
     openFailedExtractions: 0,
     rateCount: 0,
     failCounts: false,
+    rateFails: false,
   };
 }
 
@@ -39,6 +41,7 @@ function sqlText(first: unknown): string {
 
 function answer(state: FakeDbState, text: string): unknown {
   if (text.includes("RateLimitEntry")) {
+    if (state.rateFails) throw new Error("rate limit store down");
     state.rateCount += 1;
     return [{ count: state.rateCount, resetTime: new Date(Date.now() + 60_000) }];
   }
