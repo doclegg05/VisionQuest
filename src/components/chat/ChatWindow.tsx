@@ -537,12 +537,12 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, [showSidebar]);
 
   return (
-    <div className="relative flex overflow-hidden rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-area-bg)] max-md:h-full md:h-[72vh] md:min-h-[42rem]">
+    <div className="relative flex overflow-hidden rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-area-bg)] max-md:grow max-md:basis-0 max-md:overflow-clip md:h-[72vh] md:min-h-[min(42rem,calc(100dvh-3rem))]">
       <div
         ref={sidebarRef}
         id="sage-conversations"
-        className={`absolute z-40 h-full w-[min(17.5rem,calc(100vw-1.5rem))] transition-transform md:relative md:w-[17.5rem]
-          ${showSidebar ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
+        className={`absolute z-40 h-full w-[min(17.5rem,calc(100vw-1.5rem))] transition-[transform,visibility] md:relative md:w-[17.5rem]
+          ${showSidebar ? "translate-x-0" : "invisible -translate-x-full md:visible md:translate-x-0"}`}
       >
         <ConversationList
           onSelect={loadConversationById}
@@ -587,7 +587,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </Link>
         </div>
 
-        <div ref={logRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3 md:py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
+        <div ref={logRef} className={`min-h-0 flex-1 overflow-y-auto px-4 py-3 max-md:basis-0 max-md:overscroll-contain md:py-5 ${messages.length > 0 ? "max-md:min-h-[7.5rem]" : ""}`} role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
           <div className="mx-auto max-w-3xl space-y-5">
             {messages.length === 0 && !isLoading && (
               <div className="mt-2 text-center text-[var(--ink-muted)] md:mt-16">
@@ -599,8 +599,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                     align="center"
                   />
                 </div>
-                <p className="font-display text-xl text-[var(--ink-strong)] md:text-4xl">Chat with Sage</p>
-                <p className="mx-auto mt-3 max-w-md text-sm leading-6">
+                <p className="hidden font-display text-4xl text-[var(--ink-strong)] md:block">Chat with Sage</p>
+                <p className="mx-auto max-w-md text-sm leading-6 md:mt-3">
                   Ask about goals, forms, next steps, or what feels stuck — Sage stays with you in this chat.
                 </p>
                 <div className="mt-4 md:mt-8">

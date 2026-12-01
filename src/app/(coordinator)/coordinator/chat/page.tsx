@@ -13,6 +13,7 @@ export default function CoordinatorChatPage() {
       eyebrow="Sage for coordinators"
       title="Ask Sage about the program"
       description="Look up program rules, forms, and career facts, or see which students need attention. Sage cannot make changes from this account."
+      phoneNote="Sage cannot make changes from this account."
     >
       <ChatWindow role="coordinator" defaultStage="coordinator_assistant" />
     </ChatPageFrame>

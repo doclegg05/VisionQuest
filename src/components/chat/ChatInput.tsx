@@ -213,6 +213,14 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
     }
   };
 
+  /** Grows the box to its text, up to 160px (a phone caps it lower in CSS). */
+  const fitToText = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 160) + "px";
+  }, []);
+
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = e.target.value;
     setMessage(next);
@@ -222,9 +230,9 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const handleSelectCommand = useCallback(
     (command: { prefill: string }) => {
       setPaletteOpen(false);
-      fillMessageBox(textareaRef.current, command.prefill, setMessage);
+      fillMessageBox(textareaRef.current, command.prefill, setMessage, fitToText);
     },
-    [],
+    [fitToText],
   );
 
   // Hands the same box to the chat, which focuses it after Try again and
@@ -313,7 +321,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
   return (
-    <div className={compact ? "p-2" : "px-3 pb-2 pt-1 sm:px-4 sm:pb-4"}>
+    <div className={compact ? "p-2" : "px-2 pb-2 pt-1 sm:px-4 sm:pb-4"}>
       <div className={compact ? "" : "mx-auto max-w-3xl"}>
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -336,6 +344,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
           </div>
         )}
         {uploadError && <UploadError message={uploadError} />}
+        {/* A phone has one row for the box and its buttons, so upload news goes above it (SH3). */}
+        {uploadStatus && <p className="mb-1 px-1 text-xs text-[var(--ink-muted)] md:hidden">{uploadStatus}</p>}
         <input
           ref={fileInputRef}
           type="file"
@@ -348,7 +358,9 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
         />
         <div
           className={[
-            "relative flex flex-col overflow-visible rounded-2xl border bg-[var(--chat-panel-bg)]",
+            // On a phone the box, Upload and Send share one row (SH3); the button row's own box steps aside.
+            // The buttons wrap under the box only when it would be narrower than 4rem (large text, staff).
+            "relative flex flex-col overflow-visible rounded-2xl border bg-[var(--chat-panel-bg)] max-md:flex-row max-md:flex-wrap max-md:items-end max-md:justify-end max-md:pb-1 max-md:pr-1",
             "shadow-[0_8px_28px_rgba(0,19,63,0.08)] transition-[box-shadow,border-color] duration-200",
             focused
               ? "border-[var(--chat-sage-mark)] shadow-[0_0_0_3px_var(--chat-composer-focus)]"
@@ -376,7 +388,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             onInput={handleInput}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            placeholder={role === "student" ? "Message Sage…" : "Message Sage…"}
+            placeholder="Message Sage…"
+            enterKeyHint="send"
             // Read-only rather than disabled while Sage answers: a disabled
             // box drops focus to the page, and after Try again focus must
             // stay in the message box.
@@ -390,14 +403,16 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             aria-expanded={paletteOpen}
             className={[
               "custom-scrollbar relative w-full resize-none border-0 bg-transparent text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)]",
+              // A phone gives the box the row's spare width and stops it growing at 6rem (four lines).
+              "max-md:min-w-16 max-md:flex-1 max-md:max-h-24",
               "focus:outline-none focus:ring-0 focus-visible:outline-none aria-disabled:cursor-not-allowed overflow-y-auto",
               // The fade is here and on the other buttons, not the composer, so Stop stays full strength.
               disabled ? "opacity-75" : "",
-              compact ? "min-h-[40px] px-3 pb-1 pt-2.5 text-sm" : "min-h-[52px] px-4 py-3 text-[15px] leading-6",
+              compact ? "min-h-[40px] px-3 pb-1 pt-2.5 text-sm" : "min-h-[3.25rem] px-4 py-3 text-[0.9375rem] leading-6",
             ].join(" ")}
           />
 
-          <div className={["flex items-center gap-2", compact ? "px-2 pb-2" : "px-3 pb-2.5"].join(" ")}>
+          <div className={["flex items-center gap-2 max-md:contents", compact ? "px-2 pb-2" : "px-3 pb-2.5"].join(" ")}>
             {canAttachFiles && <button
               onClick={handleFileButton}
               disabled={disabled || uploading}
@@ -423,18 +438,19 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
                 "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-semibold",
                 "text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-interactive)] hover:text-[var(--ink-strong)]",
                 "disabled:cursor-not-allowed disabled:opacity-50",
-                // Not on a phone, below md as the tab bar (SH3): a slash typed in the box opens the same list.
-                "min-h-11 max-md:hidden",
+                // Below md, as the tab bar (SH3): a student types a slash to open the list; staff keep an icon.
+                "min-h-11",
+                role === "student" ? "max-md:hidden" : "max-md:min-w-11",
               ].join(" ")}
               aria-label="Open Sage commands"
             >
               <Command size={compact ? 16 : 17} weight="bold" />
-              {!compact && <span>Commands</span>}
+              {!compact && <span className="max-md:hidden">Commands</span>}
             </button>
 
-            <p className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)]">
-              {/* A phone keyboard has no Shift+Enter, so the hint is for desktop only (SH3). */}
-              {uploadStatus || <span className="max-md:hidden">{compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line"}</span>}
+            {/* A phone keyboard has no Shift+Enter, so the hint is for desktop only (SH3). */}
+            <p className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)] max-md:hidden">
+              {uploadStatus || (compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line")}
             </p>
 
             {disabled && onStop ? (

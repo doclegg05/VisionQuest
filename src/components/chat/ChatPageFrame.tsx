@@ -7,36 +7,46 @@ import PageIntro from "@/components/ui/PageIntro";
  * the chat opens on the message box:
  *
  * - The page intro is kept for screen readers only. The chat header names
- *   Sage in one row, and the top bar names the app.
- * - The chat fills the room the shell's <main> leaves between the top bar
- *   (pt-20) and the tab bar (pb-28 for students, the larger of the roles),
- *   less 0.5rem above the chat, and the safe area under the tab bar. The
- *   conversation scrolls inside it and the message box stays in view.
- * - It never gets shorter than 240px, a header and a message box. That floor
- *   is in px because the parts it holds (the 52px box, the 44px buttons) are.
+ *   Sage in one row, and the top bar names the app. A short `phoneNote`, such
+ *   as the coordinator's scope line, stays on screen above the chat.
+ * - The chat takes the room left in the shell's <main>, by layout, not by
+ *   arithmetic. The `data-chat-page` marker turns <main> into a column one
+ *   dynamic viewport tall (globals.css, "Chat pages on a phone"), and each
+ *   box below grows into what is left. Each keeps its content's height as a
+ *   minimum, so when the screen cannot hold the header, the conversation's
+ *   minimum and the message box, <main> scrolls rather than cutting anything.
+ * - The bottom padding is the safe area under the tab bar, so nothing sits
+ *   under the home indicator on phones that have one.
  *
- * Both breakpoints read the same `md`, so whenever the tab bar shows, this
- * phone layout shows. The reserve is in rem like the shell's own padding, so
- * a larger text size grows both together. chat-phone-first.test.tsx checks
- * the reserve against every role's layout.
+ * A short screen (under 32rem tall, a phone held sideways) also keeps the
+ * intro for screen readers only, so the message box is on screen there too.
  */
-export const PHONE_CHAT_FRAME = "page-shell page-shell-wide max-md:pt-2! max-md:pb-0!";
-export const PHONE_CHAT_HEIGHT = "max-md:h-[max(calc(100dvh_-_12.5rem_-_env(safe-area-inset-bottom)),240px)]";
-
 interface ChatPageFrameProps {
   eyebrow: string;
   title: string;
   description: string;
+  /** One short line a phone shows above the chat; screen readers hear it in the intro. */
+  phoneNote?: string;
   children: ReactNode;
 }
 
-export function ChatPageFrame({ eyebrow, title, description, children }: ChatPageFrameProps) {
+export function ChatPageFrame({ eyebrow, title, description, phoneNote, children }: ChatPageFrameProps) {
   return (
-    <div className={PHONE_CHAT_FRAME}>
-      <div className="max-md:sr-only">
+    <div
+      data-chat-page=""
+      className="page-shell page-shell-wide max-md:flex max-md:grow max-md:basis-0 max-md:flex-col max-md:pt-2! max-md:pb-[env(safe-area-inset-bottom)]!"
+    >
+      <div className="max-md:sr-only [@media(max-height:32rem)]:sr-only">
         <PageIntro eyebrow={eyebrow} title={title} description={description} />
       </div>
-      <div className={`surface-section overflow-hidden p-0 ${PHONE_CHAT_HEIGHT}`}>{children}</div>
+      {phoneNote && (
+        <p aria-hidden="true" className="mb-2 px-1 text-xs text-[var(--ink-muted)] md:hidden">
+          {phoneNote}
+        </p>
+      )}
+      <div className="surface-section overflow-hidden p-0 max-md:flex max-md:grow max-md:basis-0 max-md:flex-col max-md:overflow-clip">
+        {children}
+      </div>
     </div>
   );
 }

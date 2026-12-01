@@ -558,6 +558,34 @@ select.theme-input::placeholder {
   isolation: isolate;
 }
 
+/*
+ * Chat pages on a phone (SH3). Below md, where the shell shows the phone tab bar, a page that
+ * holds ChatPageFrame's data-chat-page marker becomes a column exactly one dynamic viewport
+ * tall, and the chat grows into what is left of it (ChatPageFrame.tsx). The page then never
+ * scrolls while the browser toolbar shows or hides; when the content needs more room than that,
+ * <main> scrolls instead of cutting anything off. body and .app-frame drop their 100vh floor
+ * here, since 100vh is the tall viewport and would make the page scroll by the toolbar's height.
+ * The instructor demo guide would take most of a phone screen above the chat, so it is not drawn
+ * there; the same notes show on every other page.
+ */
+@media (width < 48rem) {
+  body:has([data-chat-page]),
+  .app-frame:has([data-chat-page]) {
+    min-height: 100dvh;
+  }
+
+  .app-main:has([data-chat-page]) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .app-main:has([data-chat-page]) > [data-demo-guide] {
+    display: none;
+  }
+}
+
 .app-frame::before {
   content: "";
   position: fixed;
