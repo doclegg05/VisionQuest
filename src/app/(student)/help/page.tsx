@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ChatCircle, CalendarDots, ArrowClockwise, Lock } from "@phosphor-icons/react/dist/ssr";
+import { ChatCircle, CalendarDots, ArrowClockwise, Lock, Signpost } from "@phosphor-icons/react/dist/ssr";
 import PageIntro from "@/components/ui/PageIntro";
 import AskSageLink from "@/components/sage/AskSageLink";
+import { TOUR_AGAIN_HREF } from "@/app/(student)/welcome/tour-again";
 
 /**
  * The one guaranteed human exit in the app. Sage is the designed help
@@ -79,6 +80,30 @@ export default function HelpPage() {
                 variant="subtle"
               />
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="surface-section p-5">
+        <div className="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-2xl bg-[var(--surface-raised)] text-[var(--ink-strong)]"
+          >
+            <Signpost size={20} weight="bold" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-xl text-[var(--ink-strong)]">Not sure where things are?</h2>
+            <p className="mt-2 text-sm leading-6 text-[var(--ink-muted)]">
+              The tour shows what VisionQuest is for and where to find each part.
+            </p>
+            <Link
+              href={TOUR_AGAIN_HREF}
+              prefetch={false}
+              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2 text-sm font-semibold text-[var(--ink-strong)] hover:bg-[var(--surface-interactive)]"
+            >
+              Take the tour again →
+            </Link>
           </div>
         </div>
       </div>

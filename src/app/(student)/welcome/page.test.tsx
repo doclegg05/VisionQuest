@@ -21,14 +21,28 @@ mock.module("next/navigation", {
   },
 });
 
+// The tour reads nothing from orientation. A query here would be the old
+// "quick win" step coming back, so any database call fails the test.
+let dbCalls = 0;
 mock.module("@/lib/db", {
-  exports: { prisma: { orientationItem: { findMany: async () => [] } } },
+  exports: {
+    prisma: new Proxy(
+      {},
+      {
+        get: () => {
+          dbCalls += 1;
+          throw new Error("the welcome page must not query the database directly");
+        },
+      },
+    ),
+  },
 });
 
+let welcomeCompletedAt: Date | null = null;
 mock.module("@/lib/progression/welcome-completion", {
   exports: {
     fetchWelcomeRoutingFacts: async () => ({
-      welcomeCompletedAt: null,
+      welcomeCompletedAt,
       goalCount: 0,
       conversationCount: 0,
       orientationCompletedCount: 0,
@@ -45,13 +59,15 @@ before(async () => {
   WelcomePage = (await import("./page")).default;
 });
 
-async function renderPage(): Promise<string> {
-  return renderToString(await WelcomePage());
+async function renderPage(tour?: string): Promise<string> {
+  return renderToString(await WelcomePage({ searchParams: Promise.resolve(tour ? { tour } : {}) }));
 }
 
 describe("welcome page demo privacy notice", () => {
   beforeEach(() => {
     session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    welcomeCompletedAt = null;
+    dbCalls = 0;
   });
 
   it("warns a demo student, above the welcome flow", async () => {
@@ -71,5 +87,38 @@ describe("welcome page demo privacy notice", () => {
 
     assert.ok(!html.includes(DEMO_PRIVACY_NOTICE));
     assert.ok(html.includes(FLOW_MARKER));
+  });
+});
+
+describe("taking the tour again", () => {
+  beforeEach(() => {
+    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    dbCalls = 0;
+  });
+
+  it("still sends a student who finished the tour home when they did not ask for it", async () => {
+    welcomeCompletedAt = new Date("2026-11-01T00:00:00Z");
+
+    await assert.rejects(renderPage(), (error: unknown) => {
+      assert.ok(error instanceof RedirectSignal);
+      assert.equal(error.message, "/dashboard");
+      return true;
+    });
+  });
+
+  it("shows the tour to a student who finished it and asked to see it again", async () => {
+    welcomeCompletedAt = new Date("2026-11-01T00:00:00Z");
+
+    const html = await renderPage("again");
+
+    assert.ok(html.includes(FLOW_MARKER));
+  });
+
+  it("reads no orientation items for the tour", async () => {
+    welcomeCompletedAt = null;
+
+    await renderPage();
+
+    assert.equal(dbCalls, 0);
   });
 });
