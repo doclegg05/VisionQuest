@@ -88,7 +88,7 @@ describe("Staff dashboard preview", () => {
     nextStepResult = {
       currentStepKey: "orientation",
       title: "Your instructor will check your orientation",
-      description: "You did your part. Your instructor will check the steps you finished. You don't need to do anything else now.",
+      description: "You did your part, and your work is saved. Your instructor will check your orientation and approve it. You don't need to do anything else now.",
       whyItMatters: "When your instructor is done, the rest of your path opens.",
       actionLink: "/orientation",
       waitingOnInstructor: true,

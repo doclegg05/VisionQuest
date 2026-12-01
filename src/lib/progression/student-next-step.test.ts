@@ -524,10 +524,10 @@ test("orientation: every required step done or pending waits on the instructor",
   assert.equal(result.title, ORIENTATION_WAITING_TITLE);
   assert.equal(
     result.description,
-    "You did your part. Your instructor will check the steps you finished. You don't need to do anything else now.",
+    "You did your part, and your work is saved. Your instructor will check your orientation and approve it. You don't need to do anything else now.",
   );
   assert.equal(result.whyItMatters, "When your instructor is done, you can start your next step: talking with Sage about jobs you like.");
-  assert.equal(result.actionLabel, "See what you sent");
+  assert.equal(result.actionLabel, "See your orientation");
   assert.equal(result.actionLink, "/orientation");
   assert.equal(result.waitingGoalSection, null);
   const step = result.steps.find((s) => s.key === "orientation");

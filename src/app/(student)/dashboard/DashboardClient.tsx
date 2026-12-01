@@ -43,7 +43,7 @@ function OrientationItemsList({ items, waiting }: { items: DashboardSupport["ori
   return <div>
     <h3 className="font-semibold">{waiting ? "Waiting on your instructor" : "Next Orientation Items"}</h3>
     <ul className="mt-2 list-inside list-disc text-sm">{items.map((item) => <li key={item.id}>{waiting ? `${item.label}: Sent to your instructor` : item.label}</li>)}</ul>
-    <Link className="inline-flex min-h-11 items-center underline" href="/orientation">{waiting ? "See what you sent" : "Continue orientation"}</Link>
+    <Link className="inline-flex min-h-11 items-center underline" href="/orientation">{waiting ? "See your orientation" : "Continue orientation"}</Link>
   </div>;
 }
 

@@ -142,11 +142,12 @@ export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
  */
 const ORIENTATION_WAITING_COPY: WaitingCopy = {
   title: `${INSTRUCTOR_GOAL_REVIEW} your orientation`,
-  description: `You did your part. ${INSTRUCTOR_GOAL_REVIEW} the steps you finished. You don't need to do anything else now.`,
+  // FS10: the instructor checks the steps and approves orientation as a whole.
+  description: `You did your part, and your work is saved. ${INSTRUCTOR_GOAL_REVIEW} your orientation and approve it. You don't need to do anything else now.`,
   // The step after Orientation on the path is Discover: talking with Sage
   // about career interests (see the steps list in resolveStudentNextStep).
   whyItMatters: "When your instructor is done, you can start your next step: talking with Sage about jobs you like.",
-  actionLabel: "See what you sent",
+  actionLabel: "See your orientation",
 };
 
 interface WaitingCopy {

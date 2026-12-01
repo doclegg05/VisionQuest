@@ -73,7 +73,7 @@ describe("DashboardClient orientation list", () => {
     const html = renderToString(<DashboardClient sessionId="s1" initialSupport={waiting} />);
     assert.match(html, /<h3[^>]*>Waiting on your instructor<\/h3>/);
     assert.equal(html.match(/Sent to your instructor/g)?.length, 2);
-    assert.match(html, /href="\/orientation"[^>]*>See what you sent</);
+    assert.match(html, /href="\/orientation"[^>]*>See your orientation</);
     assert.doesNotMatch(html, /Next Orientation Items/);
     assert.doesNotMatch(html, /Continue orientation/);
   });
