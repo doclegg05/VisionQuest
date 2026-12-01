@@ -173,7 +173,7 @@ describe("one rule for a reload and for every check after a reply", () => {
   it("draws a waiting card for a proposed goal and a confirmed card for one in the plan; nothing for an abandoned one", () => {
     const goals = [
       goal({ level: "weekly", sourceMessageId: "m4", content: "Apply to 3 jobs" }),
-      goal({ level: "task", status: "confirmed", sourceMessageId: "m3", content: "Call the clinic" }),
+      goal({ level: "task", status: "confirmed", confirmedAt: "2026-12-01T15:00:00.000Z", sourceMessageId: "m3", content: "Call the clinic" }),
       goal({ level: "daily", status: "abandoned", sourceMessageId: "m5" }),
       goal({ level: "monthly", status: "active", sourceMessageId: null }),
     ];
@@ -183,10 +183,32 @@ describe("one rule for a reload and for every check after a reply", () => {
     });
   });
 
-  it("counts every status that counts toward the plan as confirmed", () => {
+  it("shows the confirmed card for any status in the plan once an instructor confirmed the goal", () => {
     for (const status of ["active", "in_progress", "confirmed", "blocked", "completed"]) {
-      assert.equal(receiptsFromGoals([goal({ status, sourceMessageId: "m1" })]).m1?.kind, "confirmed", status);
+      assert.equal(receiptsFromGoals([goal({ status, confirmedAt: "2026-12-01T15:00:00.000Z", sourceMessageId: "m1" })]).m1?.kind, "confirmed", status);
     }
+  });
+
+  // FS4: "Your instructor said yes" must be true. confirmedAt is set only when
+  // staff confirm a goal Sage wrote down (students are refused), so it is the test.
+  it("shows no card for a goal the student dismissed and then revived, which no instructor confirmed", () => {
+    assert.deepEqual(receiptsFromGoals([goal({ status: "active", confirmedAt: null, sourceMessageId: "m1" })]), {});
+  });
+
+  it("shows no card when staff moved the goal from proposed to active or blocked without confirming it (no confirmedAt)", () => {
+    for (const status of ["active", "blocked"]) {
+      assert.deepEqual(receiptsFromGoals([goal({ status, confirmedAt: null, confirmedBy: null, sourceMessageId: "m1" })]), {}, status);
+    }
+  });
+
+  it("shows no card for an abandoned goal, even one an instructor had confirmed", () => {
+    assert.deepEqual(receiptsFromGoals([goal({ status: "abandoned", confirmedAt: "2026-12-01T15:00:00.000Z", sourceMessageId: "m1" })]), {});
+  });
+
+  it("handles a row without confirmedAt, or with a value that is not a date string, without throwing", () => {
+    const rows = [goal({ status: "confirmed", sourceMessageId: "m1" }), goal({ status: "confirmed", confirmedAt: 5, sourceMessageId: "m2" }),
+      goal({ status: "confirmed", confirmedAt: "", sourceMessageId: "m3" })];
+    assert.deepEqual(receiptsFromGoals(rows), {});
   });
 
   it("leads with a Big Vision among the goals one reply wrote, in either order", () => {
@@ -232,7 +254,7 @@ describe("a check that changes nothing changes nothing", () => {
   it("hands back new receipts when a goal goes from proposed to confirmed between two checks", () => {
     const first = nextReceipts([goal({ sourceMessageId: "m1" })])({});
     assert.equal(first.m1?.kind, "waiting");
-    const second = nextReceipts([goal({ sourceMessageId: "m1", status: "confirmed" })])(first);
+    const second = nextReceipts([goal({ sourceMessageId: "m1", status: "confirmed", confirmedAt: "2026-12-01T15:00:00.000Z" })])(first);
     assert.notEqual(second, first);
     assert.equal(second.m1?.kind, "confirmed");
     assert.ok(render(second.m1 ?? null).includes(CONFIRMED));
@@ -280,7 +302,7 @@ describe("after a reply: the real checks, the one rule and the card, on a tickin
   it("puts a late goal from an earlier reply under that reply, and shows a goal confirmed in the meantime as confirmed", async () => {
     mock.method(globalThis, "fetch", async () => Response.json({ goals: [
       goal({ sourceMessageId: "reply-1", content: "Late goal" }),
-      goal({ sourceMessageId: "reply-0", status: "confirmed" }),
+      goal({ sourceMessageId: "reply-0", status: "confirmed", confirmedAt: "2026-12-01T15:00:00.000Z" }),
       goal({ sourceMessageId: "reply-2", content: "New goal" }),
     ] }));
     let receipts: GoalReceipts = { "reply-0": waiting };
@@ -322,7 +344,7 @@ describe("loading a saved conversation", () => {
     const loading = withGoalsHeadStart(history.promise, Promise.resolve(["g"]), late);
     history.resolve("h");
     await flush();
-    assert.deepEqual(await loading, { history: "h", goals: ["g"] });
+    assert.deepEqual(await loading, { history: "h", late: false, goals: ["g"] });
     assert.equal(late.mock.callCount(), 0);
   });
 
@@ -330,13 +352,22 @@ describe("loading a saved conversation", () => {
     mock.timers.enable({ apis: ["setTimeout"] });
     const goals = deferred<unknown>();
     const late = mock.fn();
-    let settled: { history: string; goals: unknown } | null = null;
+    let settled: Awaited<ReturnType<typeof withGoalsHeadStart<string>>> | null = null;
     void withGoalsHeadStart(Promise.resolve("h"), goals.promise, late).then((value) => { settled = value; });
     await flush();
     mock.timers.tick(GOALS_HEAD_START_MS - 100);
     goals.resolve(["g"]);
     await flush();
-    assert.deepEqual(settled, { history: "h", goals: ["g"] });
+    assert.deepEqual(settled, { history: "h", late: false, goals: ["g"] });
+    assert.equal(late.mock.callCount(), 0);
+  });
+
+  it("goals in time with no list still count as in time, so they are never lost to a late callback that will not run", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const late = mock.fn();
+    const loading = withGoalsHeadStart(Promise.resolve("h"), Promise.resolve(undefined), late);
+    await flush();
+    assert.deepEqual(await loading, { history: "h", late: false, goals: undefined });
     assert.equal(late.mock.callCount(), 0);
   });
 
@@ -344,7 +375,7 @@ describe("loading a saved conversation", () => {
     mock.timers.enable({ apis: ["setTimeout"] });
     const goals = deferred<unknown>();
     const late = mock.fn();
-    let settled: { history: string; goals: unknown } | null = null;
+    let settled: Awaited<ReturnType<typeof withGoalsHeadStart<string>>> | null = null;
     void withGoalsHeadStart(Promise.resolve("h"), goals.promise, late).then((value) => { settled = value; });
     await flush();
     mock.timers.tick(GOALS_HEAD_START_MS - 1);
@@ -352,7 +383,7 @@ describe("loading a saved conversation", () => {
     assert.equal(settled, null, "the history waits out the budget, no longer");
     mock.timers.tick(1);
     await flush();
-    assert.deepEqual(settled, { history: "h", goals: undefined });
+    assert.deepEqual(settled, { history: "h", late: true });
     assert.equal(late.mock.callCount(), 0);
     goals.resolve(["g"]);
     await flush();
@@ -376,7 +407,7 @@ describe("the newest goals read wins", () => {
     return { set, cards: () => cards };
   }
   const older = [goal({ sourceMessageId: "m1", content: "Old words" })];
-  const newer = [goal({ sourceMessageId: "m1", status: "confirmed", content: "Old words" })];
+  const newer = [goal({ sourceMessageId: "m1", status: "confirmed", confirmedAt: "2026-12-01T15:00:00.000Z", content: "Old words" })];
 
   it("applies reads in the order they began", () => {
     const guard = createReceiptReadGuard();
@@ -444,7 +475,7 @@ describe("ChatWindow wiring", () => {
     for (const step of order) assert.ok(load.includes(step), step);
     assert.ok(order.every((step, i) => i === 0 || load.indexOf(order[i - 1]!) < load.indexOf(step)), "in this order");
     assert.match(load, /showsGoalReceipts\(role\) \? loadGoalsForReceipts\(\) : Promise\.resolve\(\[\]\)/);
-    assert.match(load, /if \(early !== undefined\) applyGoals\(early\)/);
+    assert.match(load, /if \(!loaded\.late\) applyGoals\(loaded\.goals\)/);
   });
 
   it("marks a new view when the student starts a new chat", () => {

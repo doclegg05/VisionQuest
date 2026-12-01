@@ -60,17 +60,24 @@ const CARD_CLASSES = {
 /** How close to the end of the conversation still counts as reading the newest message. */
 const BOTTOM_SLACK_PX = 48;
 
-/** A goal's card kind from its status: abandoned, or any status off the plan, draws none. */
-function receiptKind(status: unknown): GoalReceiptEntry["kind"] | null {
+/**
+ * A goal's card kind. "Waiting" while proposed. "Confirmed" only once an
+ * instructor confirmed it: confirmedAt is set only by a confirming transition
+ * (transition-goal-status.ts, the teacher goals route), and a student is refused
+ * that on a goal Sage wrote down. So a goal the student dismissed and revived,
+ * or one staff moved on without confirming, draws none; nor does an abandoned one.
+ */
+function receiptKind(status: unknown, confirmedAt: unknown): GoalReceiptEntry["kind"] | null {
   if (status === "proposed") return "waiting";
-  return typeof status === "string" && goalCountsTowardPlan(status) ? "confirmed" : null;
+  const confirmed = typeof confirmedAt === "string" && confirmedAt !== "";
+  return confirmed && typeof status === "string" && goalCountsTowardPlan(status) ? "confirmed" : null;
 }
 
 /** One item of GET /api/goals, checked field by field, so a bad item costs only itself. */
 function asReceiptGoal(item: unknown): ReceiptGoal | null {
   if (typeof item !== "object" || item === null) return null;
-  const { status, sourceMessageId, content, level } = item as Record<string, unknown>;
-  const kind = receiptKind(status);
+  const { status, confirmedAt, sourceMessageId, content, level } = item as Record<string, unknown>;
+  const kind = receiptKind(status, confirmedAt);
   if (!kind || typeof sourceMessageId !== "string" || !sourceMessageId) return null;
   if (typeof content !== "string" || !content.trim()) return null;
   return { kind, level: typeof level === "string" ? level : "", sourceMessageId, content: content.trim() };
@@ -180,6 +187,9 @@ export async function loadGoalsForReceipts(): Promise<unknown> {
   }
 }
 
+/** The history, and the goals if they came in time; `late` says which, whatever the goals hold. */
+export type HeadStartResult<H> = { history: H; late: false; goals: unknown } | { history: H; late: true };
+
 /**
  * Waits for the history, then gives the goals GOALS_HEAD_START_MS more. Goals
  * in time come back with the history; later ones go to `onLate` when they
@@ -189,16 +199,16 @@ export async function withGoalsHeadStart<H>(
   history: Promise<H>,
   goals: Promise<unknown>,
   onLate: (goals: unknown) => void,
-): Promise<{ history: H; goals: unknown }> {
+): Promise<HeadStartResult<H>> {
   const settled = goals.then((value) => ({ value }), () => ({ value: [] as unknown }));
   const loaded = await history;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<null>((done) => { timer = setTimeout(() => done(null), GOALS_HEAD_START_MS); });
   const early = await Promise.race([settled, budget]);
   clearTimeout(timer);
-  if (early) return { history: loaded, goals: early.value };
+  if (early) return { history: loaded, late: false, goals: early.value };
   void settled.then(({ value }) => onLate(value));
-  return { history: loaded, goals: undefined };
+  return { history: loaded, late: true };
 }
 
 /** Whether the conversation is scrolled to its end, give or take a little. */

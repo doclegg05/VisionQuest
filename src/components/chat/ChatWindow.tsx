@@ -266,9 +266,10 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       receiptGuardRef.current.changeView();
       const applyGoals = beginGoalsRead();
       const goals = showsGoalReceipts(role) ? loadGoalsForReceipts() : Promise.resolve([]);
-      const { history: res, goals: early } = await withGoalsHeadStart(
+      const loaded = await withGoalsHeadStart(
         apiFetch(`/api/chat/history?conversationId=${id}`), goals, applyGoals,
       );
+      const res = loaded.history;
       if (res.ok) {
         const data = await res.json();
         setConversationId(id);
@@ -279,7 +280,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             content: m.content,
           }))
         );
-        if (early !== undefined) applyGoals(early);
+        if (!loaded.late) applyGoals(loaded.goals);
         setFailedTurn(null);
       }
     } catch (err) {
