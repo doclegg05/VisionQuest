@@ -177,3 +177,25 @@ describe("ChatWindow wires the wait and Stop pieces (E2)", () => {
     assert.match(html, /role="log"/);
   });
 });
+
+// SH3: on a phone the header is one row and the chat fills the frame the page
+// sizes (ChatPageFrame). Desktop classes are unchanged.
+describe("ChatWindow on a phone (SH3)", () => {
+  it("fills the page's frame on a phone and keeps the desktop height", () => {
+    const html = renderAndWait({}, "student");
+    const root = /<div class="(relative flex [^"]*)"/.exec(html)?.[1] ?? "";
+    assert.match(root, /\bmax-md:h-full\b/);
+    assert.match(root, /\bmd:h-\[72vh\]/);
+    assert.match(root, /\bmd:min-h-\[42rem\]/);
+    assert.doesNotMatch(root, /min-h-\[70dvh\]/, "no phone minimum taller than the room left");
+  });
+
+  it("keeps the header to one row on a phone: the subtitle and the empty-state logo go", () => {
+    const html = renderAndWait({}, "student");
+    assert.match(html, /<p class="[^"]*\bmax-md:hidden\b[^"]*">Your SPOKES coach<\/p>/);
+    assert.match(html, /<div class="[^"]*\bhidden\b[^"]*\bmd:flex\b[^"]*"><div[^>]*>[\s\S]*?SPOKES Workforce Development/);
+    // The header still links the notice (H6) and opens the conversation list.
+    assert.match(html, /aria-controls="sage-conversations"/);
+    assert.match(html, />About Sage<\/a>/);
+  });
+});
