@@ -198,7 +198,9 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   // The Goal step is the active step and every goal the student has is one
   // Sage wrote down. The goal is written; the next move is the instructor's.
   const goalWaitsForInstructor =
-    signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
+    signals.orientationComplete && signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
+  // The waiting words, built once and read by the card and by the Goal step.
+  const waitingCopy = goalWaitsForInstructor ? waitingOnInstructorCopy(signals.proposedGoalCount) : null;
   // Which Goals page section holds the waiting goal. A count with no section
   // (a caller that did not read one) falls back to the goal list.
   const waitingGoalSection: GoalSection | null = goalWaitsForInstructor
@@ -279,9 +281,9 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
       "A quick check-in makes your plan official. It keeps you and your instructor working toward the same target.";
     actionLabel = "Review My Goals";
     actionLink = "/goals";
-  } else if (goalWaitsForInstructor) {
+  } else if (waitingCopy) {
     currentStepKey = "goal";
-    ({ title, description, whyItMatters, actionLabel } = waitingOnInstructorCopy(signals.proposedGoalCount));
+    ({ title, description, whyItMatters, actionLabel } = waitingCopy);
     actionLink = GOAL_SECTION_LINKS[waitingGoalSection ?? "roadmap"];
   } else if (!hasGoals) {
     currentStepKey = "goal";
@@ -353,8 +355,8 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   const steps: PathStep[] = [
     buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
     buildStep("discover", "Discover", discoverStatus, "Explore career paths"),
-    goalWaitsForInstructor
-      ? { ...buildStep("goal", "Goal", goalStatus, waitingOnInstructorCopy(signals.proposedGoalCount).title), waitingOnInstructor: true }
+    waitingCopy
+      ? { ...buildStep("goal", "Goal", goalStatus, waitingCopy.title), waitingOnInstructor: true }
       : buildStep("goal", "Goal", goalStatus, "Set career focus"),
     buildStep("learn", "Learn", learnStatus, "Build skills"),
     buildStep("prove", "Prove", proveStatus, "Collect proof"),

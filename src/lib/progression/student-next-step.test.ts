@@ -279,12 +279,27 @@ test("no state but the waiting one carries the waiting flag", () => {
     makeSignals({ hasCompletedDiscovery: true, goalCount: 2, sageProposedUnconfirmedGoalCount: 2 }),
     // Proposed goals before discovery is done: Discover is still the step.
     makeSignals({ proposedGoalCount: 1 }),
+    // Discovery done but orientation not: Orientation is still the step.
+    makeSignals({ orientationComplete: false, hasCompletedDiscovery: true, proposedGoalCount: 1 }),
   ];
   for (const signals of states) {
     const result = resolveStudentNextStep(signals);
     assert.equal(result.waitingOnInstructor, false, result.title);
+    assert.equal(result.waitingGoalSection, null, result.title);
+    assert.ok(!result.actionLink.includes("#"), `${result.title}: ${result.actionLink}`);
     assert.ok(result.steps.every((step) => !step.waitingOnInstructor), result.title);
   }
+});
+
+test("a proposed goal changes nothing while orientation is still the step", () => {
+  const signals = makeSignals({ orientationComplete: false, hasCompletedDiscovery: true });
+  const withProposed = resolveStudentNextStep({ ...signals, proposedGoalCount: 1, proposedGoalSection: "bigVision" });
+  const without = resolveStudentNextStep(signals);
+
+  // Every field, steps included, is what it was before proposed goals counted.
+  assert.deepEqual(withProposed, without);
+  assert.equal(withProposed.currentStepKey, "orientation");
+  assert.equal(withProposed.actionLink, "/orientation");
 });
 
 test("no goals at the Goal step still asks the student to set one", () => {
