@@ -4,7 +4,7 @@ Britt asked for a whole-project review after a month's pause, then for a plan a 
 
 ## What was written
 
-- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 60 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. No task has started.
+- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 61 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
 - `docs/plans/2026-12-01-review-findings-specs.md`: one section per larger task, with the research sources.
 - Five rows in `docs/decisions/engineering-log.md` for Britt's decisions.
 
@@ -40,6 +40,12 @@ Five code review passes, a walk of the live demo through its "Explore as a stude
 
 ## Where we left off
 
-Next: Britt does OW1 (the Render deploy), then a build session starts wave 0, which needs no further decision. Wave 1 is the first session and has a date on it: the cohort demo ends 2026-12-18.
+Britt asked for the plan to be built by subagents on Opus 5.5, with the orchestrator briefing, checking and shipping but not building. Wave 0 started on that basis.
 
-Not done: `.claude/MEMORY.md` still holds stale lines (its second Open Item says #300 is open). Correcting them is task PM2.
+- PM2 is done (`951583f0`): the stale lines in `.claude/MEMORY.md`, the Sage rule and the product brief are corrected.
+- IH2a is done. Its table of every alert type, with a proposed level and wording, is in the specs file under IH2. It found that low mood and a crisis phrase share one alert type and one daily key, so a later low mood can overwrite a crisis alert. The IH2b spec now gives low mood its own type. It also added task IH2c, two guards for known false alarms.
+- TS1 and SG8 builders were running when this was written. Each opens a draft pull request against `main` and merges nothing.
+
+Waiting on Britt: sign-off on the IH2a table and its three choices (the low-mood notice, the two guards, the good-news item), and OW1. Nothing merges until OW1 is answered, because a merge to `main` starts a Render deploy.
+
+Next for the orchestrator: when TS1 and SG8 report, verify each from its diff and CI run, send it to a separate reviewer, then start MON1, PM3, TS2, TS3, DB1 and RH2 in the order the plan gives. Wave 1 has a date on it: the cohort demo ends 2026-12-18.

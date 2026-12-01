@@ -254,15 +254,6 @@ The Safety number is the only one in the danger colour, it shows only when it is
 
 **For the instructor and the student.** A safety concern never looks like a late assignment, and a late assignment never sounds like an emergency (V3).
 
-**Today.** The live demo's queue reads "39 students need follow-up · 38 urgent". Rows are labelled "Critical". Each student carries 5 to 9 alerts, most following from one fact: the student has not signed in. `isUrgentSeverity` in `src/lib/alert-severity.ts` decides urgency from stored severity, and `src/lib/teacher/queue-issue-groups.ts:128,249` counts it.
-
-**The levels.** Britt signs off on the type-by-type table from IH2a. These are the three levels it sorts types into.
-
-| Level | What belongs in it | Name shown | Instructor wording | Student wording | Look |
-| --- | --- | --- | --- | --- | --- |
-| Safety | A crisis or wellbeing concern, such as self-harm | "Safety concern" | "Check on this student now." With the category only, never the student's words. | None added. Chat already shows the 988 block. | The danger colour as a fill, with an icon. Its own section at the top. Never folded under another alert. |
-| Follow-up | Something waiting on a person, or with a consequence if it waits: a form sent back, orientation ready for approval, a goal waiting to be checked, no sign-in for a set number of days | "Needs follow-up" | "Follow up this week." | "Your instructor asked for a change." | The warning colour as a dot or border. Plain text. |
-| Reminder | A passed due date, an unfinished task, a goal not looked at lately | "Reminder" | "Due date passed on the 3rd." | "This was due on the 3rd. You can still finish it." | No added colour. |
 **Today.** The live demo's queue reads "39 students need follow-up · 38 urgent". Rows are labelled "Critical". Each student carries 5 to 9 alerts, most following from one fact: the student has not signed in. Two rules produce the count:
 
 - `urgencyLevel` in `src/lib/teacher/intervention-queue.ts:345-351` labels a row "critical" when its urgency score is 50 or more, whatever the alerts are. A student with several ordinary alerts reaches 50 without any crisis.
@@ -281,10 +272,6 @@ One alert type is good news and sits outside the levels: `connect_weekly_jobs_re
 **No false alarms on the Safety line (Britt, 2026-12-01).** Today three different things raise the same critical alert, titled "Wellbeing check-in needed" (`src/lib/sage/crisis-detection.ts:161-216`):
 
 - a crisis phrase in a chat message (`src/lib/chat/crisis-scan.ts:92`),
-- a low score on the daily mood check-in (`src/app/api/mood/route.ts:80`),
-- a low mood the model inferred from a conversation (`src/lib/sage/mood-extractor.ts:108`).
-
-Only the first is a statement about harm. The other two are a feeling, and one of them is a model's guess. Putting all three on the Safety line is how it would cry wolf.
 - a score of 2 or lower on the daily mood check-in (`src/app/api/mood/route.ts:80`),
 - a mood of 2 or lower that the model inferred from a conversation (`src/lib/sage/mood-extractor.ts:108`).
 
@@ -296,25 +283,6 @@ Only the first is a statement about harm. The other two are a feeling, and one o
 4. Each phrase behind a "not a concern" close goes into the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
 5. The Outcomes tab shows, for admins, how many safety alerts were closed as not a concern out of all safety alerts, month by month.
 
-One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap. A known example today is exaggeration such as "I'm going to die laughing", which alerts by design. Whether to add guards for that kind of phrase is a row in IH2a's table for Britt.
-
-**IH2a, the scout.** Read-only. One table with a row per alert type: the file and line that raises it, who sees it, its proposed level, its instructor wording, its student wording, and whether it can exist only because the student is inactive. It covers every place an alert's words reach a person: the queue, the student home, notifications, email and text-message nudges.
-
-**IH2b, the build.** A read-side rule. Stored alerts and severities do not change.
-
-1. One typed map from alert type to level. A new alert type fails `tsc` until it has a level.
-2. The danger colour appears only on Safety alerts. The words "urgent", "Critical" and "High" leave every alert string.
-3. The queue heading counts the levels apart, for example "3 need follow-up · 1 safety concern".
-4. When a student has an open inactivity alert, the alerts on the approved follows-from-inactivity list fold under one row, "Has not signed in for N days". Safety alerts are never folded.
-5. Student-facing alerts use the student wording, and the existing allowlist of types a student may see stays.
-
-`.impeccable.md` already requires that every status says what it is in words, and that in the dark theme the hue rides on fills and borders.
-
-**Files.** `src/lib/alert-severity.ts`, `src/lib/teacher/queue-issue-groups.ts`, `src/lib/teacher/intervention-queue.ts`, `src/lib/teacher/today.ts`, the queue and student alert components, the notification and nudge copy, and their tests.
-
-**Proved by.** Unit tests: a safety alert sorts first, keeps its own row and carries the Safety name; a passed due date is a Reminder with the calm wording; an inactive student with five follow-on alerts is one row. A test finds the danger classes only where the level is Safety. A test finds none of the retired words in alert strings. `npm run ui-copy:readability` passes.
-
-**Check before merge.** Staff Sage reads open alerts (`src/lib/sage/staff-student-context.ts`). If this changes what that context holds, follow the `sage-prompt-engineering` skill.
 One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap.
 
 **IH2a, the scout: done 2026-12-01.** Read-only, on Opus 5.5. The orchestrator re-read its three main claims in the code before they went in here. The table is the scout's proposal and waits for Britt's sign-off (V3). Four things the scout did not check are listed under "Check first" in IH2b.
