@@ -70,6 +70,8 @@ export function supportOf(signals: Pick<DashboardSignals, "shell" | "slow" | "li
     goalCount: shell.goalPlanningCount,
     monthlyGoalCount: slow.monthlyGoalCount,
     sageProposedUnconfirmedGoalCount: slow.sageProposedUnconfirmedGoalCount,
+    proposedGoalCount: slow.proposedGoalCount,
+    proposedGoalSection: slow.proposedGoalSection,
     discoveryAssistantTurnCount: slow.discoveryAssistantTurnCount,
     completedMilestoneCount: slow.completedMilestoneCount,
     savedJobCount: live.savedJobCount,

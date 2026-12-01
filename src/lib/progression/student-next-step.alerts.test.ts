@@ -14,7 +14,7 @@ mock.module("@/lib/db", {
   namedExports: {
     prisma: {
       careerDiscovery: { findUnique: async () => null },
-      goal: { count: async () => 0 },
+      goal: { count: async () => 0, groupBy: async () => [] },
       message: { count: async () => 0 },
       studentSavedJob: { count: async () => 0 },
       application: { count: async () => 0 },

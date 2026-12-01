@@ -21,6 +21,7 @@ import { GoalRowActions } from "./GoalRowActions";
 import {
   Square,
   CheckSquare,
+  Clock,
   PencilSimple,
   Trash,
   Plus,
@@ -567,7 +568,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       ) : null}
 
       {/* Long-term Big Vision goal */}
-      <div className="surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
+      {/* The next-step card links here (/goals#big-vision) while a proposed Big
+          Vision waits on the instructor. scroll-mt-28 clears the phone's fixed top bar. */}
+      <div id="big-vision" className="scroll-mt-28 surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
         <div className="tape-effect bg-warning/40 border-warning/20" />
         <div className="flex items-center gap-2 mb-3">
           <Sparkle className="text-warning animate-pulse" size={24} weight="fill" />
@@ -581,8 +584,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
           bhags.map((bhag) => (
             <div key={bhag.id} className="bg-white/80 dark:bg-black/20 p-4 rounded-xl border border-warning/60 shadow-sm">
               {bhag.status === "proposed" && (
-                <span className="mb-2 inline-flex min-h-8 items-center rounded-full border border-warning bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">
-                  Status: Waiting for instructor confirmation
+                <span className="mb-2 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-warning bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">
+                  <Clock size={16} weight="bold" aria-hidden="true" />
+                  Waiting on your instructor
                 </span>
               )}
               {editingGoalId === bhag.id ? (
@@ -682,7 +686,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       </div>
 
       {/* Main Board Label */}
-      <div className="pt-2 border-t border-[var(--border)]">
+      {/* The next-step card links here (/goals#goal-roadmap) while a goal waits on
+          the instructor. scroll-mt-28 keeps the heading below the phone's fixed top bar. */}
+      <div id="goal-roadmap" className="scroll-mt-28 pt-2 border-t border-[var(--border)]">
         <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Goal Roadmap</h2>
         <p className="text-sm text-[var(--ink-muted)]">
           Manage your monthly plans, weekly milestones, and checklist items here.
@@ -742,8 +748,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                           <span className="rounded-full bg-brand-deep-soft text-brand-deep px-2 py-0.5 text-xs font-semibold">
                             SAGE SUGGESTION
                           </span>
-                          <span className="rounded-full bg-warning-soft text-warning px-2 py-0.5 text-xs font-semibold">
-                            Awaiting instructor confirmation
+                          <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft text-warning px-2 py-0.5 text-xs font-semibold">
+                            <Clock size={12} weight="bold" aria-hidden="true" />
+                            Waiting on your instructor
                           </span>
                         </>
                       )}
@@ -840,7 +847,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
 
                 {isMProposed && (
                   <div className="mt-2 callout text-xs text-[var(--ink-strong)]">
-                    <p className="font-semibold">Sage suggested this goal — ask your instructor to confirm it.</p>
+                    <p className="font-semibold">Sage wrote this goal down for you. Your instructor will look it over with you.</p>
                     <p className="mt-1">Not a good fit? You can remove it.</p>
                     <div className="mt-2 flex gap-2">
                       <button

@@ -29,6 +29,8 @@ let messageRow: Record<string, unknown> = FULL_MESSAGE_ROW;
 function answer(call: EngineCall): unknown {
   if (call.action === "executeRaw") return 1;
   if (call.action === "aggregate") return { _count: { _all: 1 } };
+  // The next step's grouped goal read: one planning goal, like the counts above.
+  if (call.action === "groupBy") return [{ level: "monthly", status: "active", _count: { _all: 1 } }];
   if (call.action === "findUnique" && call.modelName === "Progression") return { state: "{}" };
   if (call.action === "createOne" && call.modelName === "Goal") return { id: "goal-1", studentId: A.id };
   if (call.action === "updateOne" && call.modelName === "Progression") return { id: "prog-1", studentId: A.id };

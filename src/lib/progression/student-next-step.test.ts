@@ -28,6 +28,8 @@ function makeSignals(
     jobsReadyAlertCount: 0,
     openTaskCount: 0,
     sageProposedUnconfirmedGoalCount: 0,
+    proposedGoalCount: 0,
+    proposedGoalSection: null,
     discoveryAssistantTurnCount: 0,
     ...overrides,
   };
@@ -145,7 +147,8 @@ test("goals that are all unconfirmed Sage proposals surface coach confirmation a
   );
 
   assert.equal(result.currentStepKey, "goal");
-  assert.equal(result.title, "Confirm this goal with your coach");
+  assert.equal(result.title, "Confirm this goal with your instructor");
+  assert.doesNotMatch(`${result.title} ${result.whyItMatters}`, /coach/i);
   assert.equal(result.actionLink, "/goals");
   assert.equal(stepStatus(result, "goal"), "active");
   // Phase gating is unchanged: learn stays unlocked, just not the current action.
@@ -180,6 +183,154 @@ test("unconfirmed Sage proposals do not stall students who already show learning
   assert.equal(stepStatus(result, "goal"), "complete");
 });
 
+function stepDescription(
+  result: ReturnType<typeof resolveStudentNextStep>,
+  key: string,
+) {
+  return result.steps.find((step) => step.key === key)?.description;
+}
+
+test("a goal Sage wrote down reads as waiting for the instructor, not as a goal still to set", () => {
+  // Sage saves a goal set in chat with status "proposed", which the planning
+  // count leaves out. Before FS1 this student was still told to set a goal.
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1 }),
+  );
+
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.title, "Your instructor will check your goal");
+  assert.equal(stepStatus(result, "goal"), "active");
+  assert.equal(stepDescription(result, "goal"), "Your instructor will check your goal");
+  // No button asks the student to write another goal.
+  assert.doesNotMatch(result.actionLabel, /set|write|add|new/i);
+  assert.doesNotMatch(result.description, /set your|choose a/i);
+  // The steps before Goal are unchanged, and the path's locks hold: a goal
+  // the instructor has not checked does not open Learn.
+  assert.equal(stepStatus(result, "orientation"), "complete");
+  assert.equal(stepStatus(result, "discover"), "complete");
+  assert.equal(stepStatus(result, "learn"), "locked");
+});
+
+test("the waiting state says there is nothing else to do and links to the goal list", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1 }),
+  );
+
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(
+    result.description,
+    "Sage wrote down your goal. Your instructor will look at it and talk with you about it. You don't need to do anything else now.",
+  );
+  assert.equal(result.whyItMatters, "Your instructor helps make sure your goal fits the job you want.");
+  assert.equal(result.actionLabel, "See My Goal");
+  assert.equal(result.actionLink, "/goals#goal-roadmap");
+  // The step itself carries the flag, so a card given only the steps (the
+  // compact card on Goals, Learning, Career and Portfolio) can show it too.
+  assert.equal(result.steps.find((step) => step.key === "goal")?.waitingOnInstructor, true);
+});
+
+test("a proposed Big Vision sends the student to the Big Vision block", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1, proposedGoalSection: "bigVision" }),
+  );
+
+  assert.equal(result.waitingGoalSection, "bigVision");
+  assert.equal(result.actionLink, "/goals#big-vision");
+});
+
+test("a proposed goal in the goal list sends the student to the goal list", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1, proposedGoalSection: "roadmap" }),
+  );
+
+  assert.equal(result.waitingGoalSection, "roadmap");
+  assert.equal(result.actionLink, "/goals#goal-roadmap");
+});
+
+test("only the waiting state names a goal section", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ proposedGoalCount: 1, proposedGoalSection: "bigVision" }),
+  );
+  assert.equal(result.currentStepKey, "discover");
+  assert.equal(result.waitingGoalSection, null);
+});
+
+test("more than one proposed goal is named in the plural", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 3 }),
+  );
+
+  assert.equal(result.title, "Your instructor will check your goals");
+  assert.equal(stepDescription(result, "goal"), "Your instructor will check your goals");
+  assert.equal(
+    result.description,
+    "Sage wrote down your goals. Your instructor will look at them and talk with you about them. You don't need to do anything else now.",
+  );
+  assert.equal(result.whyItMatters, "Your instructor helps make sure your goals fit the job you want.");
+  assert.equal(result.actionLabel, "See My Goals");
+});
+
+test("no state but the waiting one carries the waiting flag", () => {
+  const states = [
+    makeSignals({ orientationComplete: false }),
+    makeSignals(),
+    makeSignals({ hasCompletedDiscovery: true }),
+    makeSignals({ hasCompletedDiscovery: true, goalCount: 2 }),
+    makeSignals({ hasCompletedDiscovery: true, goalCount: 2, sageProposedUnconfirmedGoalCount: 2 }),
+    // Proposed goals before discovery is done: Discover is still the step.
+    makeSignals({ proposedGoalCount: 1 }),
+    // Discovery done but orientation not: Orientation is still the step.
+    makeSignals({ orientationComplete: false, hasCompletedDiscovery: true, proposedGoalCount: 1 }),
+  ];
+  for (const signals of states) {
+    const result = resolveStudentNextStep(signals);
+    assert.equal(result.waitingOnInstructor, false, result.title);
+    assert.equal(result.waitingGoalSection, null, result.title);
+    assert.ok(!result.actionLink.includes("#"), `${result.title}: ${result.actionLink}`);
+    assert.ok(result.steps.every((step) => !step.waitingOnInstructor), result.title);
+  }
+});
+
+test("a proposed goal changes nothing while orientation is still the step", () => {
+  const signals = makeSignals({ orientationComplete: false, hasCompletedDiscovery: true });
+  const withProposed = resolveStudentNextStep({ ...signals, proposedGoalCount: 1, proposedGoalSection: "bigVision" });
+  const without = resolveStudentNextStep(signals);
+
+  // Every field, steps included, is what it was before proposed goals counted.
+  assert.deepEqual(withProposed, without);
+  assert.equal(withProposed.currentStepKey, "orientation");
+  assert.equal(withProposed.actionLink, "/orientation");
+});
+
+test("no goals at the Goal step still asks the student to set one", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 0 }),
+  );
+
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.title, "Set and confirm your goals");
+  assert.equal(result.actionLabel, "Set My Goals");
+  assert.equal(stepDescription(result, "goal"), "Set career focus");
+  assert.equal(stepStatus(result, "learn"), "locked");
+});
+
+test("the confirmation intercept still holds when a proposed goal also exists", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({
+      hasCompletedDiscovery: true,
+      goalCount: 2,
+      sageProposedUnconfirmedGoalCount: 2,
+      proposedGoalCount: 1,
+    }),
+  );
+
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.title, "Confirm this goal with your instructor");
+  assert.equal(stepStatus(result, "goal"), "active");
+  assert.equal(stepStatus(result, "learn"), "available");
+  assert.equal(result.waitingOnInstructor, false);
+});
+
 test("a long discovery conversation surfaces the coach-review nudge without changing the step", () => {
   const result = resolveStudentNextStep(
     makeSignals({
@@ -189,7 +340,8 @@ test("a long discovery conversation surfaces the coach-review nudge without chan
 
   assert.equal(result.currentStepKey, "discover");
   assert.equal(result.actionLink, "/chat");
-  assert.match(result.description, /Ask your coach to review your discovery/);
+  assert.match(result.description, /Ask your instructor to review your discovery/);
+  assert.doesNotMatch(result.description, /coach/i);
 });
 
 test("a short discovery conversation does not show the coach-review nudge", () => {

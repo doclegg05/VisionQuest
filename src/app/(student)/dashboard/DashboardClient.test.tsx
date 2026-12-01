@@ -19,6 +19,8 @@ const support: DashboardSupport = {
     actionLabel: "View Career Hub",
     actionLink: "/career",
     steps: [],
+    waitingOnInstructor: false,
+    waitingGoalSection: null,
   },
   alertCount: 0,
   appointment: null,
