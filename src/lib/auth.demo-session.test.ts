@@ -144,6 +144,7 @@ describe("getSession and the demo marker", () => {
       studentId: `login-${id}`,
       displayName: "Some Person",
       role: "student",
+      orientationApproved: false,
     });
     assert.equal(session !== null && "demoAccount" in session, false);
   });

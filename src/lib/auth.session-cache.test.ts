@@ -497,6 +497,14 @@ describe("the orientation approval (FS10)", () => {
     assert.equal(session?.orientationApproved, false);
   });
 
+  it("fails closed when the row carries no approval value at all", async () => {
+    const row = freshStudent();
+    // A row read without the column, as a mock or an older select would give.
+    Reflect.deleteProperty(row, "orientationApprovedAt");
+    const session = await sessionFor(tokenFor(row));
+    assert.equal(session?.orientationApproved, false);
+  });
+
   it("reports a student with an approval as approved", async () => {
     const row = freshStudent({ orientationApprovedAt: new Date("2026-12-02T12:00:00Z") });
     const session = await sessionFor(tokenFor(row));

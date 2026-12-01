@@ -255,7 +255,8 @@ function sessionAccountFrom(row: SessionAccountRow) {
     isActive: row.isActive,
     demoAccount: row.demoAccount,
     mustChangePassword: passwordChangeRequired(row),
-    orientationApproved: row.orientationApprovedAt !== null,
+    // Fails closed: only a stored time counts, never a missing value.
+    orientationApproved: row.orientationApprovedAt instanceof Date,
   };
 }
 

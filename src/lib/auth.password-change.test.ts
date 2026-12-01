@@ -176,6 +176,7 @@ describe("getSession and the password-change claim", () => {
       displayName: "Some Person",
       role: "student",
       mustChangePassword: true,
+      orientationApproved: false,
     });
   });
 
@@ -185,7 +186,13 @@ describe("getSession and the password-change claim", () => {
 
     const session = await getSession();
 
-    assert.deepEqual(session, { id: "stu-1", studentId: "learner", displayName: "Some Person", role: "student" });
+    assert.deepEqual(session, {
+      id: "stu-1",
+      studentId: "learner",
+      displayName: "Some Person",
+      role: "student",
+      orientationApproved: false,
+    });
   });
 
   it("ends a session signed before the claim existed, for an account that must change its password", async () => {
@@ -257,6 +264,7 @@ describe("getSession and the password-change claim", () => {
       isActive: true,
       demoAccount: null,
       mustChangePassword: true,
+      orientationApproved: false,
     });
     assert.equal(JSON.stringify(cachedValues).includes(PASSWORD_HASH), false, "the hash must not enter the cache");
     assert.equal(JSON.stringify(session).includes(PASSWORD_HASH), false, "the hash must not enter the session");

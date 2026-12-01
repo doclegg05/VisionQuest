@@ -171,6 +171,7 @@ describe("POST /api/auth/login: the session cache", () => {
       studentId: row.studentId,
       displayName: "Some Person",
       role: "student",
+      orientationApproved: false,
     });
     assert.equal(accountReadsById.mock.callCount(), 0);
   });
