@@ -109,7 +109,7 @@ createRoot(document.getElementById("root")!).render(
       )}
       {demo === "instructor" && (
         <p data-demo-note="" className="hidden px-4 pt-2 text-xs text-[var(--ink-muted)]">
-          Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute.
+          Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute, so send once and wait.
         </p>
       )}
       <ChatPageFrame {...PAGES[role]}>

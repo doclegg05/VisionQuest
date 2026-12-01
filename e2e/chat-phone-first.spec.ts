@@ -242,6 +242,12 @@ async function expectNewChat(page: Page, role: Role, where: string, mustFit: boo
   expect(m.text, `${where}: no Enter hint`).not.toContain("Enter to send");
   await expectCommands(page, role, where);
 
+  // The buttons sit together: all beside the box, or all under it, never split across rows.
+  const rowTops = await Promise.all(
+    [...(role === "coordinator" ? [] : ["Upload file"]), "Send message", ...(role === "student" ? [] : ["Open Sage commands"])].map(async (name) => (await page.getByRole("button", { name }).boundingBox())!.y),
+  );
+  expect(Math.max(...rowTops) - Math.min(...rowTops), `${where}: the buttons share one row`).toBeLessThanOrEqual(1);
+
   for (const [kind, name] of [["button", "Show conversations"], ["link", "About Sage"], ["button", "Send message"]] as const) {
     const target = await page.getByRole(kind, { name }).first().boundingBox();
     expect(target, `${where}: ${name} shows`).not.toBeNull();
@@ -255,8 +261,11 @@ const PHONES = [
   { width: 320, height: 568 },
 ];
 
-// Expected (see the SH3 round 3 arithmetic): every 100% case fits; at 150% the student at both
-// sizes and the teacher at 320x568 pass by scrolling to the box, the teacher at 375x667 fits.
+// Expected (see the SH3 round 3 and 4 arithmetic): every 100% case fits; at 150% the student and
+// teacher at 320x568 pass by scrolling to the box, both at 375x667 fit at open. An empty
+// conversation is never scrolled, so its first chip row sits at the top of the conversation.
+// A reply streaming in cannot be staged here (the harness has no reply to stream), so "a reader
+// who scrolled up is not moved by a chunk" is proven by log-scroll.test.ts only.
 for (const { width, height } of PHONES) {
   for (const textScale of [100, 150]) {
     for (const role of ["student", "teacher"] as const) {
@@ -335,7 +344,7 @@ for (const textScale of [100, 150]) {
 test("demo instructor at 375x667: one line replaces the demo guide, and the box is on screen", async ({ page }) => {
   await open(page, { width: 375, height: 667, role: "teacher", demo: "instructor" });
   await expect(page.getByRole("complementary", { name: "Demo guide" })).toBeHidden();
-  await expect(page.getByText("Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute.")).toBeVisible();
+  await expect(page.getByText("Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute, so send once and wait.")).toBeVisible();
   await expectNewChat(page, "teacher", "demo instructor 375x667", true);
 });
 
@@ -365,6 +374,14 @@ for (const [width, height, textScale] of [[375, 667, 150], [320, 568, 100], [320
     const last = (await options.last().boundingBox())!;
     const m = await measurePhone(page);
     expectOnScreen({ left: last.x, top: last.y, right: last.x + last.width, bottom: last.y + last.height }, m, "the highlighted command");
+    for (const index of [0, count - 1]) {
+      expect((await options.nth(index).boundingBox())!.height, `command ${index} is a 44px row`).toBeGreaterThanOrEqual(44);
+    }
+
+    // A phone has no Escape key: Close shuts the list and puts focus back in the box.
+    await palette.getByRole("button", { name: "Close" }).click();
+    await expect(palette).toBeHidden();
+    await expect(page.getByRole("combobox", { name: "Message to Sage" })).toBeFocused();
   });
 }
 
