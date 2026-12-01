@@ -3,8 +3,9 @@ import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
 import { WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
 
-// FS7: the screen a student sees when only their instructor's checks are left
-// ends with one clear way home and says what happens next.
+const primaryLinks = (html: string) => html.match(/<a [^>]*class="[^"]*primary-button[^"]*"[^>]*>/g) ?? [];
+
+// FS7: the screen a student sees when only their instructor's checks are left.
 describe("WizardAwaitingInstructor", () => {
   const pendingItems = [
     { id: "a", label: "Meet with your instructor" },
@@ -17,40 +18,52 @@ describe("WizardAwaitingInstructor", () => {
 
   it("has exactly one primary link, and it goes home", () => {
     const html = render();
-    const primaries = html.match(/<a [^>]*class="[^"]*primary-button[^"]*"[^>]*>/g) ?? [];
+    const primaries = primaryLinks(html);
     assert.equal(primaries.length, 1, "one primary action on the last screen");
     assert.match(primaries[0] ?? "", /href="\/dashboard"/);
     assert.ok(!/<button/.test(html), "no other button competes with the way home");
     assert.match(html, />Go to Home</);
   });
 
-  it("says the instructor is checking and what happens next", () => {
+  it("says the instructor will check, that the work is saved, and where a step sent back shows up", () => {
     const html = render();
-    assert.match(html, /Waiting on your instructor/);
-    assert.match(html, /Your instructor needs to check 2 steps\./);
-    assert.match(html, /When they do, your orientation is done\./);
-    assert.ok(!html.includes("Almost there"), "the old ending had no way out");
-    assert.ok(!html.includes("Onboarded"), "a word the student never sees anywhere else");
+    assert.match(html, /Your instructor will check 2 steps\. Your work is saved\./);
+    assert.match(html, /You can leave now\. If your instructor needs you to fix something, you will see it here\./);
+    assert.ok(!html.includes("your orientation is done"), "not true when the instructor sends a step back");
+    assert.ok(!html.includes("Almost there"));
   });
 
-  it("names each step the instructor is checking", () => {
+  it("marks each sent step as sent to the instructor, with a clock, not a check mark", () => {
     const html = render();
     for (const item of pendingItems) assert.ok(html.includes(item.label), item.label);
+    assert.equal(html.match(/Sent to your instructor/g)?.length, 2);
+    assert.ok(!html.includes("✓"), "a check mark reads as finished");
+    assert.equal(html.match(/<svg/g)?.length, 2, "one clock per sent step");
   });
 
   it("uses the singular for one step", () => {
-    assert.match(render(pendingItems.slice(0, 1)), /Your instructor needs to check 1 step\./);
+    assert.match(render(pendingItems.slice(0, 1)), /Your instructor will check 1 step\. Your work is saved\./);
+  });
+
+  it("has a heading that can take focus", () => {
+    assert.match(render(), /<h2[^>]*tabindex="-1"[^>]*>You did your part</);
   });
 });
 
 describe("WizardWatchVideo", () => {
-  it("names the one step left and links to the video on this page", () => {
-    const html = renderToString(<WizardWatchVideo />);
-    const primaries = html.match(/<a [^>]*class="[^"]*primary-button[^"]*"[^>]*>/g) ?? [];
+  it("names the one step left and links to the video's section on this page", () => {
+    const html = renderToString(<WizardWatchVideo othersWaiting={false} />);
+    const primaries = primaryLinks(html);
     assert.equal(primaries.length, 1);
-    assert.match(primaries[0] ?? "", /href="#orientation-welcome-title"/);
+    assert.match(primaries[0] ?? "", /href="#orientation-welcome-video"/);
     assert.match(html, />Go to the video</);
-    assert.match(html, /Watch the welcome video at the top of this page/);
+    assert.match(html, /Watch the welcome video above\. It is your last step\.</);
     assert.ok(!html.includes("You did your part"), "the student still has a step");
+    assert.match(html, /<h2[^>]*tabindex="-1"[^>]*>One more step</);
+  });
+
+  it("says the instructor checks the other steps when some are waiting", () => {
+    const html = renderToString(<WizardWatchVideo othersWaiting />);
+    assert.match(html, /Watch the welcome video above\. It is your last step\. Then your instructor will check your other steps\./);
   });
 });

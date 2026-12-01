@@ -29,6 +29,11 @@ describe("orientationEndState", () => {
     assert.equal(orientationEndState([item("a", false), item("b", false, "pending")]), "studentStepsLeft");
   });
 
+  it("is complete when orientation is already saved as complete, even with an optional item pending", () => {
+    assert.equal(orientationEndState([item("a", true), item("opt", false, "pending"), item(VIDEO, true)], {}, true), "complete");
+    assert.equal(orientationEndState([item("a", true), item("opt", false, "pending"), item(VIDEO, true)]), "waitingOnInstructor");
+  });
+
   it("counts what this visit finished and sent before the item list is read again", () => {
     const items = [item("a", false), item("b", false), item(VIDEO, true)];
     const finished = { completedIds: new Set(["a"]), pendingIds: new Set(["b"]) };

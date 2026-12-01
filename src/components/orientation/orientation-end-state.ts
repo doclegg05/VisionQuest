@@ -44,16 +44,24 @@ export function countOrientationItems(
 }
 
 /**
- * Complete when every item is completed; waiting on the instructor by the
- * shared rule; otherwise the student still has a step. The wizard does not
- * know the saved completion flag, so it asks the rule as if orientation were
- * not yet complete.
+ * Complete when every item is completed, or when orientation is already saved
+ * as complete (every required item done; an optional item may still be
+ * pending or untouched). Otherwise waiting on the instructor by the shared
+ * rule, or the student still has a step.
  */
 export function orientationEndState(
   items: readonly EndStateItem[],
   finished: FinishedThisVisit = {},
+  savedComplete = false,
 ): OrientationEndState {
   const counts = countOrientationItems(items, finished);
-  if (counts.completed >= counts.total) return "complete";
+  if (savedComplete || counts.completed >= counts.total) return "complete";
   return orientationWaitsForInstructor(false, counts) ? "waitingOnInstructor" : "studentStepsLeft";
 }
+
+/**
+ * The window event OrientationWelcomeVideo sends once the video's completion
+ * is saved, so the wizard beside it decides its ending from the fact, not
+ * from the item list it read when the page opened.
+ */
+export const WELCOME_VIDEO_COMPLETED_EVENT = "vq:orientation-welcome-video-completed";
