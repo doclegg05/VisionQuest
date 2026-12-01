@@ -276,6 +276,59 @@ interface CompletedForm {
   type: "signed" | "acknowledged" | "read";
 }
 
+/** How orientation ends for the student once the wizard has no steps left to show. */
+export type OrientationEndState = "complete" | "waitingOnInstructor" | "studentStepsLeft";
+
+/** What this visit finished before the item list is read again. */
+interface FinishedThisVisit {
+  completedIds?: ReadonlySet<string>;
+  pendingIds?: ReadonlySet<string>;
+}
+
+/**
+ * Where orientation stands over EVERY item, the welcome video included (the
+ * wizard's own steps leave the video out; it has its own player on the page).
+ * Complete when every item is completed; waiting on the instructor when every
+ * item is completed or pending and at least one is pending; otherwise the
+ * student still has a step. The same rule as the next step's
+ * `orientationWaitsForInstructor` (src/lib/progression/student-next-step.ts),
+ * which this client component cannot import because that module reads the
+ * database. Pure; exported for tests.
+ */
+export function orientationEndState(
+  items: readonly Pick<OrientationItem, "id" | "completed" | "verificationStatus">[],
+  finished: FinishedThisVisit = {},
+): OrientationEndState {
+  const isCompleted = (item: Pick<OrientationItem, "id" | "completed">) =>
+    item.completed || Boolean(finished.completedIds?.has(item.id));
+  const isPending = (item: Pick<OrientationItem, "id" | "verificationStatus">) =>
+    item.verificationStatus === "pending" || Boolean(finished.pendingIds?.has(item.id));
+  if (items.every(isCompleted)) return "complete";
+  return items.every((item) => isCompleted(item) || isPending(item)) ? "waitingOnInstructor" : "studentStepsLeft";
+}
+
+/** The welcome video's heading on the orientation page (OrientationWelcomeVideo). */
+const WELCOME_VIDEO_ANCHOR = "#orientation-welcome-title";
+
+/**
+ * The last screen when the wizard's steps are done but the welcome video is
+ * not: the student still has one step, so this must not say they did their
+ * part (FS7). The video plays above the wizard on the same page.
+ */
+export function WizardWatchVideo() {
+  return (
+    <div className="mx-auto max-w-xl py-10 text-center">
+      <h2 className="font-display text-2xl text-[var(--ink-strong)]">One more step</h2>
+      <p className="mt-3 text-base text-[var(--ink-muted)]">
+        Watch the welcome video at the top of this page. Then this part of your orientation is done.
+      </p>
+      <a href={WELCOME_VIDEO_ANCHOR} className="primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm">
+        Go to the video
+      </a>
+    </div>
+  );
+}
+
 interface WizardAwaitingInstructorProps {
   /** The steps the student sent that the instructor still has to check. */
   pendingItems: readonly Pick<OrientationItem, "id" | "label">[];
@@ -345,6 +398,8 @@ export default function OrientationWizard() {
   // Non-null once every remaining step is finished but N items still await
   // instructor verification — renders WizardAwaitingInstructor.
   const [awaitingCount, setAwaitingCount] = useState<number | null>(null);
+  // True once the wizard's steps are done but the welcome video is not watched.
+  const [videoLeft, setVideoLeft] = useState(false);
   // Transient "✓ sent" notice shown after an honor-system step is marked.
   const [justSentTitle, setJustSentTitle] = useState<string | null>(null);
 
@@ -385,13 +440,13 @@ export default function OrientationWizard() {
 
     const derivedSteps = deriveSteps(fetchedItems);
     if (derivedSteps.length === 0) {
-      if (pending.length > 0) {
-        // Nothing left for the student — the instructor still has to verify.
-        setAwaitingCount(pending.length);
-      } else {
-        // All items already completed
-        setAllAlreadyDone(true);
-      }
+      const end = orientationEndState(fetchedItems);
+      // Nothing left for the student: the instructor still has to verify.
+      if (end === "waitingOnInstructor") setAwaitingCount(pending.length);
+      // Every item, the welcome video included, is completed.
+      else if (end === "complete") setAllAlreadyDone(true);
+      // No wizard step is left, so the one left is the welcome video.
+      else setVideoLeft(true);
     }
     setSteps(derivedSteps);
   }, []);
@@ -447,7 +502,7 @@ export default function OrientationWizard() {
    */
   async function finishStep(step: WizardStep, completedForm: CompletedForm) {
     setJustSentTitle(null);
-    let pendingCount = pendingIds.size;
+    let nextPendingIds: ReadonlySet<string> = pendingIds;
     let form: CompletedForm | null = completedForm;
 
     if (step.isLastForItem) {
@@ -455,12 +510,12 @@ export default function OrientationWizard() {
       if (pendingVerification) {
         const nextPending = new Set(pendingIds).add(step.orientationItemId);
         setPendingIds(nextPending);
-        pendingCount = nextPending.size;
+        nextPendingIds = nextPending;
         form = null;
         setJustSentTitle(step.stepTitle);
       }
     }
-    advanceStep(form, pendingCount);
+    advanceStep(form, nextPendingIds);
   }
 
   // A second tap that lands before React has re-rendered with
@@ -530,7 +585,7 @@ export default function OrientationWizard() {
     }
   }
 
-  function advanceStep(completedForm: CompletedForm | null, pendingCount: number) {
+  function advanceStep(completedForm: CompletedForm | null, nextPendingIds: ReadonlySet<string>) {
     const newCompleted = completedForm ? [...completedForms, completedForm] : completedForms;
     setCompletedForms(newCompleted);
     setHasRead(false);
@@ -539,13 +594,21 @@ export default function OrientationWizard() {
     setError(null);
 
     if (currentStep + 1 >= steps.length) {
-      if (pendingCount > 0) {
-        // Every remaining item is waiting on instructor verification — show
-        // the waiting-on-your-instructor screen instead of the completion celebration.
-        setAwaitingCount(pendingCount);
-      } else {
+      // Every step's item is now completed or sent; the item list still has
+      // them as they were when it was read, so tell the rule what changed.
+      const stepItemIds = steps.map((s) => s.orientationItemId);
+      const completedIds = new Set(stepItemIds.filter((id) => !nextPendingIds.has(id)));
+      const end = orientationEndState(items, { completedIds, pendingIds: nextPendingIds });
+      if (end === "waitingOnInstructor") {
+        // Every item is done or waiting on the instructor: show the
+        // waiting-on-your-instructor screen instead of the completion celebration.
+        setAwaitingCount(nextPendingIds.size);
+      } else if (end === "complete") {
         // All done — fire completion
         completeOrientation(newCompleted);
+      } else {
+        // Only the welcome video is left.
+        setVideoLeft(true);
       }
     } else {
       setCurrentStep(currentStep + 1);
@@ -623,6 +686,8 @@ export default function OrientationWizard() {
       />
     );
   }
+
+  if (videoLeft) return <WizardWatchVideo />;
 
   if (completed) {
     return (

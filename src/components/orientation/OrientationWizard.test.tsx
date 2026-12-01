@@ -1,7 +1,13 @@
 import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
-import { postOrientationCompletion, WizardAwaitingInstructor } from "./OrientationWizard";
+import { WELCOME_VIDEO_ORIENTATION_ITEM_ID } from "@/lib/orientation-welcome-video";
+import {
+  orientationEndState,
+  postOrientationCompletion,
+  WizardAwaitingInstructor,
+  WizardWatchVideo,
+} from "./OrientationWizard";
 
 function fetchStub(
   impl: () => Promise<Response> | never
@@ -82,5 +88,51 @@ describe("WizardAwaitingInstructor", () => {
 
   it("uses the singular for one step", () => {
     assert.match(render(pendingItems.slice(0, 1)), /Your instructor needs to check 1 step\./);
+  });
+});
+
+// FS7: the wizard ends with "You did your part" only when every item, the
+// welcome video included, is completed or waiting on the instructor: the same
+// rule as the next step (orientationWaitsForInstructor).
+describe("orientationEndState", () => {
+  const VIDEO = WELCOME_VIDEO_ORIENTATION_ITEM_ID;
+  const item = (id: string, completed: boolean, verificationStatus: string | null = null) =>
+    ({ id, completed, verificationStatus });
+
+  it("is complete when every item is completed", () => {
+    assert.equal(orientationEndState([item("a", true), item(VIDEO, true)]), "complete");
+  });
+
+  it("waits on the instructor when every item is completed or pending and one is pending", () => {
+    assert.equal(orientationEndState([item("a", true), item("b", false, "pending"), item(VIDEO, true)]), "waitingOnInstructor");
+  });
+
+  it("leaves a step to the student while the welcome video is not watched", () => {
+    assert.equal(orientationEndState([item("a", true), item("b", false, "pending"), item(VIDEO, false)]), "studentStepsLeft");
+    assert.equal(orientationEndState([item("a", true), item(VIDEO, false)]), "studentStepsLeft");
+  });
+
+  it("leaves a step to the student when a claim was declined or never made", () => {
+    assert.equal(orientationEndState([item("a", false, "declined"), item("b", false, "pending")]), "studentStepsLeft");
+    assert.equal(orientationEndState([item("a", false), item("b", false, "pending")]), "studentStepsLeft");
+  });
+
+  it("counts what this visit finished and sent before the item list is read again", () => {
+    const items = [item("a", false), item("b", false), item(VIDEO, true)];
+    const finished = { completedIds: new Set(["a"]), pendingIds: new Set(["b"]) };
+    assert.equal(orientationEndState(items, finished), "waitingOnInstructor");
+    assert.equal(orientationEndState(items, { completedIds: new Set(["a", "b"]) }), "complete");
+  });
+});
+
+describe("WizardWatchVideo", () => {
+  it("names the one step left and links to the video on this page", () => {
+    const html = renderToString(<WizardWatchVideo />);
+    const primaries = html.match(/<a [^>]*class="[^"]*primary-button[^"]*"[^>]*>/g) ?? [];
+    assert.equal(primaries.length, 1);
+    assert.match(primaries[0] ?? "", /href="#orientation-welcome-title"/);
+    assert.match(html, />Go to the video</);
+    assert.match(html, /Watch the welcome video at the top of this page/);
+    assert.ok(!html.includes("You did your part"), "the student still has a step");
   });
 });
