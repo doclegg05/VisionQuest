@@ -191,6 +191,13 @@ function deleteOrder(prefix: string): Deleter[] {
       run: (p) => p.jobClassConfig.deleteMany({ where: { classId: mine } }),
     },
     { label: "classes", run: (p) => p.spokesClass.deleteMany({ where: { id: mine } }) },
+    // FS10: an approver cannot be deleted while an approval names them, so the
+    // approvals go before the accounts in them.
+    {
+      label: "orientation approvals",
+      run: (p) =>
+        p.orientationApproval.deleteMany({ where: { OR: [{ studentId: mine }, { approvedById: mine }] } }),
+    },
     { label: "students", run: (p) => p.student.deleteMany({ where: { id: mine } }) },
   ];
 }

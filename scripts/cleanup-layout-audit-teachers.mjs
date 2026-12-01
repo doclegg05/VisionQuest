@@ -71,7 +71,18 @@ async function main() {
   );
   console.log(`Backup written: ${backupPath}`);
 
-  // Delete linkages, then the accounts.
+  // Delete linkages and any orientation approvals naming these accounts (an
+  // approver cannot be deleted while one exists, FS10), then the accounts.
+  const approvalResult = await prisma.orientationApproval.deleteMany({
+    where: {
+      OR: [
+        { studentId: { in: candidates.map((c) => c.id) } },
+        { approvedById: { in: candidates.map((c) => c.id) } },
+      ],
+    },
+  });
+  console.log(`Deleted ${approvalResult.count} OrientationApproval row(s).`);
+
   const linkResult = await prisma.spokesClassInstructor.deleteMany({
     where: { instructorId: { in: candidates.map((c) => c.id) } },
   });

@@ -124,6 +124,11 @@ async function main() {
       });
       const fixtureIds = fixtureStudents.map((row) => row.id);
       if (fixtureIds.length > 0) {
+        // FS10: an approver cannot be deleted while an approval names them,
+        // so the fixtures' approvals go before the accounts.
+        await prisma.orientationApproval.deleteMany({
+          where: { OR: [{ studentId: { in: fixtureIds } }, { approvedById: { in: fixtureIds } }] },
+        });
         await prisma.connection.deleteMany({
           where: {
             OR: [

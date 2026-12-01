@@ -131,6 +131,10 @@ async function main() {
   // ---------------------------------------------------------------------
   async function cleanup(label) {
     await prisma.auditLog.deleteMany({ where: { actorId: { startsWith: ID_PREFIX } } });
+    // FS10: approvals naming a fixture account go before the accounts.
+    await prisma.orientationApproval.deleteMany({
+      where: { OR: [{ studentId: { startsWith: ID_PREFIX } }, { approvedById: { startsWith: ID_PREFIX } }] },
+    });
     await prisma.student.deleteMany({ where: { id: { startsWith: `${ID_PREFIX}student-` } } });
     await prisma.student.deleteMany({ where: { id: { startsWith: `${ID_PREFIX}teacher-` } } });
     await prisma.orientationItem.deleteMany({ where: { label: { startsWith: MARKER_PREFIX } } });
