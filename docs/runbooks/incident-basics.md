@@ -21,14 +21,42 @@ the fallback when monitoring or the app is unavailable.
 
 `/api/health` also names the deployed commit (`commit`, 7 characters, from
 Render's `RENDER_GIT_COMMIT`; `null` when Render gave none). The uptime workflow
-fails when production lacks a commit that landed on `main` more than 30 minutes
-ago. For migrations, scheduled jobs, queue depth, dead letters, Sage and missing
-settings, run `gh workflow run "Ops status" --repo doclegg05/VisionQuest`, then
-`gh run list --workflow "Ops status" --repo doclegg05/VisionQuest --limit 1` and
-`gh run view <run id> --log --repo doclegg05/VisionQuest`. The log is public and
-holds counts, states, times and names only. A 503 from the run means
-`OPS_READ_TOKEN` is not set on Render; a 401 means the two copies of the token
-differ.
+fails when `main` moved past production more than 30 minutes ago. The commit is
+public, so anyone can see the gap between a security fix merging and its
+deploy: deploy such fixes promptly.
+
+## Ops status
+
+The "Ops status" workflow prints migrations, scheduled jobs, queue depth, dead
+letters, Sage and missing settings, as counts, states, times and names. Its log
+is public.
+
+Set it up once, in this order, before the token is stored anywhere and before
+the first run:
+
+1. In GitHub, Settings, Environments, create the environment `ops-status`.
+   Under "Deployment branches and tags" choose "Selected branches and tags" and
+   add the branch `main`, and nothing else.
+2. Check it: `gh api repos/doclegg05/VisionQuest/environments/ops-status --jq .deployment_branch_policy`
+   must show `"custom_branch_policies": true` and `"protected_branches": false`.
+   `null` means every branch can use the environment, and
+   `"protected_branches": true` means any protected branch can. Then
+   `gh api repos/doclegg05/VisionQuest/environments/ops-status/deployment-branch-policies --jq '[.branch_policies[].name]'`
+   must print `["main"]`. Anything else is wrong: fix it before going on.
+3. Make the token on your own machine with `openssl rand -hex 32`. Store it only
+   as that environment's secret:
+   `gh secret set OPS_READ_TOKEN --env ops-status --repo doclegg05/VisionQuest`.
+   Never store it as a repository secret: every workflow on every branch could
+   read that one.
+4. In the Render dashboard, service `visionquest`, Environment tab, add the key
+   `OPS_READ_TOKEN` with the same value, then save and deploy.
+
+To read the status: `gh workflow run "Ops status" --repo doclegg05/VisionQuest`,
+then `gh run list --workflow "Ops status" --repo doclegg05/VisionQuest --limit 1`
+and `gh run view <run id> --log --repo doclegg05/VisionQuest`. The job stops at
+its second step if the environment allows more than `main`. A 401 means the
+token is missing on Render, is not 64 hex characters, or the two copies differ.
+A 503 means the app's rate-limit store is down.
 
 ## First five minutes
 
