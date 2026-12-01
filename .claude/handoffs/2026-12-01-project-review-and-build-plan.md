@@ -22,7 +22,9 @@ The plan runs under the readiness plan (`docs/plans/2026-11-10-deployment-readin
 - V7b: orientation paperwork is hybrid. Paper originals stay, and a scanned copy is filed on each checklist item. Eight questions go to the state office (OW8).
 - V8: one permission table and one policy function used by routes, the menu and Sage, with row-level security as the backstop. No outside service and no IT account. A read-only production check from the harness (RH2).
 
-Open: V2. Britt reviews the student home and instructor home changes when wave 2 reaches them.
+- V2, instructor home: a class dashboard in three layers (the class in numbers, the list behind each number, then the student) that fits one screen. Britt approved the structure from a clickable sketch. Task IH1.
+
+Open: the student-home half of V2. Britt reviews it when wave 2 reaches it.
 
 ## What the review found, checked on 2026-12-01
 

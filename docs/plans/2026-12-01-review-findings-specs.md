@@ -221,7 +221,7 @@ Rewrite the outcome strings in `src/lib/dashboard/readers.ts:87-90` in this patt
 
 A trail at the top shows where the instructor is, for example "Class overview, then Needs follow-up (4), then the student's name".
 
-**Layer 1, the numbers.** Each needs a source in the database. The builder confirms each one and reports any that has none. A number with no source reads "Not recorded" and never 0. Britt approves the final list before the build.
+**Layer 1, the numbers.** Each needs a source in the database. The builder confirms each one and reports any that has none. A number with no source reads "Not recorded" and never 0. Britt approved this list from a clickable sketch on 2026-12-01, and sees it again in the designed mock before the build.
 
 | Group | Numbers |
 | --- | --- |
