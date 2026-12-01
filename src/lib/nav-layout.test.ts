@@ -12,6 +12,7 @@ import {
   type NavLayout,
 } from "./nav-layout";
 import { ADMIN_NAV_ITEMS, COORDINATOR_ITEMS, STAFF_ITEMS } from "../components/ui/NavBar";
+import { getRoleSettingsPath } from "./role-home";
 
 const hrefs = (items: NavItem[]) => items.map((item) => item.href);
 
@@ -113,7 +114,7 @@ describe("staffNavLayout keeps each staff menu as it was", () => {
 // More sheet's links, by the same rule the links use: the longest menu href
 // that is the path or a parent of it.
 describe("isMoreSheetCurrent", () => {
-  const extras = ["/settings", "/chat", "/teacher/chat", "/admin/chat"];
+  const extras = ["/settings", "/teacher/settings", "/chat", "/teacher/chat", "/admin/chat"];
   const cases: Array<[string, NavLayout, string, boolean]> = [
     ["student, orientation unfinished, on Orientation", studentNavLayout(1, false), "/orientation", true],
     ["student, orientation unfinished, a page under Orientation", studentNavLayout(1, false), "/orientation/forms/abc", true],
@@ -134,8 +135,12 @@ describe("isMoreSheetCurrent", () => {
     ["coordinator, a page in no menu", staffNavLayout(COORDINATOR_ITEMS), "/coordinator/regions", false],
   ];
   for (const [name, layout, pathname, expected] of cases) {
+    const settingsHref = settingsHrefFor(name);
     it(`${name} (${pathname}): ${expected ? "current" : "not current"}`, () => {
-      assert.equal(isMoreSheetCurrent(pathname, layout, extras), expected);
+      assert.equal(isMoreSheetCurrent(pathname, layout, extras, settingsHref), expected);
+    });
+    it(`${name} (${pathname}): the mark and the name agree`, () => {
+      expectMarkAndNameAgree(pathname, layout, extras, settingsHref);
     });
   }
 
@@ -173,10 +178,54 @@ describe("moreButtonLabel", () => {
     it(`${name} (${pathname})`, () => {
       assert.equal(moreButtonLabel(pathname, layout, extras, settingsHref), expected);
     });
+    it(`${name} (${pathname}): the mark and the name agree`, () => {
+      expectMarkAndNameAgree(pathname, layout, extras, settingsHref);
+    });
   }
 
   it("keeps the plain name as its start, so a search by that name finds it in both states", () => {
     assert.equal(plain, "More navigation options");
     assert.ok(moreButtonLabel("/orientation", studentNavLayout(1, false), extras, "/settings").startsWith(plain));
   });
+});
+
+
+/** The Settings link a role's More sheet draws, read from the case name's leading role. */
+function settingsHrefFor(caseName: string): string | null {
+  return getRoleSettingsPath(caseName.split(",")[0]);
+}
+
+/** The More button is marked exactly when its name says which page is open. */
+function expectMarkAndNameAgree(
+  pathname: string,
+  layout: NavLayout,
+  extras: readonly string[],
+  settingsHref: string | null,
+): void {
+  const marked = isMoreSheetCurrent(pathname, layout, extras, settingsHref);
+  const named = moreButtonLabel(pathname, layout, extras, settingsHref).length > MORE_BUTTON_LABEL.length;
+  assert.equal(marked, named, `marked=${marked} named=${named}`);
+}
+
+// On a Settings page, a role whose sheet draws Settings sees More both marked
+// and named; a coordinator's sheet draws no Settings, so neither.
+describe("Settings: the More button's mark and name agree for each role", () => {
+  const extras = ["/settings", "/teacher/settings", "/chat", "/teacher/chat", "/admin/chat"];
+  const roles: Array<[string, NavLayout, boolean]> = [
+    ["student", studentNavLayout(1, false), true],
+    ["teacher", staffNavLayout(STAFF_ITEMS), true],
+    ["admin", staffNavLayout(ADMIN_NAV_ITEMS), true],
+    ["coordinator", staffNavLayout(COORDINATOR_ITEMS), false],
+  ];
+  for (const [role, layout, drawsSettings] of roles) {
+    const settingsHref = getRoleSettingsPath(role);
+    const pathname = settingsHref ?? "/teacher/settings";
+    it(`${role} on ${pathname}: ${drawsSettings ? "marked and named" : "neither"}`, () => {
+      assert.equal(isMoreSheetCurrent(pathname, layout, extras, settingsHref), drawsSettings);
+      assert.equal(
+        moreButtonLabel(pathname, layout, extras, settingsHref),
+        drawsSettings ? `${MORE_BUTTON_LABEL}, you are on Settings` : MORE_BUTTON_LABEL,
+      );
+    });
+  }
 });

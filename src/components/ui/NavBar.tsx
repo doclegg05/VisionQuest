@@ -201,7 +201,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   const isActive = (href: string): boolean => currentHref === href;
 
   // One rule for every role: the phone More button is current when the open page is in its sheet.
-  const isMoreActive = isMoreSheetCurrent(pathname, layout, extraNavHrefs);
+  const isMoreActive = isMoreSheetCurrent(pathname, layout, extraNavHrefs, settingsHref);
   // A button cannot be aria-current, so its name says which sheet page is open.
   const moreLabel = moreButtonLabel(pathname, layout, extraNavHrefs, settingsHref);
   const renderMoreLabel = (idleTone?: string) => {

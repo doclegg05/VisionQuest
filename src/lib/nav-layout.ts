@@ -60,10 +60,18 @@ export function navHrefsFor(layout: NavLayout, extraHrefs: readonly string[]): s
   );
 }
 
-/** True when the open page is one of the More sheet's links, so the phone More button is current. */
-export function isMoreSheetCurrent(pathname: string, layout: NavLayout, extraHrefs: readonly string[]): boolean {
-  const current = currentNavHref(pathname, navHrefsFor(layout, extraHrefs));
-  return current !== undefined && layout.moreSheet.some((item) => item.href === current);
+/**
+ * True when the open page is in the More sheet (one of its links, or the
+ * Settings link it draws), so the phone More button is current. Decided by
+ * openSheetPageLabel, the same answer the button's name is built from.
+ */
+export function isMoreSheetCurrent(
+  pathname: string,
+  layout: NavLayout,
+  extraHrefs: readonly string[],
+  settingsHref: string | null,
+): boolean {
+  return openSheetPageLabel(pathname, layout, extraHrefs, settingsHref) !== undefined;
 }
 
 /** The phone More button's accessible name when the open page is not in its sheet. */
@@ -84,8 +92,23 @@ export function moreButtonLabel(
   extraHrefs: readonly string[],
   settingsHref: string | null,
 ): string {
+  const open = openSheetPageLabel(pathname, layout, extraHrefs, settingsHref);
+  return open === undefined ? MORE_BUTTON_LABEL : `${MORE_BUTTON_LABEL}, you are on ${open}`;
+}
+
+/**
+ * The one decision behind the More button's mark and name: the label of the
+ * open page when it is one of the More sheet's links, or the Settings link the
+ * sheet draws (`settingsHref`, null when the role has none); otherwise undefined.
+ */
+export function openSheetPageLabel(
+  pathname: string,
+  layout: NavLayout,
+  extraHrefs: readonly string[],
+  settingsHref: string | null,
+): string | undefined {
   const current = currentNavHref(pathname, navHrefsFor(layout, extraHrefs));
-  if (current === undefined) return MORE_BUTTON_LABEL;
-  const open = current === settingsHref ? SETTINGS_LABEL : layout.moreSheet.find((item) => item.href === current)?.label;
-  return open ? `${MORE_BUTTON_LABEL}, you are on ${open}` : MORE_BUTTON_LABEL;
+  if (current === undefined) return undefined;
+  if (current === settingsHref) return SETTINGS_LABEL;
+  return layout.moreSheet.find((item) => item.href === current)?.label;
 }
