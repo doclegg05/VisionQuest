@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle, Lock, Sparkle, WarningCircle, ArrowRight } from "@phosphor-icons/react";
+import { CheckCircle, Clock, Lock, Sparkle, WarningCircle, ArrowRight } from "@phosphor-icons/react";
 import type { PathStep, PathStepKey } from "@/lib/progression/student-next-step";
 
 export interface PathToEmploymentProps {
@@ -19,7 +19,21 @@ export interface PathToEmploymentProps {
    * starts at the top of the viewport instead of a screen below it.
    */
   variant?: "full" | "compact";
+  /**
+   * The Goal step waits on the instructor (StudentNextStepResult). The card
+   * reads as waiting, not as a task. When absent, the current step's own flag
+   * decides, so a caller that passes only the steps still gets it.
+   */
+  waitingOnInstructor?: boolean;
 }
+
+const WAITING_ON_INSTRUCTOR = "Waiting on your instructor";
+
+/** The waiting link: outlined in the ink colour, not the filled primary. Tokens only. */
+const SECONDARY_CTA_CLASS =
+  "inline-flex min-h-[48px] shrink-0 self-start items-center justify-center gap-2 rounded-[var(--radius-md)] " +
+  "border-2 border-[var(--ink-strong)] bg-transparent px-5 py-2.5 text-sm font-semibold text-[var(--ink-strong)] " +
+  "transition-colors hover:bg-[var(--surface-muted)] md:self-auto";
 
 /**
  * A step's state as a sentence a person can read and a screen reader can
@@ -33,6 +47,7 @@ export interface PathToEmploymentProps {
  */
 export function stepStatusPhrase(step: PathStep, isCurrent: boolean): string {
   if (step.status === "blocked") return "Needs attention.";
+  if (isCurrent && step.waitingOnInstructor) return `${WAITING_ON_INSTRUCTOR}. You don't need to do anything now.`;
   if (isCurrent) return "This is your next step.";
 
   switch (step.status) {
@@ -60,9 +75,11 @@ export function PathToEmployment({
   actionLink,
   steps,
   variant = "full",
+  waitingOnInstructor,
 }: PathToEmploymentProps) {
   const currentIndex = steps.findIndex((step) => step.key === currentStepKey);
   const currentStep = currentIndex >= 0 ? steps[currentIndex] : undefined;
+  const isWaiting = waitingOnInstructor ?? currentStep?.waitingOnInstructor === true;
   const isBlockedNow = currentStep?.status === "blocked";
   const completedCount = steps.filter((step) => step.status === "complete").length;
 
@@ -83,8 +100,15 @@ export function PathToEmployment({
           {positionLabel && (
             <span className="block text-xs text-[var(--ink-muted)]">{positionLabel}</span>
           )}
-          <span className="block truncate text-sm font-semibold text-[var(--ink-strong)]">
-            {currentStep ? `Next: ${currentStep.label}` : "Next step"}
+          <span className="flex min-w-0 items-center gap-1 text-sm font-semibold text-[var(--ink-strong)]">
+            {isWaiting && <Clock size={16} weight="bold" aria-hidden="true" className="shrink-0" />}
+            <span className="truncate">
+              {currentStep
+                ? isWaiting
+                  ? `${currentStep.label}: ${WAITING_ON_INSTRUCTOR}`
+                  : `Next: ${currentStep.label}`
+                : "Next step"}
+            </span>
           </span>
           {isBlockedNow && (
             <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--badge-error-text)]">
@@ -143,6 +167,7 @@ export function PathToEmployment({
           const isComplete = step.status === "complete";
           const isLocked = step.status === "locked";
           const isBlocked = step.status === "blocked";
+          const isWaitingHere = isActive && isWaiting;
 
           return (
             <li key={step.key} className="flex flex-1 items-center">
@@ -156,8 +181,12 @@ export function PathToEmployment({
                 )}
 
                 <div
+                  data-testid={`step-circle-${step.key}`}
+                  data-icon={isComplete ? "check" : isBlocked ? "warning" : isWaitingHere ? "clock" : isLocked ? "lock" : "sparkle"}
                   className={`flex h-10 w-10 items-center justify-center rounded-full transition-all duration-300 ${
-                    isActive
+                    isWaitingHere
+                      ? "border-2 border-[var(--ink-strong)] bg-[var(--surface-raised)] text-[var(--ink-strong)]"
+                      : isActive
                       ? "animate-glow-pulse scale-105 bg-[var(--accent-strong)] text-[var(--on-accent)] shadow-md"
                       : isComplete
                         ? "bg-[var(--badge-success-bg)] text-[var(--badge-success-text)]"
@@ -171,6 +200,8 @@ export function PathToEmployment({
                     <CheckCircle size={20} weight="fill" />
                   ) : isBlocked ? (
                     <WarningCircle size={20} weight="fill" />
+                  ) : isWaitingHere ? (
+                    <Clock size={20} weight="bold" />
                   ) : isLocked ? (
                     <Lock size={16} />
                   ) : (
@@ -205,9 +236,22 @@ export function PathToEmployment({
       <div className="flex flex-col justify-between gap-5 border-t border-[var(--border)] pt-5 md:flex-row md:items-center">
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-[var(--badge-info-bg)] px-2 py-1 text-xs font-bold text-[var(--badge-info-text)]">
-              Do this next
-            </span>
+            {isWaiting ? (
+              <span
+                data-testid="next-step-badge"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface-muted)] px-2 py-1 text-xs font-bold text-[var(--ink-strong)]"
+              >
+                <Clock size={14} weight="bold" aria-hidden="true" />
+                {WAITING_ON_INSTRUCTOR}
+              </span>
+            ) : (
+              <span
+                data-testid="next-step-badge"
+                className="rounded-md bg-[var(--badge-info-bg)] px-2 py-1 text-xs font-bold text-[var(--badge-info-text)]"
+              >
+                Do this next
+              </span>
+            )}
             {isBlockedNow && (
               <span className="rounded-md bg-[var(--badge-error-bg)] px-2 py-1 text-xs font-bold text-[var(--badge-error-text)]">
                 Needs attention
@@ -232,7 +276,7 @@ export function PathToEmployment({
         <Link
           href={actionLink}
           data-testid="current-target-cta"
-          className="primary-button min-h-[48px] shrink-0 self-start px-5 py-2.5 text-sm md:self-auto"
+          className={isWaiting ? SECONDARY_CTA_CLASS : "primary-button min-h-[48px] shrink-0 self-start px-5 py-2.5 text-sm md:self-auto"}
         >
           <span>{actionLabel}</span>
           <ArrowRight size={16} weight="bold" aria-hidden="true" />
