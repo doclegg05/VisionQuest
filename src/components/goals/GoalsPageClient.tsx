@@ -682,7 +682,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       </div>
 
       {/* Main Board Label */}
-      <div className="pt-2 border-t border-[var(--border)]">
+      {/* The next-step card links here (/goals#goal-roadmap) while a goal waits on
+          the instructor. scroll-mt-28 keeps the heading below the phone's fixed top bar. */}
+      <div id="goal-roadmap" className="scroll-mt-28 pt-2 border-t border-[var(--border)]">
         <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Goal Roadmap</h2>
         <p className="text-sm text-[var(--ink-muted)]">
           Manage your monthly plans, weekly milestones, and checklist items here.
@@ -840,7 +842,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
 
                 {isMProposed && (
                   <div className="mt-2 callout text-xs text-[var(--ink-strong)]">
-                    <p className="font-semibold">Sage suggested this goal — ask your instructor to confirm it.</p>
+                    <p className="font-semibold">Sage wrote this goal down for you. Your instructor will look it over with you.</p>
                     <p className="mt-1">Not a good fit? You can remove it.</p>
                     <div className="mt-2 flex gap-2">
                       <button

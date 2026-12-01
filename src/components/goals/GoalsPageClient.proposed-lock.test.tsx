@@ -50,3 +50,19 @@ describe("GoalsPageClient proposed-goal toggles (F23 client)", () => {
     assert.ok(html.includes(PROPOSED_TOGGLE_HINT));
   });
 });
+
+describe("GoalsPageClient while a goal waits on the instructor (FS1)", () => {
+  it("says the instructor acts next on a proposed monthly goal", () => {
+    const html = render([goal("m1", "monthly", "Get my GED", { status: "proposed" })]);
+    assert.ok(html.includes("Sage wrote this goal down for you. Your instructor will look it over with you."));
+    assert.ok(!html.includes("ask your instructor to confirm it"), "the student is not told it is their move");
+  });
+
+  it("gives the goal list a stable anchor below the phone's fixed top bar", () => {
+    const html = render([goal("m1", "monthly", "Get my GED", { status: "proposed" })]);
+    const tag = html.match(/<[a-z]+[^>]*id="goal-roadmap"[^>]*>/)?.[0];
+    assert.ok(tag, "the next-step card links to /goals#goal-roadmap");
+    assert.ok(tag.includes("scroll-mt-28"), `the anchor clears the fixed top bar: ${tag}`);
+    assert.ok(html.indexOf('id="goal-roadmap"') < html.indexOf("Get my GED"), "the anchor sits above the goal list");
+  });
+});
