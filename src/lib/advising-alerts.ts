@@ -445,6 +445,9 @@ export function buildStudentAlertDescriptors({
     // FS10: every required step is complete and nobody has approved
     // orientation yet. Approval is what opens the rest of VisionQuest to the
     // student, so this is the instructor's to do. Gone once approved.
+    // With no required items at all this still fires, on purpose: under the
+    // orientation lock every student waits for an approval, and nobody would
+    // be told otherwise.
     if (
       !signals.orientationApprovedAt &&
       orientationStatus.orientationChecklist.completedRequired >= orientationStatus.orientationChecklist.totalRequired

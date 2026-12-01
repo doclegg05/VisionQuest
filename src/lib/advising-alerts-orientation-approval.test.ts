@@ -91,6 +91,14 @@ describe("orientation_ready_for_approval", () => {
     assert.ok(types(alerts).includes("orientation_verification_pending"));
   });
 
+  // Decided on purpose (FS10): under the orientation lock every student waits
+  // for an approval, so with nothing required the alert still fires.
+  // Otherwise those students would be locked with no instructor told.
+  it("is raised when the program has no required items at all", () => {
+    const none = { totalRequired: 0, completedRequired: 0, incompleteRequired: [], pendingVerification: [] };
+    assert.ok(readyAlert(alertsFor({ orientationChecklist: none })));
+  });
+
   it("is never shown to the student", () => {
     assert.equal((STUDENT_VISIBLE_ALERT_TYPES as readonly string[]).includes("orientation_ready_for_approval"), false);
   });
