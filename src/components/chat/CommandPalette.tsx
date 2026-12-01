@@ -31,6 +31,11 @@ export function CommandPalette({
   // Reset highlight when matches change
   const safeHighlightIndex = Math.min(highlightIndex, Math.max(0, matches.length - 1));
 
+  // Keep the keyboard highlight in view as it moves through a list longer than its box.
+  useEffect(() => {
+    if (open) listRef.current?.children[safeHighlightIndex]?.scrollIntoView({ block: "nearest" });
+  }, [open, safeHighlightIndex]);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -58,7 +63,8 @@ export function CommandPalette({
 
   return (
     <div
-      className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] shadow-[0_24px_64px_rgba(0,19,63,0.18)] backdrop-blur-md"
+      // On a phone the list sits in the page above the box, so the page scrolls and nothing is cut (SH3).
+      className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl border max-md:static max-md:mb-1 max-md:basis-full max-md:shadow-none border-[var(--border)] bg-[var(--surface-raised)] shadow-[0_24px_64px_rgba(0,19,63,0.18)] backdrop-blur-md"
       role="dialog"
       aria-label="Sage command palette"
     >
@@ -82,7 +88,7 @@ export function CommandPalette({
               onMouseEnter={() => setHighlightIndex(i)}
               onClick={() => onSelect(cmd)}
               className={cn(
-                "flex cursor-pointer items-baseline gap-3 px-4 py-2.5 text-sm",
+                "flex cursor-pointer items-baseline gap-3 px-4 py-2.5 text-sm max-md:min-h-11 max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-0.5",
                 i === safeHighlightIndex
                   ? "bg-[var(--surface-interactive-hover)] text-[var(--ink-strong)]"
                   : "text-[var(--ink-strong)]",
@@ -92,13 +98,21 @@ export function CommandPalette({
                 {cmd.slash}
               </span>
               <span className="font-medium">{cmd.label}</span>
-              <span className="truncate text-xs text-[var(--ink-muted)]">
+              <span className="min-w-0 truncate text-xs text-[var(--ink-muted)] max-md:whitespace-normal">
                 {cmd.description}
               </span>
             </li>
           ))}
         </ul>
       )}
+      {/* A phone has no Escape key, so the list closes from a button; focus goes back to the box (SH3). */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="min-h-11 w-full border-t border-[var(--border)] px-4 text-sm font-semibold text-[var(--ink-strong)] hover:bg-[var(--surface-interactive)] md:hidden"
+      >
+        Close
+      </button>
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { determineStage } from "@/lib/sage/stage";
 import { startGoalChecks } from "./goal-polling";
 import { runExclusive, shouldFocusRetry, type ChatMessage, type FailedTurn } from "./failed-turn";
 import { useSendAbort } from "./send-abort";
+import { useLogScroll } from "./log-scroll";
 import { postChatMessage, startOptimisticGreeting } from "./send-request";
 import { finishedTurn, messagesAfterSendError } from "./send-turn";
 import { createTurnRecorder, type SentSoFar } from "./turn-recorder";
@@ -252,9 +253,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     };
   }, [waitingForWord, sendCount]);
 
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, []);
+  // Follows the newest content: jumps on open, goes to the end on a send, else follows a reader at the end (log-scroll.ts).
+  const { scrollToBottom, jumpNext, sendNext } = useLogScroll(logRef, messages.length > 0);
 
   const refreshConversationList = useCallback(() => {
     setConversationRefreshKey((prev) => prev + 1);
@@ -273,6 +273,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       if (res.ok) {
         const data = await res.json();
         setConversationId(id);
+        jumpNext();
         setMessages(
           data.messages.map((m: { id: string; role: string; content: string }) => ({
             id: m.id,
@@ -287,7 +288,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       console.error("Failed to load conversation:", err instanceof Error ? err.message : "Unknown error");
     }
     setShowSidebar(false);
-  }, [role, beginGoalsRead]);
+  }, [role, beginGoalsRead, jumpNext]);
 
   useEffect(() => {
     scrollToBottom();
@@ -354,6 +355,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, []);
 
   const startNewChat = () => {
+    jumpNext(); // The empty chat opens at its top, on the starter chips (log-scroll.ts).
     receiptGuardRef.current.changeView();
     greetingGenerationRef.current++;
     setConversationId(null);
@@ -377,6 +379,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
     // A Try again from an earlier turn never stays on screen past a new send.
     setFailedTurn(null);
+    sendNext(); // The reader's own send always goes to the end (log-scroll.ts).
     // B2: loading shows at once, before any network call. A Try again
     // answers the message already on screen, so it adds no new bubble.
     if (!isRetry) setMessages((prev) => [...prev, { id: `temp-${Date.now()}`, role: "user", content: text }]);
@@ -390,7 +393,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       const isCurrent = () => greetingGenerationRef.current === greetingGeneration;
       startOptimisticGreeting({ opener: requestedStageOpener, deriveStage: deriveStageFromGoals, isCurrent, show: setOptimisticGreeting });
     }
-  }, [conversationId, messages.length, role, localProvider, requestedStageOpener, deriveStageFromGoals]);
+  }, [conversationId, messages.length, role, localProvider, requestedStageOpener, deriveStageFromGoals, sendNext]);
 
   /**
    * Sets the conversation a send's events name, and refreshes the list once
@@ -537,12 +540,12 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, [showSidebar]);
 
   return (
-    <div className="relative flex min-h-[70dvh] overflow-hidden rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-area-bg)] md:h-[72vh] md:min-h-[42rem]">
+    <div className="relative flex overflow-hidden rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-area-bg)] max-md:grow max-md:basis-0 max-md:overflow-clip md:h-[72vh] md:min-h-[min(42rem,calc(100dvh-3rem))]">
       <div
         ref={sidebarRef}
         id="sage-conversations"
-        className={`absolute z-40 h-full w-[min(17.5rem,calc(100vw-1.5rem))] transition-transform md:relative md:w-[17.5rem]
-          ${showSidebar ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
+        className={`absolute z-40 h-full w-[min(17.5rem,calc(100vw-1.5rem))] transition-[transform,visibility] md:relative md:w-[17.5rem]
+          ${showSidebar ? "translate-x-0" : "invisible -translate-x-full md:visible md:translate-x-0"}`}
       >
         <ConversationList
           onSelect={loadConversationById}
@@ -558,7 +561,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--chat-area-bg)]">
-        <div className="flex items-center gap-3 border-b border-[var(--chat-panel-border)] bg-[var(--chat-header-bg)] px-4 py-2.5 backdrop-blur">
+        <div className="flex items-center gap-3 border-b border-[var(--chat-panel-border)] bg-[var(--chat-header-bg)] px-4 py-0 backdrop-blur md:py-2.5">
           <button
             onClick={() => setShowSidebar(!showSidebar)}
             type="button"
@@ -577,7 +580,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </div>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--ink-strong)]">Sage</p>
-            <p className="text-xs text-[var(--ink-muted)]">Your SPOKES coach</p>
+            <p className="text-xs text-[var(--ink-muted)] max-md:hidden">Your SPOKES coach</p>
           </div>
           <Link
             href="/about-sage"
@@ -587,11 +590,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </Link>
         </div>
 
-        <div ref={logRef} className="flex-1 overflow-y-auto px-4 py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
+        <div ref={logRef} className={`min-h-0 flex-1 overflow-y-auto px-4 py-2 max-md:basis-0 md:py-5 ${messages.length > 0 ? "max-md:min-h-[8rem]" : "max-md:min-h-[3.75rem]"}`} role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
           <div className="mx-auto max-w-3xl space-y-5">
             {messages.length === 0 && !isLoading && (
-              <div className="mt-16 text-center text-[var(--ink-muted)]">
-                <div className="mx-auto mb-5 flex justify-center">
+              <div className="flex flex-col text-center text-[var(--ink-muted)] md:mt-16">
+                <div className="mx-auto mb-5 hidden justify-center md:flex">
                   <BrandLockup
                     size="md"
                     title="VisionQuest"
@@ -599,11 +602,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                     align="center"
                   />
                 </div>
-                <p className="font-display text-3xl text-[var(--ink-strong)] sm:text-4xl">Chat with Sage</p>
+                <p className="hidden font-display text-4xl text-[var(--ink-strong)] md:block">Chat with Sage</p>
                 <p className="mx-auto mt-3 max-w-md text-sm leading-6">
                   Ask about goals, forms, next steps, or what feels stuck — Sage stays with you in this chat.
                 </p>
-                <div className="mt-8">
+                <div className="max-md:order-first md:mt-8">
                   {/* A chip starts the sentence; the student finishes it and presses Send (FS5). */}
                   <StarterChips role={role} onSelect={(prefill) => messageBoxRef.current?.fill(prefill)} />
                 </div>
