@@ -88,7 +88,7 @@ export function CommandPalette({
               onMouseEnter={() => setHighlightIndex(i)}
               onClick={() => onSelect(cmd)}
               className={cn(
-                "flex cursor-pointer items-baseline gap-3 px-4 py-2.5 text-sm",
+                "flex cursor-pointer items-baseline gap-3 px-4 py-2.5 text-sm max-md:min-h-11 max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-0.5",
                 i === safeHighlightIndex
                   ? "bg-[var(--surface-interactive-hover)] text-[var(--ink-strong)]"
                   : "text-[var(--ink-strong)]",
@@ -98,13 +98,21 @@ export function CommandPalette({
                 {cmd.slash}
               </span>
               <span className="font-medium">{cmd.label}</span>
-              <span className="truncate text-xs text-[var(--ink-muted)]">
+              <span className="min-w-0 truncate text-xs text-[var(--ink-muted)] max-md:whitespace-normal">
                 {cmd.description}
               </span>
             </li>
           ))}
         </ul>
       )}
+      {/* A phone has no Escape key, so the list closes from a button; focus goes back to the box (SH3). */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="min-h-11 w-full border-t border-[var(--border)] px-4 text-sm font-semibold text-[var(--ink-strong)] hover:bg-[var(--surface-interactive)] md:hidden"
+      >
+        Close
+      </button>
     </div>
   );
 }

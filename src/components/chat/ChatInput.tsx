@@ -338,7 +338,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
         )}
         {uploadError && <UploadError message={uploadError} />}
         {/* A phone has one row for the box and its buttons, so upload news goes above it (SH3). */}
-        {uploadStatus && <p role="status" className="mb-1 px-1 text-xs text-[var(--ink-muted)] md:hidden">{uploadStatus}</p>}
+        {/* Always in the page and empty when idle, so a screen reader announces each change (SH3). */}
+        <p role="status" className="px-1 text-xs text-[var(--ink-muted)] not-empty:mb-1 md:hidden">{uploadStatus ?? ""}</p>
         <input
           ref={fileInputRef}
           type="file"
@@ -352,7 +353,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
         <div
           className={[
             // On a phone the box, Upload and Send share one row (SH3); the button row's own box steps aside.
-            // The buttons wrap under the box only when it would be narrower than 4rem (large text, staff).
+            // The buttons move under the box, as one group, only when the box would be narrower than 8rem.
             "relative flex flex-col overflow-visible rounded-2xl border bg-[var(--chat-panel-bg)] max-md:flex-row max-md:flex-wrap max-md:items-end max-md:justify-end max-md:gap-1 max-md:pb-1 max-md:pr-1",
             "shadow-[0_8px_28px_rgba(0,19,63,0.08)] transition-[box-shadow,border-color] duration-200",
             focused
@@ -370,7 +371,10 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             role={role}
             commands={serverCommands}
             onSelect={handleSelectCommand}
-            onClose={() => setPaletteOpen(false)}
+            onClose={() => {
+              setPaletteOpen(false);
+              textareaRef.current?.focus();
+            }}
           />
 
           <textarea
@@ -406,7 +410,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             ].join(" ")}
           />
 
-          <div className={["flex items-center gap-2 max-md:contents", compact ? "px-2 pb-2" : "px-3 pb-2.5"].join(" ")}>
+          <div className={["flex items-center gap-2 max-md:shrink-0 max-md:p-0", compact ? "px-2 pb-2" : "px-3 pb-2.5"].join(" ")}>
             {canAttachFiles && <button
               onClick={handleFileButton}
               disabled={disabled || uploading}

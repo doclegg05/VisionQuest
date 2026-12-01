@@ -38,7 +38,7 @@ export function ChatPageFrame({ eyebrow, title, description, phoneNote, children
   return (
     <div
       data-chat-page=""
-      className="page-shell page-shell-wide max-md:flex max-md:grow max-md:basis-0 max-md:flex-col max-md:px-3! max-md:pt-2! max-md:pb-0!"
+      className="page-shell page-shell-wide max-md:flex max-md:grow max-md:basis-0 max-md:flex-col max-md:px-2! max-md:pt-2! max-md:pb-0!"
     >
       <div className="max-md:sr-only [@media(max-height:32rem)]:sr-only">
         <PageIntro eyebrow={eyebrow} title={title} description={description} />

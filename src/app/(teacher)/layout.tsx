@@ -37,7 +37,7 @@ export default async function TeacherLayout({
           {session.demoAccount === "instructor" && (
             // The guide in one line, drawn only above the chat on a phone, where the full guide is not (globals.css).
             <p data-demo-note="" className="hidden px-4 pt-2 text-xs text-[var(--ink-muted)]">
-              Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute.
+              Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute, so send once and wait.
             </p>
           )}
           {children}

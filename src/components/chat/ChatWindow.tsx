@@ -253,8 +253,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     };
   }, [waitingForWord, sendCount]);
 
-  // Moves the log itself, then brings the message box on screen; jumps when chat opens (log-scroll.ts).
-  const { scrollToBottom, jumpNext } = useLogScroll(logRef);
+  // Follows the newest content: jumps on open, goes to the end on a send, else follows a reader at the end (log-scroll.ts).
+  const { scrollToBottom, jumpNext, sendNext } = useLogScroll(logRef, messages.length > 0);
 
   const refreshConversationList = useCallback(() => {
     setConversationRefreshKey((prev) => prev + 1);
@@ -378,6 +378,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
     // A Try again from an earlier turn never stays on screen past a new send.
     setFailedTurn(null);
+    sendNext(); // The reader's own send always goes to the end (log-scroll.ts).
     // B2: loading shows at once, before any network call. A Try again
     // answers the message already on screen, so it adds no new bubble.
     if (!isRetry) setMessages((prev) => [...prev, { id: `temp-${Date.now()}`, role: "user", content: text }]);
@@ -391,7 +392,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       const isCurrent = () => greetingGenerationRef.current === greetingGeneration;
       startOptimisticGreeting({ opener: requestedStageOpener, deriveStage: deriveStageFromGoals, isCurrent, show: setOptimisticGreeting });
     }
-  }, [conversationId, messages.length, role, localProvider, requestedStageOpener, deriveStageFromGoals]);
+  }, [conversationId, messages.length, role, localProvider, requestedStageOpener, deriveStageFromGoals, sendNext]);
 
   /**
    * Sets the conversation a send's events name, and refreshes the list once
