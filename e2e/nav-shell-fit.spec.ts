@@ -72,6 +72,10 @@ interface ShellOptions {
   /** Root font size in percent, standing in for a raised browser text size. */
   textScale?: number;
   name?: string;
+  /** Student orientation finished (the default) or not. Unfinished puts Orientation in the main menu. */
+  oriented?: boolean;
+  /** Student nav phase. An unfinished orientation means phase 1 or 2 in the app (computeNavPhase). */
+  phase?: 1 | 2 | 3;
 }
 
 function shell(theme: Theme, textScale: number): string {
@@ -95,7 +99,13 @@ async function open(page: Page, opts: ShellOptions): Promise<void> {
     }
     return route.fulfill({ contentType: "text/html", body: shell(theme, textScale) });
   });
-  const query = new URLSearchParams({ role: opts.role, path: opts.path, name: opts.name ?? LONG_NAME, phase: "3", oriented: "1" });
+  const query = new URLSearchParams({
+    role: opts.role,
+    path: opts.path,
+    name: opts.name ?? LONG_NAME,
+    phase: String(opts.phase ?? 3),
+    oriented: opts.oriented === false ? "0" : "1",
+  });
   await page.goto(`${ORIGIN}/?${query}`);
   await page.waitForSelector("aside[aria-label='Main navigation']", { state: "attached" });
   // Logos must have their real size, and fonts must be in, before anything is measured.
@@ -424,4 +434,65 @@ test("sidebar scroll cue: shown while a student's list runs past the bottom, gon
     el.scrollTop = el.scrollHeight;
   });
   await expect.poll(async () => (await measureSidebar(page)).cue).toBe(false);
+});
+
+// Orientation unfinished: the menu every new student sees (FS7 puts Orientation third in the
+// main menu, so it leads the More sheet). Run at the narrowest phone and the largest text size
+// above. computeNavPhase keeps an unoriented student below phase 3, so these use phase 2, the
+// longest list such a student can have.
+const UNORIENTED = { role: "student", oriented: false, phase: 2 } as const;
+const NARROWEST_PHONE = PHONE_WIDTHS[0];
+
+for (const textScale of [100, 150]) {
+  test(`orientation unfinished, phone top bar at ${NARROWEST_PHONE}px with text at ${textScale}%: nothing is drawn over anything`, async ({ page }) => {
+    await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/orientation", textScale });
+    expectBarSound(await measureTopBar(page), `unoriented ${NARROWEST_PHONE}px at ${textScale}%`);
+  });
+
+  test(`orientation unfinished, More sheet at ${NARROWEST_PHONE}px with text at ${textScale}%: Orientation is the first link and every link fits`, async ({ page }) => {
+    await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/dashboard", textScale });
+    await page.getByRole("button", { name: "More navigation options" }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    const links = sheet.getByRole("link");
+    await expect(links.first()).toHaveText("Orientation");
+    await expect(links.first()).toHaveAttribute("href", "/orientation");
+    const sheetBox = await sheet.boundingBox();
+    expect(sheetBox, "the sheet is measured").toBeTruthy();
+    expect(sheetBox!.x, "the sheet starts on screen").toBeGreaterThanOrEqual(0);
+    expect(sheetBox!.x + sheetBox!.width, "the sheet ends on screen").toBeLessThanOrEqual(NARROWEST_PHONE + 0.5);
+    for (const link of await links.all()) {
+      const box = await link.boundingBox();
+      const label = (await link.textContent())?.trim() ?? "";
+      expect(box, `${label}: measured`).toBeTruthy();
+      expect(box!.height, `${label}: height`).toBeGreaterThanOrEqual(44);
+      expect(box!.x, `${label}: inside the sheet`).toBeGreaterThanOrEqual(sheetBox!.x - 0.5);
+      expect(box!.x + box!.width, `${label}: inside the sheet`).toBeLessThanOrEqual(sheetBox!.x + sheetBox!.width + 0.5);
+    }
+  });
+
+  test(`orientation unfinished, sidebar at 1280x800 with text at ${textScale}%: Orientation is third and the last item is reachable`, async ({ page }) => {
+    await open(page, { ...UNORIENTED, width: 1280, height: 800, path: "/dashboard", textScale });
+    const nav = page.locator("aside[aria-label='Main navigation'] nav");
+    await expect(nav.locator("a").nth(2)).toHaveText("Orientation");
+    await expect(nav.locator("a", { hasText: "Orientation" })).toHaveCount(1);
+    const before = await measureSidebar(page);
+    expect(before.lastLabel).toBe("Help");
+    expectInside(before.nav, before.aside, "the nav sits inside the sidebar");
+    await nav.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const scrolled = await measureSidebar(page);
+    expectInside(scrolled.last, scrolled.nav, "the last item after scrolling");
+  });
+}
+
+// On a sheet page the phone More button is the "you are here" tab, as it is for staff.
+test(`orientation unfinished, on Orientation at ${NARROWEST_PHONE}px: the More button is marked current`, async ({ page }) => {
+  await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/orientation" });
+  const more = page.getByRole("button", { name: "More navigation options" });
+  await expect(more.locator("span")).toHaveClass(/text-success/);
+  await expect(more.locator("div.rounded-full")).toHaveCount(1);
+  await more.click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Orientation" })).toHaveAttribute("aria-current", "page");
 });
