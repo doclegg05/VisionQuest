@@ -12,7 +12,7 @@ VisionQuest stores personal data about adults in a public-assistance workforce p
 
 | Data class | Where it lives | Proposed retention | At expiry |
 |---|---|---|---|
-| Account & profile (name, email, credentials, MFA) | `Student` row | 12 months after program exit `PROPOSED 2026-09-07` | Anonymize (keep row for referential integrity; strip name/email/credentials) |
+| Account & profile (name, email, credentials, MFA, orientation approval) | `Student` row and its `OrientationApproval` row | 12 months after program exit `PROPOSED 2026-09-07` | Anonymize (keep row for referential integrity; strip name/email/credentials) |
 | Goals & progression (goals, XP, progression events) | `Goal`, `Progression`, `ProgressionEvent` | Grant-required outcome-reporting period `PROPOSED 2026-09-07` | Anonymize into aggregate outcome records, then purge row-level data |
 | Chat transcripts (Sage conversations) | `Conversation`, `Message` | 3 years after last activity `PROPOSED 2026-09-07` | Purge |
 | Uploaded documents & signed compliance forms | `FileUpload`, `FormSubmission`, `FormResponse` + Supabase Storage | 3 years after last activity `PROPOSED 2026-09-07` | Purge after export (signed forms go in the export bundle first) |
@@ -26,6 +26,8 @@ VisionQuest stores personal data about adults in a public-assistance workforce p
 | SMS consent record | `NotificationPreference.smsConsentAt` / `.smsRevokedAt` | 3 years after revocation `PROPOSED 2026-09-07` | Purge with the row |
 | Rate-limit rows (security counters, not student data) | `RateLimitEntry` | 30 days `PROPOSED 2026-09-07` | Purge (see `scripts/retention-purge.mjs` — automated, dry-run by default) |
 | Failed AI extractions (dead-letter queue for teacher review) | `FailedExtraction` | 90 days `PROPOSED 2026-09-07` | Purge (see `scripts/retention-purge.mjs` — automated, dry-run by default) |
+
+The orientation approval (FS10) is part of the student record: one `OrientationApproval` row per student (who approved, when, and whether it came from an instructor, the backfill, a seed or demo creation), mirrored in `Student.orientationApprovedAt`. It is kept and removed with the `Student` row, and deleting the student deletes it. The audit row the approve action writes holds ids and the approver's role only. It is a staff audit log, so it is kept for the audit-log period and outlives the approval.
 
 "Program exit" = the student's `offboardedAt` timestamp (set by the offboarding flow below). These durations are also recorded machine-readably in `config/retention-policy.json`, which `scripts/retention-purge.mjs` reads and a unit test (`src/lib/retention-purge.test.ts`) checks against this table so the two cannot silently drift apart.
 

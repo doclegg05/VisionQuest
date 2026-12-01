@@ -107,6 +107,7 @@ const ACCOUNT_STEPS: readonly DeleteStep[] = [
   own("Progression", "studentId"), // L284 Cascade
   own("ProgressionEvent", "studentId"), // L300 Cascade
   own("OrientationProgress", "studentId"), // L352 Cascade
+  own("OrientationApproval", "studentId"), // Cascade (FS10). Its trigger clears the student's mirror column first
   own("PortfolioItem", "studentId"), // L579 Cascade
   own("ResumeData", "studentId"), // L591 Cascade
   own("ResumeVersion", "studentId"), // L616 Cascade
@@ -279,6 +280,7 @@ export const GUARDED_REFS: readonly GuardedRef[] = [
   guard("SageInsight", "dismissedBy", ofUnmarkedStudent),
   guard("SagePanel", "dismissedBy", ofUnmarkedStudent),
   guard("OrientationProgress", "verifiedBy", ofUnmarkedStudent),
+  guard("OrientationApproval", "approvedById", ofUnmarkedStudent), // NoAction (FS10): blocks the delete
   guard("Certification", "verifiedBy", ofUnmarkedStudent),
   guard("CertRequirement", "verifiedBy", through({ certification: { student: UNMARKED } })),
   guard("StudentAlert", "snoozedBy", ofUnmarkedStudent),

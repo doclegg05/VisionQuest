@@ -630,6 +630,15 @@ export async function generateStudentArchive(
           item: { select: { label: true } },
         },
       },
+      // FS10: who approved the orientation and when, or which backfill,
+      // seed or demo path recorded it.
+      orientationApproval: {
+        select: {
+          source: true,
+          approvedAt: true,
+          approvedBy: { select: { displayName: true } },
+        },
+      },
       // Digital form answers (distinct from the signed-PDF FormSubmission
       // rows already exported above as files).
       formResponses: {
@@ -1097,11 +1106,13 @@ export async function generateStudentArchive(
   addJsonSection("hidden-jobs.json", "hidden_job", student.hiddenJobs);
   addJsonSection("wagers.json", "wager", student.wagers);
 
-  // 15. Advising — tasks, appointments, event sign-ups, orientation checklist.
+  // 15. Advising — tasks, appointments, event sign-ups, orientation checklist
+  // and its approval.
   addJsonSection("tasks.json", "student_task", student.assignedTasks);
   addJsonSection("appointments.json", "appointment", student.appointments);
   addJsonSection("event-registrations.json", "event_registration", student.eventRegistrations);
   addJsonSection("orientation-progress.json", "orientation_progress", student.orientationProgress);
+  addJsonSection("orientation-approval.json", "orientation_approval", student.orientationApproval);
 
   // 16. Digital form answers (distinct from the signed-PDF FormSubmission
   // rows already exported above under forms/).

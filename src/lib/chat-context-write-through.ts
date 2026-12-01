@@ -130,6 +130,10 @@ const STUDENT_SCOPED_MODEL_LIST: readonly Prisma.ModelName[] = [
   // Which class the dashboard reads Ready-to-Work applicability from
   // (src/lib/dashboard/readers.ts). Rare staff writes.
   "StudentClassEnrollment",
+  // FS10: an orientation approval changes what the student may open, and the
+  // context Sage and the student gates build from orientation must not wait
+  // out a TTL to see it. One write per student, ever.
+  "OrientationApproval",
 ];
 
 /**
