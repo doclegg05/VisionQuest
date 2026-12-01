@@ -84,6 +84,45 @@ The page reached at `/dashboard` is called "Home" everywhere a student reads its
 
 **Proved by.** Route tests: a locked student gets the refusal from chat, goals, portfolio, career and jobs routes, and a normal answer from orientation, forms and settings routes. A layout test covers the redirect. A test walks the route tree and fails when a student route is in neither list. The first-day spec ends with an instructor approving and the student reaching home. `sec-spec` reviews the gate, and no finding is open at merge.
 
+**Scout report, 2026-12-01.** What the code does today, read on the FS7 branch.
+
+- Completion is a milestone, not an approval. `src/app/api/orientation/complete/route.ts` checks only that every required item has a completed row, and a student may call it for themselves. An instructor's last "confirm" calls it too (`src/components/teacher/StudentDetail.tsx:317-349`). It sets `orientationComplete` inside the JSON text of `Progression.state`. Nothing records who approved, and nothing sets the flag back.
+- Eight checklist items need an instructor to confirm them: the class schedule, accommodations, both TABE items, the career interest assessment, the private interview, "Set up your Sage profile" and the release of information. A student can finish the rest alone, ten of them after signing a form. Instructors confirm one item at a time on the student's Progress tab (`#orientation-review`). No whole-orientation approval exists.
+- The database lets a student write their own `Student`, `Progression` and `OrientationProgress` rows (each policy is `FOR ALL` on the student's own row). An approval kept in any of them could be written from the student's own database context.
+- The student layout cannot be the gate. It has no path to compare, it does not run again when a student follows a link inside the app, and Career, Learning and Resources read their data in the page itself. No student page lives outside it except the notice, recovery and password screens.
+- `withAuth` (`src/lib/api-error.ts:178`) has no student branch today and admits every role. `src/app/api/forms/download/route.ts` uses neither wrapper.
+- The forced password change is the shape to copy: one allow list, default deny, one refusal code and sentence, and a test that walks the route tree (`src/lib/password-change-gate.ts`). Its enforcement point cannot be copied. It runs in the proxy from a signed claim, and an approval arrives in the middle of the student's session from someone else's.
+- A satisfied gate is already read this way: `src/lib/dashboard/student-gates.ts` reads an unmet gate on every request and keeps only a met one, for ten minutes.
+- Help shows no 988 line and names no instructor. Its two links go to Appointments and to Sage, which the lock closes. With chat closed, nothing else in the app shows crisis resources.
+- Every seeded student would be locked: the e2e seed, the benchmark cohort, the developer preview seed and the demo students made on demand. Fourteen browser specs sign in as one of them.
+- The `orientation_not_started` alert treats "has a goal" as started (`src/lib/advising-alerts.ts:305`), so it would fire for every new student once goals are locked.
+
+**Build design.** It follows the scout's report. Security and database review read this design before the build starts, and the built change again after.
+
+1. Where the approval lives. A new table, `OrientationApproval`: one row per student, with the student, the staff member who approved, the time, and a source (`instructor`, `backfill`, `seed`, `demo`). Its row-level policies let a student read their own row and write nothing. A teacher reads and inserts rows for the students they manage, and only with themselves as the approver. An admin does the same for anyone. The app's database role cannot update or delete a row. A row is the approval, so "approved with no approver on record" can only be a backfill, seed or demo row, and says so.
+2. The approve action. One new staff route under `/api/teacher/students/[id]/`. It validates the id, runs `assertStaffCanManageStudent`, applies the same required-items rule as the completion route (the rule moves to one shared function), awards the completion milestone if it was never awarded, inserts the row from the instructor's own database context, writes an audit row, and awaits the alert sync as other staff writes do. Calling it twice returns the first approval. It is listed in the demo instructor policy the same way confirming a step is. The button sits on the Progress tab's orientation review, next to the steps the instructor already confirms, and is enabled when every required item is complete.
+3. One rule file, `src/lib/orientation-gate.ts`, with no database import. It holds the pages open to a locked student, the API routes open to them as `"<METHOD> <pattern>"`, the refusal code `ORIENTATION_APPROVAL_REQUIRED`, and one sentence: "Finish orientation first. Your instructor will open the rest of VisionQuest."
+4. The read. `readOrientationApproved(session)`, kept only once true, in the shape of `student-gates.ts`. An approval reaches the student on their next request.
+5. The API gate. In `withAuth` and in `withRegistry`, for `role === "student"` only. A locked student gets a 403 with the code and the sentence from any route not on the open list. A failed read refuses. The open list is the least the open pages call: the orientation routes, forms sign, status, upload and download, the settings routes, notification preferences, the work profile, the welcome tour's completion, and what the page frame calls on every page (progression read and daily check-in, the notification list and stream, reading and ending the session). Chat, goals, mood, portfolio, resume, jobs, documents, files, appointments and the rest are closed.
+6. The page gate. A guard, `requireOrientationApproval()`, is the first call in every closed page. It sends a locked student to `/welcome` until the tour is done and to `/orientation` after. The layout works out "locked" once for the menu.
+7. The menu. A locked mode: Orientation, Help, Settings and Log out. No Sage button and no mini chat.
+8. Help. The 988 block from `src/lib/chat/crisis-resource-blocks.ts` sits at the top for every student, locked or not. Below it, the name of the student's instructor. The links to Appointments and Sage are hidden while locked.
+9. The queue. A new alert type, `orientation_ready_for_approval`, in the Follow-up group, raised when every required item is complete and no approval exists. Students never see it. `orientation_not_started` stops reading goals.
+10. Words. The wizard's last screen and the tour's first stop both say that the instructor opens the rest of VisionQuest.
+11. Students already through orientation. The migration inserts a `backfill` row for each student whose stored state says orientation is complete, and tolerates state text that is not valid JSON. Every one of those students had their eight instructor items confirmed by an instructor, because the completion route requires it.
+12. Seeds. The e2e seed (except the day-one student), the benchmark cohort, the developer preview seed, and demo student creation and reset each write an approval row with source `seed` or `demo`.
+13. The student archive gains a section for the new table (`src/lib/student-archive.ts`), which the offboarding benchmark requires.
+14. Subtract. A locked student can no longer see home, so the waiting state FS7 drew on home's Orientation step has no reader. Remove it if the build confirms that, and keep the instructor's "waiting for you" line.
+
+**Proved by, added by the scout.** A test walks `src/app/(student)` and fails when a page is neither on the open list nor calls the guard. A database test in CI shows that a student's context cannot insert, update or delete an approval row, and that a teacher can insert only for a student they manage and only as themselves. Route tests mock `@/lib/db`, never the gate. A test shows an approval reaching the student's next request. Every spec in the scout's list still signs in.
+
+**Open for Britt.**
+
+- The new table and its backfill, named here as the line above requires. Nothing merges before Britt has seen it.
+- "Set up your Sage profile" is a required orientation item whose text tells the student to introduce themselves to Sage and set first goals. Both are closed until approval. Recommended: make it the first thing after approval instead of an orientation item. The build leaves the item's text alone until Britt decides, and an instructor can still confirm it as today.
+- Help names the instructor and says to talk to them in class. It shows no email or phone number unless Britt wants one.
+- An approval cannot be undone in the app in this task.
+
 ## FS11: the career interest assessment feeds the Education and Career Plan
 
 **For the student and instructor.** The assessment tells the student about their interests. What it finds is already in the plan when they open it, so nothing is copied by hand (V1, V7a).
