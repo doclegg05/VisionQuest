@@ -90,5 +90,7 @@ describe("the chat page frame (SH3)", () => {
       const main = mainClasses(read(layout));
       assert.ok(harness.includes(`"${main}"`), `the harness carries ${layout}'s main classes: ${main}`);
     }
+    const note = /<p data-demo-note=""[^>]*>\s*([^<]+?)\s*<\/p>/.exec(read("src/app/(teacher)/layout.tsx"))?.[1];
+    assert.ok(note && harness.includes(note), `the harness repeats the demo note: ${note}`);
   });
 });
