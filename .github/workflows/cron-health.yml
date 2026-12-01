@@ -3,8 +3,12 @@ name: Cron Health
 # Nightly read-only check of the scheduled layer: the twelve Supabase pg_cron
 # jobs and the BackgroundJob queue they drain (scripts/cron-health-check.mjs).
 #
-# Needs the CRON_CHECK_DATABASE_URL repository secret, a postgres-role
-# connection string (docs/plans/pg-cron-setup-runbook.md, "Repair, 2026-09").
+# Needs the CRON_CHECK_DATABASE_URL secret of the `cron-health` environment:
+# the connection string of vq_cron_monitor, a role whose only grant is
+# EXECUTE on monitoring.cron_health() (MON2; docs/plans/pg-cron-setup-runbook.md,
+# "Monitor role, 2026-12"). The environment admits only `main`, so a workflow
+# pushed on another branch cannot read the key. This repository is public:
+# the check prints no host or database name, and nothing here echoes the key.
 # Without it the check cannot run: fail explicitly with an error and a step
 # summary so an unconfigured monitor cannot appear healthy. A check that goes
 # silent when unconfigured is the failure mode the catalog-drift job in
@@ -21,10 +25,11 @@ permissions:
 jobs:
   cron-health:
     runs-on: ubuntu-latest
+    environment: cron-health
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -39,12 +44,12 @@ jobs:
           CRON_CHECK_DATABASE_URL: ${{ secrets.CRON_CHECK_DATABASE_URL }}
         run: |
           if [ -z "$CRON_CHECK_DATABASE_URL" ]; then
-            echo "::error::CRON_CHECK_DATABASE_URL repository secret is not set; the scheduled-layer health check did not run."
+            echo "::error::CRON_CHECK_DATABASE_URL is not set in the cron-health environment; the scheduled-layer health check did not run."
             {
               echo "## Scheduled-layer health check: NOT RUN"
               echo
-              echo "The repository secret \`CRON_CHECK_DATABASE_URL\` is not set, so nothing was checked."
-              echo "Set it to the postgres-role connection string (docs/plans/pg-cron-setup-runbook.md, Repair 2026-09) and re-run this workflow."
+              echo "The \`cron-health\` environment secret \`CRON_CHECK_DATABASE_URL\` is not set, so nothing was checked."
+              echo "Set it to the vq_cron_monitor connection string, never an admin one (docs/plans/pg-cron-setup-runbook.md, Monitor role 2026-12), and re-run this workflow."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 2
           fi
@@ -67,16 +72,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
-  # MON1: a failed or cancelled scheduled or dispatched run on main opens one
-  # `monitor-red` issue, comments on the open one at most every
+  # MON1: a failed or cancelled scheduled run, or a dispatched run on the
+  # default branch (a schedule event carries no repository payload, and always
+  # runs on the default branch; the script checks the branch for both), opens
+  # one `monitor-red` issue, comments on the open one at most every
   # MONITOR_COMMENT_MIN_HOURS, or reopens one closed in the last 7 days; a
   # passing run closes it (scripts/ci/monitor-issue.mjs). A job of its own so
-  # it sees every other job's result, is the only job here that holds an issues token, and still runs after a timeout.
-  # continue-on-error: a broken monitor shows failed without changing the
-  # run's result. concurrency: two red runs cannot both open an issue.
+  # it sees every other job's result, is the only job here that holds an issues
+  # token, and still runs after a timeout. continue-on-error: a broken monitor
+  # shows failed without changing the run's result. concurrency: two red runs
+  # cannot both open an issue.
   monitor:
     needs: [cron-health]
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     continue-on-error: true

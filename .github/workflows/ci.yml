@@ -180,6 +180,7 @@ jobs:
           # NODE_OPTIONS and a cleared NODE_TEST_CONTEXT would overwrite the
           # report file. The check then fails loudly on a short list; it never
           # passes a dropped file. No test under src/ does this today.
+          # pii-log-grep reads this step's saved output and needs the spec reporter on stdout.
           NODE_OPTIONS: >-
             --test-reporter=spec --test-reporter-destination=stdout
             --test-reporter=./scripts/ci/reported-files-reporter.mjs
@@ -270,6 +271,18 @@ jobs:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           JOB_REAPER_DB_TEST_ENABLED: "true"
+
+      - name: Run cron health monitor role integration test
+        # MON2: the nightly Cron Health key is the vq_cron_monitor role. As
+        # that role, monitoring.cron_health() returns the summary, and no
+        # student, pg_cron or pg_net table can be read or written, and no
+        # other role can be taken. Builds pg_cron and pg_net stand-ins, which
+        # this database lacks, and drops them afterwards.
+        run: node scripts/ci/check-db-suite.mjs --min 24 -- npm run test:cronmonitor
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          CRON_MONITOR_DB_TEST_ENABLED: "true"
 
       - name: Run demo closeout integration test
         # H10: the closeout deletes the marked demo accounts and everything

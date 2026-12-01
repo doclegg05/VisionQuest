@@ -22,6 +22,7 @@
     "test:ratelimit": "tsx --test src/lib/rate-limit.db.test.ts",
     "test:joblisting": "tsx --test src/lib/job-board/job-listing-unique.db.test.ts",
     "test:jobreaper": "tsx --test src/lib/jobs.reaper.db.test.ts",
+    "test:cronmonitor": "tsx --test src/lib/cron-health-monitor.db.test.ts",
     "test:democloseout": "tsx --test src/lib/demo/closeout.db.test.ts",
     "test:alertactions": "tsx --test --experimental-test-module-mocks src/lib/teacher/alert-actions.db.test.ts",
     "test:dbtransactions": "tsx --test --experimental-test-module-mocks --test-concurrency=1 src/lib/db.transactions.db.test.ts src/lib/alert-sync-lock.db.test.ts",
