@@ -148,15 +148,14 @@ write_evidence_header() {
   cat > "$EVIDENCE_FILE" <<EOF
 # Owner steps evidence
 
-Written by scripts/terminal/owner-steps.sh. It holds the owner's answers:
-dates, results, region names, commit codes and yes-or-no facts. Each Check is
-the exact row name in $CHECKLIST,
-except "OW1 uptime check", which has no row there, and Result uses that file's
-words, so a row copies straight across. When a Check appears twice, the later
-row is the current one. The script never asks for a password, key, connection
-string or student detail. A region name typed under "Other" is refused when it
-looks like a password or an address, but typed answers are
-not checked beyond their shape, so read them before copying.
+Written by scripts/terminal/owner-steps.sh, one sentence per line.
+It holds the owner's answers: dates, results, region names, commit codes and yes-or-no facts.
+Each Check is the exact row name in $CHECKLIST, and Result uses that file's words.
+The one exception is "OW1 uptime check", which has no row in that file.
+When a Check appears twice, the later row is the current one.
+The script never asks for a password, key, connection string or student detail.
+A region name typed under "Other" is refused when it looks like a password or an address.
+Typed answers are not checked beyond their shape, so read them before copying.
 
 | Check | Date | Result | Next action |
 | --- | --- | --- | --- |

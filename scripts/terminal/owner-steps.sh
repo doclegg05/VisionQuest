@@ -203,12 +203,17 @@ live_version_precheck() {
   esac
 }
 
+# Sets MAIN_SHA. Returns 1 when the newest commit on main cannot be read, so no
+# deploy is ever compared against a placeholder.
 main_commit() {
-  MAIN_SHA="unknown"
+  MAIN_SHA=""
   show_cmd "gh api repos/$REPO/commits/main --jq '.sha[0:7]'"
   if [ "$DRY_RUN" = 1 ]; then dry_note; MAIN_SHA="abc1234"; return 0; fi
-  MAIN_SHA=$(gh api "repos/$REPO/commits/main" --jq '.sha[0:7]' 2>/dev/null) || MAIN_SHA="unknown"
-  [ -n "$MAIN_SHA" ] || MAIN_SHA="unknown"
+  MAIN_SHA=$(gh api "repos/$REPO/commits/main" --jq '.sha[0:7]' 2>/dev/null) || MAIN_SHA=""
+  if ! [[ "$MAIN_SHA" =~ ^[0-9a-f]{7}$ ]]; then
+    stop_for_session "GitHub could not be reached, so the newest commit is unknown. Nothing was changed. Try again later, or bring this back to the Claude session."
+    return 1
+  fi
   say "The newest code is commit $MAIN_SHA. Look for those 7 letters and numbers in Render."
 }
 
@@ -387,7 +392,7 @@ stage "OW1: Put the newest version on the live website"
   note "A deploy means Render takes the newest code and puts it on the live website."
   say ""
   live_version_precheck
-  main_commit
+  main_commit || return 0
   say ""
   step "Open Render. Sign in if it asks."
   go_to "$RENDER_URL"

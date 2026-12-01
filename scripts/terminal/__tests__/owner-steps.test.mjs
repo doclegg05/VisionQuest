@@ -92,7 +92,11 @@ function dryRun(extraArgs = []) {
 // through FAKE_* variables so each test can pick the case it needs.
 function writeFakes(bin, log) {
   const logLine = `echo "$(basename "$0") $*" >> "${log}"`;
-  writeTool(bin, 'gh', `${logLine}\ncase "$1" in api) echo abc1234 ;; esac\nexit 0`);
+  writeTool(
+    bin,
+    'gh',
+    `${logLine}\n[ -n "$FAKE_GH_FAIL" ] && exit 1\ncase "$1" in api) echo abc1234 ;; esac\nexit 0`,
+  );
   writeTool(bin, 'curl', `${logLine}\necho '{"status":"healthy"}'\nexit 0`);
   writeTool(
     bin,
@@ -383,6 +387,21 @@ test('OW1 is done when the commit matches, even if the Sage check fails', () => 
   }
 });
 
+test('OW1 stops before the deploy question when the newest commit cannot be read', () => {
+  const run = runStep('OW1', ['', '1', 'y'], { FAKE_GH_FAIL: '1' });
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /GitHub could not be reached/);
+    assert.match(run.output, /Nothing was changed/);
+    assert.doesNotMatch(run.output, /What does the newest deploy say/);
+    assert.doesNotMatch(run.output, /commit unknown/);
+    assert.doesNotMatch(run.evidence, /verified/);
+    assert.equal(run.state, '');
+  } finally {
+    cleanup(run);
+  }
+});
+
 test('OW1 changes nothing for the demo and real student data check', () => {
   const run = runStep('OW1', ['', '3', 'abc1234', '4']);
   try {
@@ -449,6 +468,10 @@ test('O-1 uses region lists, refuses bad typed answers, and warns before showing
     const typeOnly = run.output.indexOf('Type only the region name shown on the page');
     assert.ok(typeOnly > 0 && run.output.indexOf('Region name:') > typeOnly);
     assert.match(run.evidence, /not checked beyond their shape/);
+    const header = run.evidence.slice(0, run.evidence.indexOf('| Check |'));
+    for (const line of header.split('\n').filter((l) => l && !l.startsWith('#'))) {
+      assert.doesNotMatch(line, /^(except|and|but|or|,)/, `header line starts mid-sentence: ${line}`);
+    }
     assert.doesNotMatch(run.evidence, /Nothing here is a/);
     const warning = run.output.search(/not while sharing or recording your screen/);
     const reveal = run.output.indexOf('to show it on screen');
