@@ -1,10 +1,11 @@
 # Helpers for scripts/terminal/owner-steps.sh, sourced by it after the wizard
-# library. Not run on its own. They read answers from the keyboard, show and
-# run commands, write the evidence and resume files, and watch GitHub runs.
+# library. Not run on its own. They read answers from the keyboard, show
+# commands, and write the evidence and resume files.
 #
 # Same rules as the main script: nothing here asks for, reads, stores or
 # prints a secret, and nothing reads an env file or connects to a database.
-# Typed facts that look like a password or an address are refused unsaved.
+# Typed answers are limited to a short region name, and anything that looks
+# like a password or an address is refused unsaved.
 
 # ── Reading answers ───────────────────────────────────────────────────────
 
@@ -55,8 +56,7 @@ ask_yes_no() {
   done
 }
 
-# A typed fact must not look like a password, key, address or connection
-# string. Refused answers are never echoed or saved.
+# Text that looks like a password, key, address or connection string.
 looks_secret() {
   local lower
   lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
@@ -68,35 +68,48 @@ looks_secret() {
   return 1
 }
 
-# ask_fact VAR "question": a short typed answer, such as a region name.
-ask_fact() {
+# ask_other VAR: a short typed name, only when no listed choice fits.
+ask_other() {
   local _var="$1" _reply=""
-  printf '\n  %s%s%s\n' "$BOLD" "$2" "$RESET"
-  note "Type a short answer, like a place name. Never type a password or an address here."
-  if [ "$DRY_RUN" = 1 ]; then printf -v "$_var" '%s' "(your answer)"; return 0; fi
+  note "Type the name as it appears. Use only letters, numbers, spaces and hyphens, up to 24 characters."
   while :; do
-    printf '  Your answer: '
+    printf '  Region name: '
     read_answer _reply
-    if [ -n "$_reply" ] && ! looks_secret "$_reply"; then
-      printf -v "$_var" '%s' "$_reply"; return 0
+    if looks_secret "$_reply"; then
+      warn "That was not saved. It looked like a password or an address."
+    elif [[ "$_reply" =~ ^[A-Za-z0-9\ -]{1,24}$ ]]; then
+      printf -v "$_var" '%s' "$_reply"
+      return 0
+    else
+      warn "That was not saved. Use only letters, numbers, spaces and hyphens, up to 24 characters."
     fi
-    warn "That answer was not saved. It was empty or too long, or it looked like a password or an address."
-    say "Type only the short name you see on the screen, for example: Oregon"
   done
 }
 
-# ask_name VAR "question": the NAME of a setting, never its value.
-ask_name() {
+# ask_region VAR "question" region...: a numbered list with "Other" last.
+ask_region() {
+  local _var="$1" _q="$2" _pick=""
+  shift 2
+  ask_choice _pick "$_q" "$@" "Other (type it)"
+  if [ "$DRY_RUN" = 1 ]; then printf -v "$_var" '%s' "$1"; return 0; fi
+  if [ "$_pick" -gt $# ]; then ask_other "$_var"; return 0; fi
+  printf -v "$_var" '%s' "${!_pick}"
+}
+
+# ask_commit VAR "question": a short commit code, letters a to f and digits.
+ask_commit() {
   local _var="$1" _reply=""
   printf '\n  %s%s%s\n' "$BOLD" "$2" "$RESET"
-  if [ "$DRY_RUN" = 1 ]; then printf -v "$_var" '%s' "SETTING_NAME"; return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf -v "$_var" '%s' "abc1234"; return 0; fi
   while :; do
-    printf '  Setting name: '
+    printf '  Commit: '
     read_answer _reply
-    if [[ "$_reply" =~ ^[A-Z][A-Z0-9_]{1,63}$ ]]; then
-      printf -v "$_var" '%s' "$_reply"; return 0
+    _reply=$(printf '%s' "$_reply" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_reply" =~ ^[0-9a-f]{7,40}$ ]]; then
+      printf -v "$_var" '%s' "$_reply"
+      return 0
     fi
-    warn "That was not saved. Type only the name: capital letters and underscores, like ADMIN_DATABASE_URL."
+    warn "That was not saved. A commit code has 7 or more letters (a to f) and numbers, like 65438f4."
   done
 }
 
@@ -107,7 +120,7 @@ wait_enter() {
   read_answer _x
 }
 
-# ── Showing and running commands ──────────────────────────────────────────
+# ── Showing commands and stopping ─────────────────────────────────────────
 
 show_cmd() { printf '  %sCommand:%s %s\n' "$BOLD" "$RESET" "$1"; }
 dry_note() { printf '  %s(dry run: not run)%s\n' "$DIM" "$RESET"; }
@@ -117,14 +130,12 @@ go_to() {
   open_url "$1"
 }
 
-gh_ready() {
-  show_cmd "gh auth status"
-  if [ "$DRY_RUN" = 1 ]; then dry_note; return 0; fi
-  gh auth status >/dev/null 2>&1 && return 0
-  warn "The gh program is not signed in to GitHub."
-  say "Open a second terminal window, run the command below, follow its steps, then come back:"
-  show_cmd "gh auth login"
-  return 1
+# stop_for_session "what to bring back": ends a step safely.
+stop_for_session() {
+  say ""
+  warn "Stop here. Do not deploy."
+  say "$1"
+  note "Leave out any password, key or address."
 }
 
 # ── Evidence and resume state ─────────────────────────────────────────────
@@ -171,80 +182,10 @@ mark_done() {
   printf '%s\tdone\t%s\n' "$1" "$(today)" >> "$STATE_FILE"
 }
 
-# Maps a 1/2/3 answer (yes, no, not sure) to a word and a checklist result.
+# Maps a 1/2/3 answer (yes, no, not sure) to a word.
 answer_word() { case "$1" in 1) echo yes ;; 2) echo no ;; *) echo "not sure" ;; esac; }
-answer_result() { case "$1" in 1) echo verified ;; 2) echo failed ;; *) echo unavailable ;; esac; }
 
-# ── GitHub runs (OW2, OW3) ────────────────────────────────────────────────
-
-# Sets LAST_RUN_ID to the newest run of a workflow, before a new one starts.
-latest_run_id() {
-  LAST_RUN_ID=""
-  show_cmd "gh run list --workflow \"$1\" --repo $REPO --limit 1 --json databaseId"
-  if [ "$DRY_RUN" = 1 ]; then dry_note; return 0; fi
-  LAST_RUN_ID=$(gh run list --workflow "$1" --repo "$REPO" --limit 1 --json databaseId \
-    --jq '.[0].databaseId // ""' 2>/dev/null) || LAST_RUN_ID=""
+# Counts migration folders in a list of changed paths under prisma/migrations.
+count_migrations() {
+  awk -F/ 'NF >= 3 && $3 != "" { seen[$3] = 1 } END { n = 0; for (k in seen) n++; print n }'
 }
-
-dispatch_and_watch() {
-  local wf="$1" row="$2"
-  say ""
-  say "To prove it works, the script can start a $wf run on GitHub now."
-  say "It starts a test run only. It does not change the live website."
-  show_cmd "gh workflow run \"$wf\" --repo $REPO"
-  if ! ask_yes_no "Start the $wf run now?"; then
-    say "Okay. The script offers the run again next time."
-    return 0
-  fi
-  gh_ready || return 0
-  latest_run_id "$wf"
-  if [ "$DRY_RUN" = 1 ]; then
-    printf '  Would run: gh workflow run "%s" --repo %s\n' "$wf" "$REPO"
-  elif ! gh workflow run "$wf" --repo "$REPO"; then
-    warn "GitHub did not start the run."
-    record "$row" failed "gh workflow run $wf did not start"
-    return 0
-  fi
-  watch_run "$wf" "$row" "$LAST_RUN_ID"
-}
-
-# Polls only when Britt presses Enter, so nothing runs unasked.
-watch_run() {
-  local wf="$1" row="$2" before="$3" reply="" line id status conclusion event
-  say "GitHub is running it now. It can take a while, sometimes half an hour."
-  show_cmd "gh run list --workflow \"$wf\" --repo $REPO --limit 1 --json databaseId,status,conclusion,event"
-  if [ "$DRY_RUN" = 1 ]; then
-    dry_note
-    printf '  Would record: %s -> verified when the run says success\n' "$row"
-    STEP_COMPLETE=1
-    return 0
-  fi
-  while :; do
-    printf '\n  Press Enter to check on the run. Type s to stop checking for now: '
-    read_answer reply
-    case "$reply" in s|S) say "Okay. Run this script again later to check."; return 0 ;; esac
-    line=$(gh run list --workflow "$wf" --repo "$REPO" --limit 1 --json databaseId,status,conclusion,event \
-      --jq '.[0] | [(.databaseId | tostring), .status, (.conclusion // ""), .event] | join("|")' 2>/dev/null) || line=""
-    IFS='|' read -r id status conclusion event <<< "$line" || true
-    if [ -z "$id" ] || [ "$id" = "$before" ] || [ "$event" != "workflow_dispatch" ]; then
-      say "GitHub does not show the new run yet. Wait a minute, then check again."
-    elif [ "$status" != "completed" ]; then
-      say "Still running. GitHub says: $(clean_cell "$status")."
-    else
-      finish_run "$wf" "$row" "$id" "$(clean_cell "$conclusion")"
-      return 0
-    fi
-  done
-}
-
-finish_run() {
-  if [ "$4" = "success" ]; then
-    record "$2" verified "$1 run $3 finished: success"
-    STEP_COMPLETE=1
-    return 0
-  fi
-  record "$2" failed "$1 run $3 finished: $4"
-  say "To see what went wrong, open https://github.com/$REPO/actions/runs/$3"
-  say "Or tell the Claude session the run number: $3"
-}
-

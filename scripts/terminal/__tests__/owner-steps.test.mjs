@@ -3,17 +3,13 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
-  closeSync,
   copyFileSync,
   existsSync,
-  fstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +23,6 @@ const script = path.join(here, '..', 'owner-steps.sh');
 const helpers = path.join(here, '..', 'owner-steps-lib.sh');
 
 const STEP_HEADERS = ['OW1:', 'OW2:', 'OW3:', 'O-1:', 'O-3:', 'O-6:'];
-const SECRET_COMMAND = 'gh secret set CRON_CHECK_DATABASE_URL --repo doclegg05/VisionQuest';
 
 function tempRoot(prefix) {
   return mkdtempSync(path.join(tmpdir(), prefix));
@@ -47,11 +42,15 @@ function listTree(dir) {
   return out.sort();
 }
 
-// A shell tool that, if it is ever run, leaves a marker file behind.
-function writeTrapTool(binDir, name, markerDir) {
+function writeTool(binDir, name, body) {
   const file = path.join(binDir, name);
-  writeFileSync(file, `#!/bin/sh\necho called > "${markerDir}/${name}-was-run"\nexit 99\n`);
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
   chmodSync(file, 0o755);
+}
+
+// A tool that, if it is ever run, leaves a marker file behind.
+function writeTrapTool(binDir, name, markerDir) {
+  writeTool(binDir, name, `echo called > "${markerDir}/${name}-was-run"\nexit 99`);
 }
 
 // A copy of the repository layout the script needs, so its default output
@@ -65,8 +64,101 @@ function makeCopy() {
   copyFileSync(path.join(repoRoot, 'render.yaml'), path.join(root, 'render.yaml'));
   const bin = path.join(root, 'trap-bin');
   mkdirSync(bin);
-  for (const tool of ['gh', 'curl', 'node', 'open', 'xdg-open']) writeTrapTool(bin, tool, root);
+  for (const tool of ['gh', 'curl', 'node', 'git', 'open', 'xdg-open']) writeTrapTool(bin, tool, root);
   return { root, copy, bin };
+}
+
+function dryRun(extraArgs = []) {
+  const { root, copy, bin } = makeCopy();
+  const before = listTree(root);
+  const r = spawnSync('bash', [copy, '--dry-run', ...extraArgs], {
+    cwd: root,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+  const after = listTree(root);
+  rmSync(root, { recursive: true, force: true });
+  return { ...r, before, after };
+}
+
+// Fakes that log every call to calls.log. git and node change behaviour
+// through FAKE_* variables so each test can pick the case it needs.
+function writeFakes(bin, log) {
+  const logLine = `echo "$(basename "$0") $*" >> "${log}"`;
+  writeTool(bin, 'gh', `${logLine}\ncase "$1" in api) echo abc1234 ;; esac\nexit 0`);
+  writeTool(bin, 'curl', `${logLine}\necho '{"status":"healthy"}'\nexit 0`);
+  writeTool(
+    bin,
+    'git',
+    `${logLine}
+[ "$1" = "-C" ] && shift 2
+case "$1" in
+  cat-file) [ -n "$FAKE_GIT_UNKNOWN" ] && exit 1; exit 0 ;;
+  diff) [ -n "$FAKE_GIT_MIGRATIONS" ] && printf '%s\\n' "$FAKE_GIT_MIGRATIONS"; exit 0 ;;
+esac
+exit 0`,
+  );
+  writeTool(bin, 'node', `${logLine}\necho "VisionQuest and Sage connection checks passed."\nexit 0`);
+  writeTool(bin, 'open', 'exit 0');
+  writeTool(bin, 'xdg-open', 'exit 0');
+}
+
+// Run the script for real on one step, with answers on stdin and fakes on PATH.
+function runStep(step, answers, extraEnv = {}, outDir) {
+  const root = tempRoot('owner-steps-run-');
+  const bin = path.join(root, 'bin');
+  mkdirSync(bin);
+  const log = path.join(root, 'calls.log');
+  writeFakes(bin, log);
+  const out = outDir ?? path.join(root, 'out');
+  const r = spawnSync('bash', [script, '--only', step, '--out-dir', out], {
+    cwd: repoRoot,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...extraEnv },
+    input: answers.join('\n') + '\n',
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+  return {
+    root,
+    outDir: out,
+    status: r.status,
+    output: r.stdout + r.stderr,
+    calls: existsSync(log) ? readFileSync(log, 'utf8') : '',
+    evidence: readIfExists(path.join(out, 'evidence.md')),
+    state: readIfExists(path.join(out, 'state.tsv')),
+  };
+}
+
+function readIfExists(file) {
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+function cleanup(run) {
+  rmSync(run.root, { recursive: true, force: true });
+}
+
+// The probe names as the log line prints them, read from boot-probes.ts.
+// A name built from constants (`${AI_LOCAL_ONLY_ENV}/...`) is resolved from
+// the exported constants of the files it imports them from.
+function bootProbeNames() {
+  const probes = readFileSync(path.join(repoRoot, 'src/lib/boot-probes.ts'), 'utf8');
+  const constants = {};
+  for (const file of ['src/lib/boot-probes.ts', 'src/lib/ai/demo-local-only.ts']) {
+    const text = readFileSync(path.join(repoRoot, file), 'utf8');
+    for (const m of text.matchAll(/export const (\w+) = "([^"]+)"/g)) constants[m[1]] = m[2];
+  }
+  const list = probes.slice(probes.indexOf('const CONFIG_PROBES'));
+  const body = list.slice(0, list.indexOf('];'));
+  const names = [...body.matchAll(/name:\s*(?:"([^"]+)"|`([^`]+)`)/g)].map((m) =>
+    (m[1] ?? m[2]).replace(/\$\{(\w+)\}/g, (_, k) => {
+      assert.ok(k in constants, `unknown constant ${k} in a probe name`);
+      return constants[k];
+    }),
+  );
+  assert.ok(names.length >= 5, `expected the probe list, found ${names.length} names`);
+  return names;
 }
 
 test('the script and its helpers parse with bash -n', () => {
@@ -77,37 +169,40 @@ test('the script and its helpers parse with bash -n', () => {
 });
 
 test('a dry run prints all six steps and every command, runs nothing and writes nothing', () => {
-  const { root, copy, bin } = makeCopy();
-  try {
-    const before = listTree(root);
-    const r = spawnSync('bash', [copy, '--dry-run'], {
-      cwd: root,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-      timeout: 20_000,
-    });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    let last = -1;
-    for (const header of STEP_HEADERS) {
-      const at = r.stdout.indexOf(header);
-      assert.ok(at > last, `step ${header} missing or out of order`);
-      last = at;
-    }
-    for (const command of [
-      'node scripts/readiness/uptime.mjs',
-      'gh workflow run "Benchmarks" --repo doclegg05/VisionQuest',
-      SECRET_COMMAND,
-      'gh workflow run "Cron Health" --repo doclegg05/VisionQuest',
-      'gh run list --workflow "Cron Health" --repo doclegg05/VisionQuest',
-    ]) {
-      assert.ok(r.stdout.includes(command), `dry run does not show: ${command}`);
-    }
-    assert.match(r.stdout, /reports\/terminal\/owner-steps\/evidence\.md/);
-    assert.deepEqual(listTree(root), before, 'the dry run created or removed a file');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  const r = dryRun();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  let last = -1;
+  for (const header of STEP_HEADERS) {
+    const at = r.stdout.indexOf(header);
+    assert.ok(at > last, `step ${header} missing or out of order`);
+    last = at;
   }
+  for (const command of [
+    'curl -fsS --max-time 15 https://visionquest.onrender.com/api/health',
+    'git fetch origin',
+    'git diff --name-only abc1234..origin/main -- prisma/migrations',
+    'node scripts/readiness/uptime.mjs',
+  ]) {
+    assert.ok(r.stdout.includes(command), `dry run does not show: ${command}`);
+  }
+  assert.match(r.stdout, /reports\/terminal\/owner-steps\/evidence\.md/);
+  assert.deepEqual(r.after, r.before, 'the dry run created or removed a file');
+});
+
+test('the dry run makes no claim the script cannot check', () => {
+  const r = dryRun();
+  for (const phrase of [
+    'does not change the live website',
+    '5 to 10 minutes',
+    'keeps running the old version',
+    'November 10',
+    'gh workflow run',
+    'gh secret',
+  ]) {
+    assert.ok(!r.stdout.includes(phrase), `dry run still says: ${phrase}`);
+  }
+  assert.match(r.stdout, /Sage's computer/);
+  assert.match(r.stdout, /backup-restore\.md, part 2\.2/);
 });
 
 test('it stops with a clear message when a tool it needs is missing', () => {
@@ -115,8 +210,7 @@ test('it stops with a clear message when a tool it needs is missing', () => {
   try {
     const bin = path.join(root, 'bin');
     mkdirSync(bin);
-    writeTrapTool(bin, 'curl', root);
-    writeTrapTool(bin, 'node', root);
+    for (const tool of ['curl', 'node', 'git']) writeTrapTool(bin, tool, root);
     const bash = spawnSync('sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
     const r = spawnSync(bash, [script, '--dry-run'], {
       env: { PATH: bin },
@@ -131,186 +225,181 @@ test('it stops with a clear message when a tool it needs is missing', () => {
   }
 });
 
-// Static half of the secret proof. The one line that runs `gh secret set` must
-// be a plain foreground command: no $(...) or backticks that would capture
-// its output, no pipe or redirect that would feed or read it, no `&`, and no
-// --body or --env-file flag that would put the value on the command line.
-// The wizard library above the STAGES marker is the same in every wizard and
-// has a set_secret helper that pipes a value into gh. The second test proves
-// the authored part never calls it, or any other helper that takes a value
-// or reads .env.
-function authoredLines() {
-  const text = readFileSync(script, 'utf8');
-  const marker = text.indexOf('\n# STAGES:');
-  assert.ok(marker > 0, 'STAGES marker missing');
-  return [...text.slice(marker).split('\n'), ...readFileSync(helpers, 'utf8').split('\n')];
-}
-
-test('no value-taking or .env-reading library helper is ever called', () => {
-  for (const line of authoredLines()) {
+// The script has no way to take a secret at all: no gh secret call, no hidden
+// read, and none of the template helpers that take a value or read an env file.
+test('the script and its helper hold no secret-handling code', () => {
+  const text = readFileSync(script, 'utf8') + '\n' + readFileSync(helpers, 'utf8');
+  assert.doesNotMatch(text, /gh\s+secret/, 'a gh secret call is present');
+  for (const line of text.split('\n')) {
     if (/^\s*#/.test(line)) continue;
-    assert.doesNotMatch(
-      line,
-      // In command position: start of line, after ; && || ( or a keyword.
-      /(^\s*|[;&|(]\s*|\b(if|then|else|do|while)\s+|!\s*|\$\(\s*)(ask|ask_secret|write_env|set_secret|set_var|_existing|finish|banner)(\s|;|$)/,
-      `library helper called: ${line}`,
-    );
-    assert.doesNotMatch(line, /\.env\b/, `mentions .env: ${line}`);
+    assert.doesNotMatch(line, /\bread\b[^\n]*\s-[a-zA-Z]*s/, `hidden read: ${line}`);
+  }
+  assert.doesNotMatch(text, /^\s*(ask|ask_secret|write_env|set_secret|set_var|_existing)\s*\(\)/m);
+  assert.doesNotMatch(text, /ENV_FILE/);
+  assert.match(text, /departs from the wizard template/);
+});
+
+test('OW1 lists every start-up check in boot-probes.ts', () => {
+  const r = dryRun(['--only', 'OW1']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  for (const name of bootProbeNames()) {
+    assert.ok(r.stdout.includes(`) ${name}`), `OW1 has no choice for start-up check ${name}`);
   }
 });
 
-test('the secret command is a bare foreground call that nothing captures', () => {
-  const lines = authoredLines();
-  const exec = lines.filter((line) => /^\s*(if\s+!?\s*)?gh\s+secret\s+set\b/.test(line));
-  assert.equal(exec.length, 1, 'expected exactly one line that runs gh secret set');
-  assert.match(
-    exec[0],
-    /^\s*(if\s+)?gh secret set CRON_CHECK_DATABASE_URL --repo doclegg05\/VisionQuest(;\s*then)?\s*$/,
-  );
-  for (const line of lines) {
-    if (!/secret\s+set/.test(line) || line === exec[0]) continue;
-    // Every other mention must be text shown to Britt, never a command.
-    assert.match(line, /^\s*(#|say |step |note |warn |show_cmd |printf )/, `unexpected use: ${line}`);
-    assert.doesNotMatch(line, /\$\(|`/, `captured: ${line}`);
+test('OW1 stops when Britt cannot tell what the newest deploy says', () => {
+  const run = runStep('OW1', ['', '4']);
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /Claude session/);
+    assert.doesNotMatch(run.output, /Manual Deploy/);
+    assert.doesNotMatch(run.calls, /git fetch/);
+    assert.equal(run.state, '');
+  } finally {
+    cleanup(run);
   }
-  assert.doesNotMatch(lines.join('\n'), /secret set[^\n]*(--body|-b |--env-file|-f )/);
 });
 
-// Fake gh, run by the real node binary. It writes what it saw to a log
-// outside the output folder: its arguments and the identity (device and
-// inode) of its standard input and output. For `secret set` it reads one line,
-// a byte at a time, the way the real gh reads the pasted value.
-function writeFakeGh(bin, log) {
-  const file = path.join(bin, 'gh');
-  writeFileSync(
-    file,
-    `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-const id = (fd) => { const s = fs.fstatSync(fd); return s.dev + ':' + s.ino; };
-const entry = { args, stdin: id(0), stdout: id(1) };
-if (args[0] === 'secret') {
-  const buf = Buffer.alloc(1); let line = '';
-  while (fs.readSync(0, buf, 0, 1, null) === 1 && buf[0] !== 10) line += String.fromCharCode(buf[0]);
-  entry.readBytes = line.length;
-}
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(entry) + '\\n');
-if (args[0] === 'run' && args.includes('databaseId')) process.stdout.write('100\\n');
-if (args[0] === 'run' && args.includes('databaseId,status,conclusion,event')) process.stdout.write('101|completed|success|workflow_dispatch\\n');
-process.exit(0);
-`,
-  );
-  chmodSync(file, 0o755);
-}
-
-// Run the script for real on one step, with stdin and stdout as plain files
-// so their inodes can be compared with what the fake gh saw.
-function runStep(step, answers, extraEnv = {}) {
-  const root = tempRoot('owner-steps-run-');
-  const bin = path.join(root, 'bin');
-  mkdirSync(bin);
-  const log = path.join(root, 'gh-calls.jsonl');
-  writeFakeGh(bin, log);
-  writeTrapTool(bin, 'open', root);
-  writeTrapTool(bin, 'xdg-open', root);
-  const outDir = path.join(root, 'out');
-  const inFile = path.join(root, 'answers.txt');
-  writeFileSync(inFile, answers.join('\n') + '\n');
-  const outFile = path.join(root, 'stdout.txt');
-  const inFd = openSync(inFile, 'r');
-  const outFd = openSync(outFile, 'w');
-  const r = spawnSync('bash', [script, '--only', step, '--out-dir', outDir], {
-    cwd: repoRoot,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...extraEnv },
-    stdio: [inFd, outFd, outFd],
-    timeout: 20_000,
+test('OW1 records the rollback commit and stops when a migration is waiting', () => {
+  const run = runStep('OW1', ['', '2', 'ABC1234'], {
+    FAKE_GIT_MIGRATIONS: 'prisma/migrations/20261201000000_example/migration.sql',
   });
-  const stdinId = fstatSync(inFd);
-  const stdoutId = fstatSync(outFd);
-  closeSync(inFd);
-  closeSync(outFd);
-  const calls = existsSync(log)
-    ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-    : [];
-  return {
-    root,
-    outDir,
-    status: r.status,
-    output: readFileSync(outFile, 'utf8'),
-    calls,
-    stdinId: `${stdinId.dev}:${stdinId.ino}`,
-    stdoutId: `${stdoutId.dev}:${stdoutId.ino}`,
-  };
-}
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.calls, /git -C \S+ fetch origin/);
+    assert.match(run.calls, /git -C \S+ diff --name-only abc1234\.\.origin\/main -- prisma\/migrations/);
+    assert.match(run.evidence, /\| Previous SHA and config recorded for rollback \| [\d-]+ \| not run \| Rollback commit: abc1234/);
+    assert.match(run.output, /1 database change/);
+    assert.doesNotMatch(run.output, /Manual Deploy/);
+    assert.equal(run.state, '');
+  } finally {
+    cleanup(run);
+  }
+});
 
-function readOut(outDir) {
-  if (!existsSync(outDir)) return '';
-  return listTree(outDir)
-    .filter((f) => statSync(path.join(outDir, f)).isFile())
-    .map((f) => readFileSync(path.join(outDir, f), 'utf8'))
-    .join('\n');
-}
+test('OW1 stops when git does not know the live commit', () => {
+  const run = runStep('OW1', ['', '2', 'abc1234'], { FAKE_GIT_UNKNOWN: '1' });
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /Claude session/);
+    assert.doesNotMatch(run.output, /Manual Deploy/);
+  } finally {
+    cleanup(run);
+  }
+});
 
-// Dynamic half of the secret proof. The fake gh checks that its standard input
-// and output are the very files the test handed the script: had the script
-// piped into gh, or captured gh's output with $(...), gh would see a pipe with
-// a different identity. The pasted value must also appear nowhere the script
-// wrote, neither on screen nor in the evidence or state file.
-test('OW3 hands the terminal to gh secret set and never sees the value', () => {
-  const SECRET = 'postgresql://postgres:VERY-SECRET-VALUE@db.example.test:5432/postgres';
-  const run = runStep('OW3', [
-    '', // start the step
-    'y', // ready, run the command
-    SECRET, // typed at gh's own prompt, read by the fake gh
-    'y', // start the Cron Health run
-    '', // check the run
+test('OW1 fixes the cloud AI check with AI_LOCAL_ONLY=true and warns about saving', () => {
+  const run = runStep('OW1', [
+    '', // start
+    '3', // deploy failed
+    'abc1234', // live commit
+    '5', // AI_LOCAL_ONLY/AI_CLOUD_INFERENCE
+    'n', // no AI_CLOUD_INFERENCE setting already there
+    '', // saved
+    '', // deploy finished
+    'y', // the new deploy shows the main commit
   ]);
   try {
     assert.equal(run.status, 0, run.output);
-    const secretCall = run.calls.find((c) => c.args[0] === 'secret');
-    assert.ok(secretCall, 'gh secret set was not run');
-    assert.deepEqual(secretCall.args, SECRET_COMMAND.split(' ').slice(1));
-    assert.equal(secretCall.stdin, run.stdinId, 'gh did not get the terminal as its input');
-    assert.equal(secretCall.stdout, run.stdoutId, "gh's output was captured, not shown");
-    assert.equal(secretCall.readBytes, SECRET.length);
-    assert.ok(!run.output.includes('VERY-SECRET-VALUE'), 'the value reached the screen');
-    const written = readOut(run.outDir);
-    assert.ok(!written.includes('VERY-SECRET-VALUE'), 'the value reached a file');
-    assert.match(written, /\| Cron jobs registered and healthy \| \d{4}-\d{2}-\d{2} \| verified \|/);
-    const dispatch = run.calls.find((c) => c.args[0] === 'workflow');
-    assert.deepEqual(dispatch.args, ['workflow', 'run', 'Cron Health', '--repo', 'doclegg05/VisionQuest']);
+    assert.match(run.output, /AI_LOCAL_ONLY/);
+    assert.match(run.output, /plain word true/);
+    assert.match(run.output, /Never add AI_CLOUD_INFERENCE/);
+    const save = run.output.indexOf('can start a deploy by itself');
+    const deploy = run.output.indexOf('Manual Deploy');
+    assert.ok(save > 0 && deploy > save, 'the save warning must come before the deploy');
+    assert.match(run.output, /Sage's computer/);
+    assert.match(run.evidence, /\| Deployed SHA matches the release \| [\d-]+ \| verified \|/);
+    assert.match(run.state, /^OW1\tdone\t/m);
   } finally {
-    rmSync(run.root, { recursive: true, force: true });
+    cleanup(run);
   }
 });
 
-test('a typed answer that looks like a connection string is refused and never written', () => {
+test('OW1 changes nothing for the demo and real student data check', () => {
+  const run = runStep('OW1', ['', '3', 'abc1234', '4']);
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /Change nothing/);
+    assert.doesNotMatch(run.output, /Manual Deploy/);
+    assert.equal(run.state, '');
+  } finally {
+    cleanup(run);
+  }
+});
+
+test('OW3 waits for a safer key and never touches GitHub secrets', () => {
+  const run = runStep('OW3', ['']);
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.doesNotMatch(run.calls, /^gh /m);
+    assert.match(run.output, /Nothing needs doing today/);
+    assert.match(run.output, /do not paste the admin database address/i);
+    assert.match(run.evidence, /\| Cron jobs registered and healthy \| [\d-]+ \| not run \| Waiting/);
+    assert.equal(run.state, '');
+  } finally {
+    cleanup(run);
+  }
+});
+
+test('OW2 asks about Auto-Deploy, records the box, and starts no run', () => {
+  const run = runStep('OW2', ['', '1', '1']);
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.doesNotMatch(run.calls, /workflow/);
+    assert.match(run.output, /merge/);
+    assert.match(run.output, /OpenRouter/);
+    assert.doesNotMatch(run.output, /does not change the live website/);
+    assert.match(run.evidence, /\| O-1: Whether a merge to main deploys on its own \| [\d-]+ \| verified \| Auto-Deploy: yes/);
+    assert.match(run.evidence, /\| Benchmark result PRs allowed \| [\d-]+ \| not run \| Box ticked/);
+    assert.equal(run.state, '');
+  } finally {
+    cleanup(run);
+  }
+});
+
+test('O-1 uses region lists, refuses bad typed answers, and warns before showing an address', () => {
   const run = runStep('O-1', [
-    '', // start the step
+    '', // start
+    '6', // Render: other
     'postgresql://postgres:hunter2@db.example.test:6543/postgres', // refused
-    'Oregon', // Render region
-    'East US (North Virginia)', // Supabase region
+    'Oregon!!', // refused: not letters, digits, spaces or hyphens
+    'Mars-1', // accepted
+    '3', // Supabase: East US (North Virginia)
     '2', // DATABASE_URL: no
     '2', // ADMIN_DATABASE_URL: no
-    '1', // auto-deploy on commit
   ]);
   try {
     assert.equal(run.status, 0, run.output);
     assert.ok(!run.output.includes('hunter2'), 'the refused answer was echoed');
-    const written = readOut(run.outDir);
-    assert.ok(!written.includes('hunter2'));
-    assert.match(written, /\| O-1: Render region recorded \| [\d-]+ \| verified \| Render region: Oregon \|/);
-    assert.match(written, /\| O-1: Supabase region recorded \| [\d-]+ \| verified \| Supabase region: East US \(North Virginia\) \|/);
-    assert.match(written, /\| O-1: Connection string mode recorded \| [\d-]+ \| verified \|/);
-    assert.match(written, /\| O-1: Whether a merge to main deploys on its own \| [\d-]+ \| verified \| Auto-Deploy: yes/);
-    assert.deepEqual(run.calls, [], 'O-1 should not call gh');
+    assert.ok(!run.evidence.includes('hunter2'));
+    assert.ok(!run.evidence.includes('Oregon!!'));
+    assert.match(run.evidence, /\| O-1: Render region recorded \| [\d-]+ \| verified \| Render region: Mars-1 \|/);
+    assert.match(run.evidence, /\| O-1: Supabase region recorded \| [\d-]+ \| verified \| Supabase region: East US \(North Virginia\) \|/);
+    assert.match(run.evidence, /\| O-1: Connection string mode recorded \| [\d-]+ \| verified \|/);
+    assert.doesNotMatch(run.output, /What does Auto-Deploy say/);
+    const warning = run.output.search(/not while sharing or recording your screen/);
+    const reveal = run.output.indexOf('to show it on screen');
+    assert.ok(warning > 0 && reveal > warning, 'the screen warning must come before the address is shown');
+    assert.match(run.output, /last colon/);
+    assert.deepEqual(run.calls, '', 'O-1 should run no tool');
   } finally {
-    rmSync(run.root, { recursive: true, force: true });
+    cleanup(run);
+  }
+});
+
+test('O-6 refuses to start until OW1 is done', () => {
+  const run = runStep('O-6', ['']);
+  try {
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /after OW1 is done/);
+    assert.equal(run.evidence, '');
+  } finally {
+    cleanup(run);
   }
 });
 
 test('a finished step is remembered and the next run starts at the first open step', () => {
-  const first = runStep('O-1', ['', 'Oregon', 'Ohio', '1', '1', '3']);
+  const first = runStep('O-1', ['', '1', '2', '1', '1']);
   try {
     assert.equal(first.status, 0, first.output);
     const second = spawnSync('bash', [script, '--out-dir', first.outDir], {
@@ -321,10 +410,19 @@ test('a finished step is remembered and the next run starts at the first open st
     });
     assert.equal(second.status, 0, second.stdout + second.stderr);
     assert.match(second.stdout, /O-1: .*done/);
-    assert.match(second.stdout, /OW1:/);
+    assert.match(second.stdout, /Next: OW1:/);
     assert.match(second.stdout, /progress is saved/i);
     assert.doesNotMatch(second.stdout, /Stage \d\/6/, 'q should stop before any step starts');
   } finally {
-    rmSync(first.root, { recursive: true, force: true });
+    cleanup(first);
   }
 });
+
+test('no file in the change names the owner with a guessed pronoun', () => {
+  for (const file of [script, helpers, path.join(here, '..', 'README.md')]) {
+    const text = readFileSync(file, 'utf8');
+    const owner = text.split('\n').filter((l) => /owner-steps|Britt/.test(l));
+    for (const line of owner) assert.doesNotMatch(line, /\b(he|him|his|she|her)\b/i, `${file}: ${line}`);
+  }
+});
+

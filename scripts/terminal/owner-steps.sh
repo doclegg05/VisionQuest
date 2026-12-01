@@ -5,6 +5,10 @@
 #
 # Everything above the "STAGES" marker is the wizard library: do not hand-edit
 # it. Author the per-step stages below the marker.
+#
+# This script departs from the wizard template: the helpers that handle
+# secret values or env files (ask, ask_secret, write_env, set_secret, set_var
+# and their bookkeeping) are removed, because this sitting must never touch either.
 
 set -euo pipefail
 
@@ -23,10 +27,6 @@ fi
 TOTAL_STAGES=0
 
 _STAGE_INDEX=0
-ENV_FILE="${ENV_FILE:-.env}"
-WRITTEN_ENV=()    # KEYs written to ENV_FILE this run
-WRITTEN_SECRET=() # secret NAMEs set this run
-SKIPPED=()        # things we couldn't do (e.g. gh missing)
 
 # _clear wipes the terminal so only the current step is on screen. No-op when
 # output isn't a terminal, so piped logs stay readable.
@@ -36,16 +36,6 @@ _clear() {
   printf '\033[2J\033[3J\033[H'
 }
 
-# banner "Title" shows the opening frame: what this wizard does.
-banner() {
-  _clear
-  printf '\n%s%s  %s%s\n' "$BOLD" "$BLUE" "$1" "$RESET"
-  printf '%s  %s stages%s\n\n' "$DIM" "$TOTAL_STAGES" "$RESET"
-  printf '%s  You drive the browser; this wizard tells you exactly what to do and\n' "$DIM"
-  printf '  captures the values you copy back. Stop any time with Ctrl-C and re-run\n'
-  printf '  later, since it remembers values already saved.%s\n' "$RESET"
-  pause "Ready to start?"
-}
 
 # stage "Name" clears the screen, then announces a stage and shows progress.
 # Clearing keeps only the current step on screen.
@@ -89,108 +79,6 @@ confirm() {
   [[ "$reply" =~ ^[Yy] ]]
 }
 
-# _existing KEY: current value of KEY in ENV_FILE, if any, with write_env's single
-# quotes or a plain dotenv double-quoted value undone.
-_existing() {
-  [[ -f "$ENV_FILE" ]] || return 1
-  local line value sq="'\\''"; line=$(grep -E "^${1}=" "$ENV_FILE" | tail -n1) || return 1
-  value="${line#*=}"
-  if [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; value="${value//"$sq"/\'}"
-  elif [[ "$value" == \"*\" ]]; then
-    value="${value:1:${#value}-2}"
-    [[ "$value" == *[\\\$\"]* ]] && return 1   # escapes, $ or ": can't decode safely; ask again
-  fi
-  printf '%s' "$value"
-}
-
-# ask KEY "Prompt" reads a value into $KEY. Offers the existing .env value as
-# a default on re-runs (Enter keeps it). Visible input (non-secret), edited
-# with Readline. Fails at EOF with no input.
-ask() {
-  local key="$1" prompt="$2" current input s=$'\001' e=$'\002' p rc=0
-  current=$(_existing "$key" || true)
-  # Readline needs the colour codes wrapped in \001..\002 to place the cursor.
-  p="  $s$BOLD$e$prompt$s$RESET$e "
-  [[ -n "$current" ]] && p+="$s$DIM$e[Enter keeps current]$s$RESET$e "
-  read -e -r -p "$p" input || rc=1
-  if (( rc )) && [[ -z "$input" ]]; then return 1; fi
-  [[ -z "$input" && -n "$current" ]] && input="$current"
-  printf -v "$key" '%s' "$input"
-}
-
-# ask_secret KEY "Prompt" is like ask, but input is hidden.
-ask_secret() {
-  local key="$1" prompt="$2" current input rc=0
-  current=$(_existing "$key" || true)
-  if [[ -n "$current" ]]; then
-    printf '  %s%s%s %s[Enter keeps current]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
-  else
-    printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
-  fi
-  read -rs input || rc=1
-  printf '\n'
-  if (( rc )) && [[ -z "$input" ]]; then return 1; fi
-  [[ -z "$input" && -n "$current" ]] && input="$current"
-  printf -v "$key" '%s' "$input"
-}
-
-# write_env KEY VALUE upserts KEY='VALUE' into ENV_FILE (replaces any existing
-# line) and sets $KEY. Idempotent. Creates ENV_FILE at mode 0600; writes through
-# a symlink and keeps an existing file's mode.
-write_env() {
-  local key="$1" value="$2" tmp sq="'\\''"
-  [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
-  tmp=$(mktemp)
-  grep -vE "^${key}=" "$ENV_FILE" > "$tmp" || true
-  printf "%s='%s'\n" "$key" "${value//\'/$sq}" >> "$tmp"
-  cat "$tmp" > "$ENV_FILE"
-  rm -f "$tmp"
-  printf -v "$key" '%s' "$value"
-  WRITTEN_ENV+=("$key")
-  printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"
-}
-
-# set_secret NAME VALUE sets a GitHub Actions repo secret via gh. Falls back
-# to a warning (and records it) if gh is unavailable or unauthenticated.
-set_secret() {
-  local name="$1" value="$2"
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    if printf '%s' "$value" | gh secret set "$name" >/dev/null 2>&1; then
-      WRITTEN_SECRET+=("$name")
-      printf '  %s✓ set%s GitHub secret %s\n' "$GREEN" "$RESET" "$name"
-      return
-    fi
-  fi
-  SKIPPED+=("GitHub secret $name (set it manually: gh secret set $name)")
-  warn "skipped GitHub secret $name: gh not ready; set it later"
-}
-
-# set_var NAME VALUE sets a GitHub Actions repo variable (non-secret).
-set_var() {
-  local name="$1" value="$2"
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    if gh variable set "$name" --body "$value" >/dev/null 2>&1; then
-      printf '  %s✓ set%s GitHub variable %s\n' "$GREEN" "$RESET" "$name"
-      return
-    fi
-  fi
-  SKIPPED+=("GitHub variable $name")
-  warn "skipped GitHub variable $name, gh not ready; set it later"
-}
-
-# finish clears, then shows a closing summary of everything configured.
-finish() {
-  _clear
-  printf '\n%s%s  ✓ Setup complete%s\n' "$BOLD" "$GREEN" "$RESET"
-  (( ${#WRITTEN_ENV[@]} ))    && note "wrote ${#WRITTEN_ENV[@]} value(s) to $ENV_FILE: ${WRITTEN_ENV[*]}"
-  (( ${#WRITTEN_SECRET[@]} )) && note "set ${#WRITTEN_SECRET[@]} GitHub secret(s): ${WRITTEN_SECRET[*]}"
-  if (( ${#SKIPPED[@]} )); then
-    printf '\n'; warn "still to do by hand:"
-    for s in "${SKIPPED[@]}"; do note "  - $s"; done
-  fi
-  printf '\n'
-}
-
 # ──────────────────────────────────────────────────────────────────────────
 # STAGES: author this section. One stage() per step the human takes.
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
@@ -205,20 +93,20 @@ finish() {
 # Usage: scripts/terminal/owner-steps.sh [--dry-run] [--only STEP] [--out-dir DIR]
 #
 # Never: asks for, reads, stores or prints a secret or connection string;
-# reads a .env file; connects to a database; deploys; changes a GitHub or
-# Render setting. The clicks are Britt's. A GitHub command runs only after the
-# script shows it and Britt says yes. For OW3 the script hands the terminal to
-# gh secret set, which reads the value at its own hidden prompt; nothing here
-# pipes into it or captures its output. The library helpers ask, ask_secret,
-# write_env, set_secret and set_var are never called: they read .env or take a
-# secret value.
+# reads an env file; connects to a database; deploys; changes a GitHub or
+# Render setting; starts a GitHub workflow. The clicks are Britt's. The only
+# commands it runs are read-only: a public health page, the newest commit on
+# GitHub, git fetch and git diff in this checkout, and the uptime check.
+#
+# OW3 waits on a monitor-only database key that is still being built, so the
+# script sets no GitHub secret. OW2 starts no Benchmarks run, because that
+# run merges its results into main, which may redeploy the live website.
 #
 # Writes two files, both in --out-dir (default reports/terminal/owner-steps/,
 # which git ignores): evidence.md, rows named exactly as in
 # docs/audits/2026-11-09-ops-evidence-checklist.md, and state.tsv, the steps
 # finished. --dry-run writes neither.
 
-ENV_FILE=/dev/null   # belt and braces: the library helper that reads env files finds nothing
 REPO="doclegg05/VisionQuest"
 SITE="https://visionquest.onrender.com"
 RENDER_URL="https://dashboard.render.com"
@@ -280,7 +168,7 @@ parse_args() {
 # Stop before anything else when a program the steps call is missing.
 check_tools() {
   local tool missing=""
-  for tool in gh curl node; do
+  for tool in gh curl node git; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
   done
   [ -z "$missing" ] && return 0
@@ -290,7 +178,7 @@ check_tools() {
   exit 2
 }
 
-# The answer, command, evidence and GitHub-run helpers live beside this file.
+# The answer, command and evidence helpers live beside this file.
 if [ ! -f "$SCRIPT_DIR/owner-steps-lib.sh" ]; then
   printf 'Missing %s. Run this script from a full copy of the repository.\n' "$SCRIPT_DIR/owner-steps-lib.sh" >&2
   exit 2
@@ -300,20 +188,19 @@ fi
 
 # ── OW1 ───────────────────────────────────────────────────────────────────
 
-# The live health page names Sage only from the November release onward.
 live_version_precheck() {
   local body=""
-  say "First, a quick look at the live website. This only reads a public page."
+  say "First, a quick look at the live website's health page. This only reads a public page."
   show_cmd "curl -fsS --max-time 15 $SITE/api/health"
   if [ "$DRY_RUN" = 1 ]; then dry_note; return 0; fi
-  if body=$(curl -fsS --max-time 15 "$SITE/api/health" 2>/dev/null); then
-    case "$body" in
-      *'"sage"'*) say "The live website already shows the newer version." ;;
-      *) say "The live website still shows the older version. This step fixes that." ;;
-    esac
-  else
-    warn "The website did not answer. That is okay. Keep going."
+  if ! body=$(curl -fsS --max-time 15 "$SITE/api/health" 2>/dev/null); then
+    warn "The health page did not answer. That is okay. Keep going."
+    return 0
   fi
+  case "$body" in
+    *'"sage"'*) say "The health page has a part about Sage. Newer versions add it, so a newer version may already be live." ;;
+    *) say "The health page has no part about Sage. Newer versions add it, so the live website is probably an older version." ;;
+  esac
 }
 
 main_commit() {
@@ -325,36 +212,120 @@ main_commit() {
   say "The newest code is commit $MAIN_SHA. Look for those 7 letters and numbers in Render."
 }
 
-ow1_failed_deploy() {
-  step "Click the failed deploy to open its log."
-  step "Scroll to the bottom. Look for a line that starts with: Boot probe failure"
-  note "That line names a setting the website needs before it can start."
-  if ask_yes_no "Did you find a line that starts with Boot probe failure?"; then
-    ask_name OW1_SETTING "Type only the setting's name from that line, in capital letters. Never its value."
-    OW1_NOTE="Boot probe named $OW1_SETTING."
-    step "Click Environment on the left. Find $OW1_SETTING."
-    step "If it is missing, click Add, type the name, and paste its value from your password manager."
-    note "The value goes only into Render. Never type it into this window."
-    step "Click Save."
-  else
-    OW1_NOTE="Deploy failed, cause not found in the log."
-    say "That is okay. Write down the last red line in your own words for the Claude session."
-    note "Don't copy the whole log anywhere. Logs can hold private details."
+ow1_cannot_tell() {
+  stop_for_session "Tell the Claude session, in your own words, what the newest line in Events says."
+}
+
+ow1_explain_scope() {
+  say "The deploy button puts everything merged since commit $OW1_LIVE on the live website."
+  say "When this script was written, that was mainly one large change: pull request #300."
+}
+
+# Records the rollback point, then counts database changes a deploy would bring.
+ow1_rollback_check() {
+  local paths="" changes
+  say ""
+  say "Before any deploy, write down what is live now, so it can be put back if needed."
+  step "In Events, find the newest line that says something like Deploy live."
+  step "Beside it is a short code of letters and numbers. That code is the commit."
+  ask_commit OW1_LIVE "Type that short code:"
+  record "Previous SHA and config recorded for rollback" "not run" \
+    "Rollback commit: $OW1_LIVE. Render settings are not recorded here; see O-3."
+  say "Now the script checks the project's own history for database changes."
+  show_cmd "git fetch origin"
+  show_cmd "git diff --name-only $OW1_LIVE..origin/main -- prisma/migrations"
+  if [ "$DRY_RUN" = 1 ]; then dry_note; ow1_explain_scope; return 0; fi
+  if ! git -C "$REPO_ROOT" fetch origin; then
+    stop_for_session "git fetch origin did not work. Tell the Claude session."; return 1
+  fi
+  if ! git -C "$REPO_ROOT" cat-file -e "$OW1_LIVE^{commit}" 2>/dev/null; then
+    stop_for_session "Git does not know commit $OW1_LIVE. Tell the Claude session the code you typed."; return 1
+  fi
+  if ! paths=$(git -C "$REPO_ROOT" diff --name-only "$OW1_LIVE..origin/main" -- prisma/migrations); then
+    stop_for_session "git diff did not work. Tell the Claude session."; return 1
+  fi
+  changes=$(printf '%s\n' "$paths" | count_migrations)
+  say "$changes database change(s) waiting to go live."
+  if [ "$changes" != 0 ]; then
+    stop_for_session "A deploy would also change the database. Bring this number back to the Claude session first."
+    return 1
+  fi
+  ow1_explain_scope
+}
+
+ow1_secret_note() {
+  step "Its value is a secret. It comes from your password manager and goes only into Render."
+  note "Never type it into this window."
+}
+
+ow1_cloud_ai_fix() {
+  step "Click something like Environment. Add a setting named AI_LOCAL_ONLY with the plain word true as its value."
+  warn "Never add AI_CLOUD_INFERENCE: it would let student prompts go to a cloud AI model, against your standing decision."
+  if ask_yes_no "Is there already a setting named AI_CLOUD_INFERENCE in the list?"; then
+    stop_for_session "Change nothing. Bring the Boot probe failure line back to the Claude session."
+    return 1
   fi
 }
 
+# ow1_probe_fix N: the fix for start-up check N. Returns 1 when the step stops.
+ow1_probe_fix() {
+  case "$1" in
+    1) step "Click something like Environment. Find RLS_CONTEXT_INJECTION, or add it."
+       step "Its value is the plain word true, in small letters. This one is not a secret." ;;
+    2) step "Click something like Environment. Find ADMIN_DATABASE_URL, or add it."
+       ow1_secret_note ;;
+    3) step "Click something like Environment. Find JWT_SECRET, or add it."
+       ow1_secret_note
+       note "A new value will likely sign everyone out once. They sign in again as usual." ;;
+    4) stop_for_session "Change nothing. This check protects real student records. Bring the Boot probe failure line back to the Claude session."
+       return 1 ;;
+    5) ow1_cloud_ai_fix || return 1 ;;
+    *) stop_for_session "Bring the Boot probe failure line back to the Claude session, without any value in it."
+       return 1 ;;
+  esac
+}
+
+ow1_save_warning() {
+  say ""
+  warn "Saving a setting in Render can start a deploy by itself."
+  step "When you save, if Render offers a choice, pick the one that saves without deploying."
+  note "It may be a button named something like Save only. The next part does the deploy."
+  wait_enter "Press Enter when you have saved the change."
+}
+
+# The start-up check names come from src/lib/boot-probes.ts (CONFIG_PROBES).
+ow1_failed_deploy() {
+  local i
+  step "Click the failed deploy to open its log."
+  step "Look near the bottom for a line that starts with: Boot probe failure"
+  note "Right after those words comes the name of the start-up check that stopped the website."
+  ask_choice OW1_PROBE "Which name comes right after Boot probe failure?" \
+    "RLS_CONTEXT_INJECTION" "ADMIN_DATABASE_URL" "JWT_SECRET" \
+    "COHORT_DEMO_MODE+REAL_STUDENT_DATA" "AI_LOCAL_ONLY/AI_CLOUD_INFERENCE" \
+    "More than one of these" "Something else, or no such line"
+  if [ "$DRY_RUN" = 1 ]; then
+    for i in 1 2 3 4 5 6 7; do
+      printf '  %sIf you picked %s:%s\n' "$DIM" "$i" "$RESET"
+      ow1_probe_fix "$i" || true
+    done
+    ow1_save_warning
+    return 0
+  fi
+  ow1_probe_fix "$OW1_PROBE" || return 1
+  ow1_save_warning
+}
+
 ow1_manual_deploy() {
-  step "Click Manual Deploy at the top right, then Deploy latest commit."
-  note "This puts the newest code on the live website. It takes about 5 to 10 minutes."
-  note "The website keeps running the old version until the new one is ready."
-  wait_enter "Press Enter when the newest deploy at the top says Deploy live."
+  step "Click a button named something like Manual Deploy, then something like Deploy latest commit."
+  note "Render shows when the deploy is finished. It can take several minutes."
+  wait_enter "Press Enter when the newest deploy at the top says something like Deploy live."
 }
 
 ow1_verify() {
   local sha_ok=0 check_ok=0
   if [ "$OW1_STATE" = 1 ] && [ "$DRY_RUN" = 0 ]; then
     sha_ok=1
-  elif ask_yes_no "Does the newest Deploy live line show commit $MAIN_SHA?"; then
+  elif ask_yes_no "Does the newest live deploy show commit $MAIN_SHA?"; then
     sha_ok=1
   fi
   say "Now a check that the website and Sage both answer. It only reads a public page."
@@ -364,111 +335,125 @@ ow1_verify() {
   elif (cd "$REPO_ROOT" && node scripts/readiness/uptime.mjs); then
     check_ok=1
   fi
+  note "This check also needs Sage's computer to be awake and connected."
+  note "So if it fails, the deploy itself may still be fine."
   if [ "$sha_ok" = 1 ] && [ "$check_ok" = 1 ]; then
-    record "Deployed SHA matches the release" verified "Live commit $MAIN_SHA. Uptime check passed. $OW1_NOTE"
+    record "Deployed SHA matches the release" verified "Live commit $MAIN_SHA. Uptime check passed."
     STEP_COMPLETE=1
-  else
-    record "Deployed SHA matches the release" failed \
-      "Commit matches: $([ "$sha_ok" = 1 ] && echo yes || echo no). Uptime check: $([ "$check_ok" = 1 ] && echo passed || echo failed). $OW1_NOTE"
+    return 0
   fi
+  record "Deployed SHA matches the release" failed \
+    "Commit matches: $([ "$sha_ok" = 1 ] && echo yes || echo no). Uptime check: $([ "$check_ok" = 1 ] && echo passed || echo failed)."
+}
+
+ow1_dry_walk() {
+  note "(dry run: showing the steps for every answer)"
+  ow1_cannot_tell
+  ow1_rollback_check
+  ow1_failed_deploy
+  ow1_manual_deploy
+  ow1_verify
 }
 
 step_OW1() {
 stage "OW1: Put the newest version on the live website"
-  say "The live website still runs the version from November 10."
-  say "Fixes added since then are not live yet. Here you find out why and fix it."
+  say "Fixes merged into the project may not be on the live website yet."
+  say "Here you find out what is live and, if it is safe, deploy the newest version."
   note "A deploy means Render takes the newest code and puts it on the live website."
   say ""
-  OW1_NOTE=""
   live_version_precheck
   main_commit
   say ""
   step "Open Render. Sign in if it asks."
   go_to "$RENDER_URL"
-  step "Click the service named visionquest. Then click Events on the left."
+  step "Click the service named visionquest. Then click something like Events on the left."
   step "The newest deploy is at the top."
   ask_choice OW1_STATE "What does the newest deploy say?" \
-    "Deploy live, with commit $MAIN_SHA" \
-    "Deploy live, but with a different commit" \
-    "Deploy failed" \
-    "Something else, or I can't tell"
-  if [ "$DRY_RUN" = 1 ]; then
-    note "(dry run: showing the steps for every answer)"
-    ow1_failed_deploy
-    ow1_manual_deploy
-  elif [ "$OW1_STATE" = 3 ]; then
-    ow1_failed_deploy
-    ow1_manual_deploy
-  elif [ "$OW1_STATE" != 1 ]; then
-    ow1_manual_deploy
-  fi
+    "Live, with commit $MAIN_SHA" "Live, but with a different commit" \
+    "Failed" "Something else, or I can't tell"
+  if [ "$DRY_RUN" = 1 ]; then ow1_dry_walk; return 0; fi
+  case "$OW1_STATE" in
+    4) ow1_cannot_tell; return 0 ;;
+    1) ow1_verify; return 0 ;;
+  esac
+  ow1_rollback_check || return 0
+  if [ "$OW1_STATE" = 3 ]; then ow1_failed_deploy || return 0; fi
+  ow1_manual_deploy
   ow1_verify
   return 0
 }
 
 # ── OW2 ───────────────────────────────────────────────────────────────────
 
+# The fourth O-1 fact. Asked here because it decides what OW2's setting does.
+ask_auto_deploy() {
+  local row="O-1: Whether a merge to main deploys on its own"
+  step "In Render, click visionquest, then something like Settings. Find Auto-Deploy."
+  go_to "$RENDER_URL"
+  note "It may say something like On Commit, After CI Checks Pass, or Off."
+  ask_choice O1_AUTO "What does Auto-Deploy say?" "On Commit" "After CI Checks Pass" "Off" "Not sure"
+  case "$O1_AUTO" in
+    1) record "$row" verified "Auto-Deploy: yes (On Commit)" ;;
+    2) record "$row" verified "Auto-Deploy: yes (After CI Checks Pass)" ;;
+    3) record "$row" verified "Auto-Deploy: no (Off)" ;;
+    *) record "$row" unavailable "Auto-Deploy: not sure" ;;
+  esac
+}
+
+ow2_explain() {
+  say "Every night GitHub runs the project's speed and quality tests."
+  say "Saving the results fails, because GitHub needs your OK first."
+  say "With your OK, GitHub's robot opens a pull request with the results,"
+  say "then merges it into main by itself."
+  note "A pull request is a proposed change. Merging it makes it part of main, the official copy."
+  say ""
+  say "First, one question about Render, because it decides what that merge does."
+  ask_auto_deploy
+  case "$O1_AUTO" in
+    1|2) warn "Auto-Deploy is on. Once the box is ticked, each nightly merge may also redeploy the live website." ;;
+    3) say "Auto-Deploy is off, so the nightly merge should not redeploy the website by itself." ;;
+    *) warn "If Auto-Deploy is on, each nightly merge may also redeploy the live website." ;;
+  esac
+  note "Each run also spends some OpenRouter credit. OpenRouter is the AI service the tests use."
+  say "A follow-up task will stop the nightly results from redeploying the website."
+  say "You can tick the box now, or wait for that task."
+}
+
 step_OW2() {
 stage "OW2: Let the nightly test results save"
-  say "Every night GitHub runs the project's speed and quality tests."
-  say "The tests pass, but saving the results has failed for 60 nights."
-  say "GitHub needs your OK to let its robot open a pull request with the results."
-  note "A pull request is a proposed change. It waits for a person to accept it."
+  local row="Benchmark result PRs allowed" wait="Proof run waits on the follow-up that stops nightly results redeploying the site."
+  ow2_explain
   say ""
-  step "Open the project's GitHub settings. Sign in if it asks."
+  step "To tick it, open the project's GitHub settings. Sign in if it asks."
   go_to "https://github.com/$REPO/settings/actions"
-  step "Scroll down to the part called Workflow permissions."
-  step "Tick the box: Allow GitHub Actions to create and approve pull requests."
+  step "Scroll to a part named something like Workflow permissions."
+  step "Tick the box named something like: Allow GitHub Actions to create and approve pull requests."
   step "Click Save, just below it."
-  if ! ask_yes_no "Is the box ticked, and did you click Save?"; then
-    return 0
-  fi
-  dispatch_and_watch "Benchmarks" "Benchmark result PRs allowed"
+  ask_choice OW2_DONE "What did you do?" "I ticked the box and clicked Save" "I decided to wait for the follow-up task" "Not sure"
+  case "$OW2_DONE" in
+    1) record "$row" "not run" "Box ticked $(today). $wait" ;;
+    2) record "$row" "not run" "Box not ticked yet, by choice. $wait" ;;
+    *) record "$row" "not run" "Not sure whether the box is ticked. $wait" ;;
+  esac
+  say "The proof run waits on that follow-up task, so this step stays open."
   return 0
 }
 
 # ── OW3 ───────────────────────────────────────────────────────────────────
 
-ow3_explain() {
-  say "Every night a GitHub robot called Cron Health checks the website's timed jobs."
-  note "Timed jobs are tasks the website runs on a schedule, like daily reminders."
-  say "It has failed for 47 nights because it has no key to look at the database."
-  say "Here you give GitHub that key. GitHub keeps it locked. Nobody can read it back."
-  say ""
-  say "Where to find the key:"
-  step "Your password manager, if you saved it there. Or:"
-  step "In Render, click visionquest, then Environment. Find ADMIN_DATABASE_URL."
-  step "Click the eye button next to it, then copy the value."
-  note "It is a database address with a password inside. Treat it like a password."
-  warn "Do not paste it into this script. Paste it only where GitHub asks, below."
-  say ""
-  say "This is the command the script will run for you:"
-  show_cmd "gh secret set CRON_CHECK_DATABASE_URL --repo $REPO"
-  say "While it runs, this window belongs to GitHub's command, not to this script."
-  say "It asks you to paste your secret. Paste the value and press Enter."
-  say "You will not see what you paste. That is normal. It keeps the key hidden."
-}
-
 step_OW3() {
 stage "OW3: Give the nightly health check its key"
-  ow3_explain
-  if ! ask_yes_no "Do you have the value copied, and are you ready?"; then
-    return 0
-  fi
-  gh_ready || return 0
-  if [ "$DRY_RUN" = 1 ]; then
-    printf '  Would run: gh secret set CRON_CHECK_DATABASE_URL --repo doclegg05/VisionQuest\n'
-  else
-    # The terminal goes straight to gh. Nothing here reads or keeps the value.
-    if gh secret set CRON_CHECK_DATABASE_URL --repo doclegg05/VisionQuest; then
-      say "GitHub saved the key."
-    else
-      warn "GitHub did not save the key. Nothing was recorded. You can try again later."
-      return 0
-    fi
-  fi
-  note "Tip: copy something else now, so the key is no longer on your clipboard."
-  dispatch_and_watch "Cron Health" "Cron jobs registered and healthy"
+  say "Every night a GitHub robot called Cron Health checks the website's timed jobs."
+  note "Timed jobs are tasks the website runs on a schedule, like daily reminders."
+  say "It cannot run yet, because it has no safe key to look at the database."
+  say "A safer key is being built. It can only read a short health summary,"
+  say "and GitHub will keep it for the main branch only."
+  say "Nothing needs doing today."
+  say ""
+  warn "Until that key is ready, do not paste the admin database address (ADMIN_DATABASE_URL) into GitHub."
+  note "It can read and change every student record, and this project's code is public."
+  record "Cron jobs registered and healthy" "not run" "Waiting on the monitor-only key task. Do not use ADMIN_DATABASE_URL."
+  say "This step stays open until the safer key is ready."
   return 0
 }
 
@@ -477,50 +462,44 @@ stage "OW3: Give the nightly health check its key"
 o1_connection_mode() {
   local result=verified
   say ""
-  step "Back in Render, click Environment."
-  step "Find DATABASE_URL. Click the eye button to show it on screen. Do not copy it."
-  step "Look for either the number 6543 or the words pgbouncer=true in it."
-  ask_choice O1_DB "Does DATABASE_URL have 6543 or pgbouncer=true in it?" "Yes" "No" "Not sure"
-  step "Now look at ADMIN_DATABASE_URL the same way."
-  ask_choice O1_ADMIN "Does ADMIN_DATABASE_URL have 6543 or pgbouncer=true in it?" "Yes" "No" "Not sure"
-  step "Click the eye buttons again to hide both values."
+  warn "Do this part alone: not while sharing or recording your screen. The address holds a password."
+  step "Back in Render, click something like Environment."
+  step "Find DATABASE_URL. Click the eye button (or something like Reveal) to show it on screen. Do not copy it."
+  step "Find its port: the number between the last colon (:) and the last slash (/)."
+  note "For example, in ...example.com:5432/dbname the port is 5432."
+  step "Also look at the very end, after a question mark, for the words pgbouncer=true."
+  ask_choice O1_DB "Is the port 6543, or does the end say pgbouncer=true?" "Yes" "No" "Not sure"
+  step "Hide it again with the same button. Then look at ADMIN_DATABASE_URL the same way."
+  ask_choice O1_ADMIN "Is its port 6543, or does its end say pgbouncer=true?" "Yes" "No" "Not sure"
+  step "Hide it again with the same button."
   if [ "$O1_DB" = 3 ] || [ "$O1_ADMIN" = 3 ]; then result=unavailable; fi
   record "O-1: Connection string mode recorded" "$result" \
-    "6543 or pgbouncer=true: DATABASE_URL $(answer_word "$O1_DB"), ADMIN_DATABASE_URL $(answer_word "$O1_ADMIN")"
+    "Port 6543 or pgbouncer=true: DATABASE_URL $(answer_word "$O1_DB"), ADMIN_DATABASE_URL $(answer_word "$O1_ADMIN")"
 }
 
-o1_auto_deploy() {
-  say ""
-  step "In Render, click Settings. Find Auto-Deploy."
-  note "It may say On Commit, After CI Checks Pass, or Off."
-  ask_choice O1_AUTO "What does Auto-Deploy say?" "On Commit" "After CI Checks Pass" "Off" "Not sure"
-  case "$O1_AUTO" in
-    1) record "O-1: Whether a merge to main deploys on its own" verified "Auto-Deploy: yes (On Commit)" ;;
-    2) record "O-1: Whether a merge to main deploys on its own" verified "Auto-Deploy: yes (After CI Checks Pass)" ;;
-    3) record "O-1: Whether a merge to main deploys on its own" verified "Auto-Deploy: no (Off)" ;;
-    *) record "O-1: Whether a merge to main deploys on its own" unavailable "Auto-Deploy: not sure" ;;
-  esac
-}
-
+# Region names: render.com/docs/regions and supabase.com/docs/guides/platform/regions (2026-12-01).
 step_O1() {
-stage "O-1: Write down four facts about where things run"
+stage "O-1: Write down three facts about where things run"
   say "The website runs on Render. The database runs on Supabase."
-  say "If they sit in different parts of the country, every page waits longer."
-  say "You will write down four facts. None of them is a password."
+  say "If they sit far apart, every page waits longer. None of these facts is a password."
+  note "The fourth O-1 fact, Auto-Deploy, is asked in step OW2."
   say ""
-  step "Open Render. Click visionquest, then Settings."
+  step "Open Render. Click visionquest, then something like Settings. Find Region."
   go_to "$RENDER_URL"
-  step "Find Region. It names a place, like Oregon or Ohio."
-  ask_fact O1_RENDER "What region does Render show?"
+  ask_region O1_RENDER "What region does Render show?" "Oregon" "Ohio" "Virginia" "Frankfurt" "Singapore"
   record "O-1: Render region recorded" verified "Render region: $O1_RENDER"
   say ""
   step "Now open Supabase and click the VisionQuest project."
   go_to "$SUPABASE_URL"
-  step "Click Project Settings (the gear), then General. Find Region."
-  ask_fact O1_SUPA "What region does Supabase show?"
+  step "Click something like Project Settings (the gear), then General. Find Region."
+  ask_region O1_SUPA "What region does Supabase show?" \
+    "West US (North California)" "West US (Oregon)" "East US (North Virginia)" "East US (Ohio)" \
+    "Canada (Central)" "West EU (Ireland)" "West Europe (London)" "West EU (Paris)" \
+    "Central EU (Frankfurt)" "Central Europe (Zurich)" "North EU (Stockholm)" "South Asia (Mumbai)" \
+    "Southeast Asia (Singapore)" "Northeast Asia (Tokyo)" "Northeast Asia (Seoul)" \
+    "Oceania (Sydney)" "South America (São Paulo)"
   record "O-1: Supabase region recorded" verified "Supabase region: $O1_SUPA"
   o1_connection_mode
-  o1_auto_deploy
   STEP_COMPLETE=1
   return 0
 }
@@ -529,7 +508,7 @@ stage "O-1: Write down four facts about where things run"
 
 o3_plan_tier() {
   local plan
-  step "In Supabase, open your organization, then Billing. Find the plan name."
+  step "In Supabase, open your organization, then something like Billing. Find the plan name."
   go_to "$SUPABASE_URL"
   ask_choice O3_TIER "Which plan does Supabase show?" "Free" "Pro" "Team" "Enterprise" "Not sure"
   case "$O3_TIER" in 1) plan=Free ;; 2) plan=Pro ;; 3) plan=Team ;; 4) plan=Enterprise ;; *) plan="" ;; esac
@@ -538,13 +517,16 @@ o3_plan_tier() {
     return 0
   fi
   record "O-3: Supabase plan tier confirmed" verified "Plan: $plan"
-  if [ "$plan" = Free ]; then warn "The Free plan keeps no backups at all. The next question matters even more."; fi
+  if [ "$plan" = Free ]; then
+    warn "The backup guide (docs/runbooks/backup-restore.md, part 2.2) says the Free plan takes no backups of any kind."
+    note "So the next question matters even more."
+  fi
 }
 
 o3_storage_export() {
   say ""
-  say "Uploaded files have no automatic backup on any plan."
-  say "They are safe only if a copy is made on a schedule. The guide's parts 2.2 and 4.4 explain how."
+  say "The backup guide says uploaded files have no automatic backup on any plan."
+  say "They are safe only if a copy is made on a schedule. Its parts 2.2 and 4.4 explain how."
   ask_choice O3_EXPORT "Is a copy of the uploaded files made on a schedule today?" "Yes" "No" "Not sure"
   case "$O3_EXPORT" in
     1) record "O-3: Storage export scheduled" verified "Scheduled Storage export in place" ;;
@@ -556,7 +538,7 @@ o3_storage_export() {
 o3_password_manager() {
   say ""
   say "If Render ever lost its settings, you would need every value again."
-  step "In Render, click visionquest, then Environment."
+  step "In Render, click visionquest, then something like Environment."
   step "Each value there should also be saved in your password manager."
   ask_choice O3_PM "Is every value from that page saved in your password manager?" "Yes, all of them" "No, not yet" "Not sure"
   case "$O3_PM" in
@@ -569,7 +551,7 @@ o3_password_manager() {
 o3_restore_drill() {
   say ""
   say "A restore drill is a practice run. You rebuild a copy from a backup to prove it works."
-  say "It takes a few hours and uses a spare project, never the live one. See part 5 of the guide."
+  say "It uses a spare project, never the live one. See part 5 of the guide."
   ask_choice O3_DRILL "Have you done a restore drill?" "Yes" "Not yet"
   if [ "$O3_DRILL" = 1 ]; then
     record "Restore drill" verified "Owner reports a completed restore drill"
@@ -612,7 +594,7 @@ read_render_yaml() {
 o6_item() {
   say ""
   step "$2"
-  ask_choice O6_ANSWER "$3" "Yes" "No, but I fixed it just now and clicked Save" "No, and I did not fix it" "Not sure"
+  ask_choice O6_ANSWER "$3" "Yes" "No, but I fixed it just now and saved it" "No, and I did not fix it" "Not sure"
   case "$O6_ANSWER" in
     1) record "$1" verified "Matches render.yaml" ;;
     2) record "$1" verified "Fixed during the owner sitting" ;;
@@ -621,18 +603,32 @@ o6_item() {
   esac
 }
 
+# Saving in Render can deploy, so O-6 waits until OW1 has checked what a deploy brings.
+o6_ready() {
+  if [ "$DRY_RUN" = 1 ]; then
+    note "(dry run: O-6 starts only after OW1 is done)"
+    return 0
+  fi
+  step_done_date OW1 >/dev/null && return 0
+  warn "O-6 starts only after OW1 is done."
+  say "Saving a setting in Render can start a deploy. Until OW1 has checked what a deploy"
+  say "would bring, a deploy should not happen by accident. Do OW1 first, then come back."
+  return 1
+}
+
 step_O6() {
 stage "O-6: Make Render's settings match the project file"
+  o6_ready || return 0
   say "The project keeps a file called render.yaml. It lists the settings the website should have."
   say "Some settings in Render may not match it. Here you compare them one at a time."
-  note "If you change a setting and click Save, Render restarts the website. It is back in a few minutes."
+  note "Saving a change in Render may start a deploy. Now that OW1 is done, that is expected."
   read_render_yaml
-  step "Open Render. Click visionquest, then Settings."
+  step "Open Render. Click visionquest, then something like Settings."
   go_to "$RENDER_URL"
-  o6_item "O-6: Render health check path set" "Find Health Check Path. It should say exactly: $Y_HEALTH" "Does it say exactly that?"
-  o6_item "O-6: Render build command matches render.yaml" "Find Build Command. It should say exactly: $Y_BUILD" "Does it say exactly that?"
+  o6_item "O-6: Render health check path set" "Find a field named something like Health Check Path. It should say exactly: $Y_HEALTH" "Does it say exactly that?"
+  o6_item "O-6: Render build command matches render.yaml" "Find a field named something like Build Command. It should say exactly: $Y_BUILD" "Does it say exactly that?"
   say ""
-  step "Now click Environment."
+  step "Now click something like Environment."
   o6_item "O-6: SAGE_AGENT_MODE set in Render" "Find SAGE_AGENT_MODE. Its value should be exactly: $Y_MODE" "Is it there, with exactly that value?"
   o6_item "O-6: Mail keys set in Render" "Find SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and SMTP_FROM. Don't read the values out." "Does each of the five have a value?"
   o6_item "O-6: Sentry keys set in Render" "Find SENTRY_DSN and NEXT_PUBLIC_SENTRY_DSN. Don't read the values out." "Do both have a value?"
@@ -648,8 +644,8 @@ step_title() {
   case "$1" in
     OW1) echo "Put the newest version on the live website" ;;
     OW2) echo "Let the nightly test results save" ;;
-    OW3) echo "Give the nightly health check its key" ;;
-    O-1) echo "Write down four facts about where things run" ;;
+    OW3) echo "Give the nightly health check its key (waiting on a safer key)" ;;
+    O-1) echo "Write down three facts about where things run" ;;
     O-3) echo "Check the backups" ;;
     O-6) echo "Make Render's settings match the project file" ;;
   esac
@@ -673,8 +669,8 @@ intro() {
   fi
   say "This walks you through six jobs only you can do. You do the clicking."
   say "The script tells you where to go, then writes down what you saw."
-  say "It never asks for a password or a key. When a step needs one, you paste it"
-  say "straight into GitHub or Render, never here."
+  say "It never asks for a password or a key. If a step needs one, it goes"
+  say "straight from your password manager into Render, never into this window."
   say "You can skip a step, or stop and come back later. Finished steps are remembered."
   say ""
   say "What you saw is saved in:  $EVIDENCE_FILE"
