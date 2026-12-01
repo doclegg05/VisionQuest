@@ -34,9 +34,17 @@ interface AccountRow {
   sessionVersion: number;
   mustChangePassword: boolean;
   demoAccount: string | null;
+  orientationApprovedAt: Date | null;
 }
 
 type AccountWhere = { id?: string; studentId?: string; email?: string };
+type AccountSelect = Partial<Record<keyof AccountRow, boolean>>;
+
+/** A read answers with the selected columns only, as Prisma does, or the whole row with no select. */
+function pick(row: AccountRow, select?: AccountSelect): Partial<AccountRow> {
+  if (!select) return { ...row };
+  return Object.fromEntries(Object.entries(row).filter(([key]) => select[key as keyof AccountRow]));
+}
 
 const accounts = new Map<string, AccountRow>();
 /** Runs once, after sign-in has read the account and before it checks the password. */
@@ -48,11 +56,14 @@ const accountReadsById = mock.fn(async (id: string) => {
   return row ? { ...row } : null;
 });
 
-async function findAccount(args: { where: AccountWhere }): Promise<AccountRow | null> {
+async function findAccount(args: { where: AccountWhere; select?: AccountSelect }): Promise<Partial<AccountRow> | null> {
   const { id, studentId, email } = args.where;
-  if (id !== undefined) return accountReadsById(id);
+  if (id !== undefined) {
+    const row = await accountReadsById(id);
+    return row ? pick(row, args.select) : null;
+  }
   const match = [...accounts.values()].find((row) => (studentId ? row.studentId === studentId : row.email === email));
-  return match ? { ...match } : null;
+  return match ? pick(match, args.select) : null;
 }
 
 /** The one conditional write sign-in makes: the legacy-hash upgrade. */
@@ -127,6 +138,7 @@ function freshAccount(overrides: Partial<AccountRow> = {}): AccountRow {
     sessionVersion: 1,
     mustChangePassword: false,
     demoAccount: null,
+    orientationApprovedAt: null,
     ...overrides,
   };
   accounts.set(id, row);
@@ -174,6 +186,19 @@ describe("POST /api/auth/login: the session cache", () => {
       orientationApproved: false,
     });
     assert.equal(accountReadsById.mock.callCount(), 0);
+  });
+
+  // FS10: sign-in's own account read primes the cache, so it must carry the
+  // approval mirror. Were a later select on that read to drop it, an approved
+  // student would read as locked for the cache's minute after signing in.
+  it("primes an approved student's session as approved", async () => {
+    const row = freshAccount({ orientationApprovedAt: new Date("2026-12-02T12:00:00Z") });
+
+    assert.equal(await signIn(row), 200);
+    const session = await auth.getSession();
+
+    assert.equal(session?.orientationApproved, true);
+    assert.equal(accountReadsById.mock.callCount(), 0, "the primed row answered");
   });
 
   it("primes a held session as held", async () => {
