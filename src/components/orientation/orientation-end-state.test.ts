@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { WELCOME_VIDEO_ORIENTATION_ITEM_ID } from "@/lib/orientation-welcome-video";
-import { countOrientationItems, orientationEndState, requiredItemsComplete } from "./orientation-end-state";
+import { orientationEndState, requiredItemsComplete, requiredStepsLeft } from "./orientation-end-state";
 
 // FS7: the wizard ends with "You did your part" only when every item, the
 // welcome video included, is completed or waiting on the instructor: the same
@@ -69,16 +69,28 @@ describe("requiredItemsComplete", () => {
 });
 
 // The wizard's call site of the shared rule (src/lib/progression/orientation-waiting.ts):
-// it counts every item, the video included, and hands the counts to the rule.
-describe("countOrientationItems", () => {
-  it("counts every item, with this visit's work, for the shared rule", () => {
+// required steps still the student's, with this visit's work, as home counts them.
+describe("requiredStepsLeft", () => {
+  it("counts required items neither completed nor sent for a check, with this visit's work", () => {
     const items = [
       { id: "a", completed: true, verificationStatus: null, required: true },
       { id: "b", completed: false, verificationStatus: "pending", required: true },
       { id: "c", completed: false, verificationStatus: null, required: true },
       { id: WELCOME_VIDEO_ORIENTATION_ITEM_ID, completed: false, verificationStatus: null, required: true },
     ];
-    assert.deepEqual(countOrientationItems(items), { completed: 1, pending: 1, total: 4 });
-    assert.deepEqual(countOrientationItems(items, { pendingIds: new Set(["c"]) }), { completed: 1, pending: 2, total: 4 });
+    assert.equal(requiredStepsLeft(items), 2);
+    assert.equal(requiredStepsLeft(items, { pendingIds: new Set(["c"]) }), 1);
+    assert.equal(requiredStepsLeft(items, { pendingIds: new Set(["c"]), completedIds: new Set([WELCOME_VIDEO_ORIENTATION_ITEM_ID]) }), 0);
+  });
+
+  // FS10, one rule for home, the wizard and the instructor: an optional step
+  // left untouched does not keep a student from waiting on the instructor.
+  it("ignores optional items, so an untouched optional step leaves nothing for the student", () => {
+    const items = [
+      { id: "a", completed: false, verificationStatus: "pending", required: true },
+      { id: "opt", completed: false, verificationStatus: null, required: false },
+    ];
+    assert.equal(requiredStepsLeft(items), 0);
+    assert.equal(orientationEndState(items), "waitingOnInstructor");
   });
 });

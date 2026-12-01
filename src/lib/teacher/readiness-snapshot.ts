@@ -41,10 +41,10 @@ export function buildReadinessSnapshot(
     completed: input.orientationCompletedCount,
     total: input.orientationTotalCount,
   };
-  const orientationComplete =
-    state.orientationComplete ||
-    (orientationProgress.total > 0 &&
-      orientationProgress.completed >= orientationProgress.total);
+  // FS10: complete means approved. Only the approval sets the flag, so
+  // "every item done" no longer counts: a student waiting on the approval is
+  // not complete in the home page, the teacher's queue or the readiness score.
+  const orientationComplete = state.orientationComplete;
 
   if (!state.resumeCreated && input.hasResume) {
     state.resumeCreated = true;

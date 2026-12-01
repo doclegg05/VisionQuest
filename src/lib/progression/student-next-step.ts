@@ -6,7 +6,8 @@ import {
   countStudentVisibleAlertsOfType,
 } from "@/lib/student-alerts";
 import type { ProgressionState } from "./engine";
-import { orientationWaitsForInstructor, type OrientationStepCounts } from "./orientation-waiting";
+import { orientationWaitsForInstructor } from "./orientation-waiting";
+import { orientationItemsQuery } from "@/lib/dashboard/support";
 import {
   fetchStudentReadinessData,
   type PerStudentReadinessData,
@@ -77,20 +78,16 @@ export interface StudentNextStepSignals {
     "certificationsEarned" | "portfolioItemCount" | "resumeCreated" | "platformsVisited"
   >;
   /**
-   * Orientation is journey step 0. Complete follows the readiness engine's
-   * all-items convention (2026-07-31 decision): the persisted progression
-   * flag, or every orientation item done — not required-only. Callers also
-   * treat an unseeded checklist (zero items) as complete so an empty table
-   * never blocks the journey.
+   * Orientation is journey step 0. Complete means approved (FS10): the
+   * persisted progression flag, which only the instructor's approval sets.
    */
   orientationComplete: boolean;
   /**
-   * The student's orientation items: how many are completed, how many wait on
-   * the instructor's check, and how many there are in all (every item, the
-   * optional ones and the welcome video included, as `orientationComplete`
-   * counts them).
+   * Required orientation steps still the student's to do: neither completed
+   * nor sent for the instructor's check. Zero means the rest is the
+   * instructor's (orientationWaitsForInstructor).
    */
-  orientationCounts: OrientationStepCounts;
+  requiredOrientationStepsLeft: number;
   bhagCompleted: boolean;
   hasCompletedDiscovery: boolean;
   goalCount: number;
@@ -219,7 +216,7 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     signals.orientationComplete && signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
   // The Orientation step is the active step and nothing on it is the
   // student's to do: every item is done or waiting on the instructor.
-  const orientationWaiting = orientationWaitsForInstructor(signals.orientationComplete, signals.orientationCounts);
+  const orientationWaiting = orientationWaitsForInstructor(signals.orientationComplete, signals.requiredOrientationStepsLeft);
   // The waiting words, built once and read by the card and by the Goal step.
   const waitingCopy = goalWaitsForInstructor ? waitingOnInstructorCopy(signals.proposedGoalCount) : null;
   // Which Goals page section holds the waiting goal. A count with no section
@@ -431,6 +428,8 @@ export interface NextStepFacts {
   openAlertCount: number;
   jobsReadyAlertCount: number;
   openTaskCount: number;
+  /** Required orientation steps still the student's (orientationItemsQuery's answer, counted). */
+  requiredOrientationStepsLeft: number;
 }
 
 /** One row of the grouped goal read: how many goals share a level and a status. */
@@ -523,20 +522,14 @@ export function nextStepQueries(studentId: string) {
 
 /** The next step from facts already read. Pure. */
 export function nextStepFromFacts(readinessData: PerStudentReadinessData, facts: NextStepFacts): StudentNextStepResult {
-  const { state, bhagCompleted, orientationProgress } = readinessData;
-  // Journey step 0. buildReadinessSnapshot already resolved the all-items
-  // convention into state.orientationComplete (persisted flag OR every
-  // orientation item complete); an unseeded checklist never blocks.
-  const orientationComplete = state.orientationComplete || readinessData.orientationProgress.total === 0;
+  const { state, bhagCompleted } = readinessData;
+  // Journey step 0: complete means approved (FS10). buildReadinessSnapshot
+  // takes it from the persisted flag alone, and a checklist with no items no
+  // longer counts as complete: the student still waits on the approval.
   const { careerDiscoveryComplete, ...counts } = facts;
   return resolveStudentNextStep({
     state,
-    orientationComplete,
-    orientationCounts: {
-      completed: orientationProgress.completed,
-      pending: readinessData.orientationAwaitingCheckCount,
-      total: orientationProgress.total,
-    },
+    orientationComplete: state.orientationComplete,
     bhagCompleted,
     hasCompletedDiscovery: careerDiscoveryComplete,
     ...counts,
@@ -556,7 +549,7 @@ export async function getStudentNextStep(
   const [
     readinessData, careerDiscovery, goalGroups, sageProposedUnconfirmedGoalCount,
     discoveryAssistantTurnCount, completedMilestoneCount, savedJobCount, applicationCount,
-    openAlertCount, jobsReadyAlertCount, openTaskCount,
+    openAlertCount, jobsReadyAlertCount, openTaskCount, requiredOrientationItems,
   ] = await Promise.all([
     preloadedReadinessData ?? fetchStudentReadinessData(studentId),
     prisma.careerDiscovery.findUnique(q.careerDiscovery),
@@ -569,10 +562,12 @@ export async function getStudentNextStep(
     countStudentVisibleAlerts(studentId),
     countStudentVisibleAlertsOfType(studentId, "connect_weekly_jobs_ready"),
     prisma.studentTask.count(q.openTaskCount),
+    prisma.orientationItem.findMany(orientationItemsQuery(studentId)),
   ]);
   return nextStepFromFacts(readinessData, {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
     ...goalCountsFromGroups(goalGroups), sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount,
     completedMilestoneCount, savedJobCount, applicationCount, openAlertCount, jobsReadyAlertCount, openTaskCount,
+    requiredOrientationStepsLeft: requiredOrientationItems.length,
   });
 }

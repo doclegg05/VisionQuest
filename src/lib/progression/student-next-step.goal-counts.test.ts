@@ -33,6 +33,7 @@ mock.module("@/lib/db", {
       studentSavedJob: { count: async () => 0 },
       application: { count: async () => 0 },
       studentTask: { count: async () => 0 },
+      orientationItem: { findMany: async () => [] },
     },
   },
 });

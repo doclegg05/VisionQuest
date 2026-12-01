@@ -20,6 +20,7 @@ mock.module("@/lib/db", {
       application: { count: async () => 0 },
       studentAlert: createStudentAlertStore(),
       studentTask: { count: async () => 0 },
+      orientationItem: { findMany: async () => [] },
     },
   },
 });

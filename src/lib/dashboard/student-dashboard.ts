@@ -80,6 +80,7 @@ export function supportOf(signals: Pick<DashboardSignals, "shell" | "slow" | "li
     openAlertCount: live.openAlertCount,
     jobsReadyAlertCount: live.jobsReadyAlertCount,
     openTaskCount: live.openTaskCount,
+    requiredOrientationStepsLeft: slow.orientationItems.length,
   });
   return supportFromFacts({ nextStep, alertCount: live.openAlertCount, appointment: live.appointment, orientationItems: slow.orientationItems }, now);
 }

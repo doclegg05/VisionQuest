@@ -19,7 +19,7 @@ function makeSignals(
   return {
     state: createInitialState(),
     orientationComplete: true,
-    orientationCounts: { completed: 8, pending: 0, total: 8 },
+    requiredOrientationStepsLeft: 0,
     bhagCompleted: false,
     hasCompletedDiscovery: false,
     goalCount: 0,
@@ -274,11 +274,11 @@ test("more than one proposed goal is named in the plural", () => {
 });
 
 test("no state but the waiting one carries the waiting flag", () => {
-  // FS10: "not complete" with every item done now waits on the approval, so
-  // these states leave the student steps of their own.
-  const stepsLeft = { completed: 3, pending: 0, total: 8 };
+  // FS10: "not complete" with no required step left now waits on the
+  // approval, so these states leave the student steps of their own.
+  const stepsLeft = 3;
   const states = [
-    makeSignals({ orientationComplete: false, orientationCounts: stepsLeft }),
+    makeSignals({ orientationComplete: false, requiredOrientationStepsLeft: stepsLeft }),
     makeSignals(),
     makeSignals({ hasCompletedDiscovery: true }),
     makeSignals({ hasCompletedDiscovery: true, goalCount: 2 }),
@@ -286,7 +286,7 @@ test("no state but the waiting one carries the waiting flag", () => {
     // Proposed goals before discovery is done: Discover is still the step.
     makeSignals({ proposedGoalCount: 1 }),
     // Discovery done but orientation not: Orientation is still the step.
-    makeSignals({ orientationComplete: false, orientationCounts: stepsLeft, hasCompletedDiscovery: true, proposedGoalCount: 1 }),
+    makeSignals({ orientationComplete: false, requiredOrientationStepsLeft: stepsLeft, hasCompletedDiscovery: true, proposedGoalCount: 1 }),
   ];
   for (const signals of states) {
     const result = resolveStudentNextStep(signals);
@@ -495,7 +495,7 @@ const ORIENTATION_WAITING_TITLE = "Your instructor will check your orientation";
 test("orientation: items the student can still do keep the ordinary orientation step", () => {
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: false,
-    orientationCounts: { completed: 3, pending: 0, total: 8 },
+    requiredOrientationStepsLeft: 5,
   }));
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.title, "Finish your orientation checklist");
@@ -503,10 +503,10 @@ test("orientation: items the student can still do keep the ordinary orientation 
   assertFlagsAgree(result);
 });
 
-test("orientation: one student item left beside pending ones is still the student's to do", () => {
+test("orientation: one required step left beside pending ones is still the student's to do", () => {
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: false,
-    orientationCounts: { completed: 5, pending: 2, total: 8 },
+    requiredOrientationStepsLeft: 1,
   }));
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.title, "Finish your orientation checklist");
@@ -514,10 +514,10 @@ test("orientation: one student item left beside pending ones is still the studen
   assertFlagsAgree(result);
 });
 
-test("orientation: every item done or pending waits on the instructor", () => {
+test("orientation: every required step done or pending waits on the instructor", () => {
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: false,
-    orientationCounts: { completed: 6, pending: 2, total: 8 },
+    requiredOrientationStepsLeft: 0,
   }));
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.waitingOnInstructor, true);
@@ -538,19 +538,19 @@ test("orientation: every item done or pending waits on the instructor", () => {
   assertFlagsAgree(result);
 });
 
-test("orientation: every item pending and none completed also waits", () => {
+test("orientation: every required step pending and none completed also waits", () => {
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: false,
-    orientationCounts: { completed: 0, pending: 8, total: 8 },
+    requiredOrientationStepsLeft: 0,
   }));
   assert.equal(result.waitingOnInstructor, true);
   assertFlagsAgree(result);
 });
 
-test("orientation: nothing pending and every item complete does not wait", () => {
+test("orientation: once approved it does not wait", () => {
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: true,
-    orientationCounts: { completed: 8, pending: 0, total: 8 },
+    requiredOrientationStepsLeft: 0,
   }));
   assert.equal(result.currentStepKey, "discover");
   assert.equal(result.waitingOnInstructor, false);
@@ -558,11 +558,11 @@ test("orientation: nothing pending and every item complete does not wait", () =>
 });
 
 test("orientation: a complete orientation never waits, even with items still pending", () => {
-  // The persisted flag is set once every REQUIRED item is complete; an
-  // optional item can still sit pending after that.
+  // The flag is set at approval (FS10); an optional item can still sit
+  // pending after that.
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: true,
-    orientationCounts: { completed: 7, pending: 1, total: 8 },
+    requiredOrientationStepsLeft: 0,
   }));
   assert.equal(result.currentStepKey, "discover");
   assert.equal(result.waitingOnInstructor, false);
@@ -573,7 +573,7 @@ test("orientation: a complete orientation never waits, even with items still pen
 test("orientation: FS1's goal waiting state is unchanged and only the Goal step carries the flag", () => {
   const result = resolveStudentNextStep(makeSignals({
     orientationComplete: true,
-    orientationCounts: { completed: 8, pending: 0, total: 8 },
+    requiredOrientationStepsLeft: 0,
     hasCompletedDiscovery: true,
     proposedGoalCount: 1,
     proposedGoalSection: "roadmap",
@@ -604,6 +604,7 @@ test("orientation: the waiting state reaches the next step from the readiness re
     careerDiscoveryComplete: false, goalCount: 0, monthlyGoalCount: 0, sageProposedUnconfirmedGoalCount: 0,
     proposedGoalCount: 0, proposedGoalSection: null, discoveryAssistantTurnCount: 0, completedMilestoneCount: 0,
     savedJobCount: 0, applicationCount: 0, openAlertCount: 0, jobsReadyAlertCount: 0, openTaskCount: 0,
+    requiredOrientationStepsLeft: 0,
   });
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.waitingOnInstructor, true);
@@ -611,12 +612,10 @@ test("orientation: the waiting state reaches the next step from the readiness re
   assertFlagsAgree(result);
 });
 
-// The saved flag is set when the instructor approves orientation (FS10,
-// src/lib/orientation-approval.ts); the next step counts every item.
-// Before the approval, with only an optional item pending,
-// the student is told the instructor's check is next. Pinned as today's
-// behaviour; whether an optional item should count is an owner question.
-test("today: saved flag false, every required item done, only an optional item pending reads as waiting on the instructor", () => {
+// FS10: home, the wizard and the instructor's queue share the approval rule.
+// With every required step done and only an optional item pending, the
+// student is told the instructor is next.
+test("every required step done and only an optional item pending reads as waiting on the instructor", () => {
   const readinessData = readinessFromFacts({
     progressionState: null,
     orientationCompletedCount: 7,
@@ -632,18 +631,60 @@ test("today: saved flag false, every required item done, only an optional item p
     careerDiscoveryComplete: false, goalCount: 0, monthlyGoalCount: 0, sageProposedUnconfirmedGoalCount: 0,
     proposedGoalCount: 0, proposedGoalSection: null, discoveryAssistantTurnCount: 0, completedMilestoneCount: 0,
     savedJobCount: 0, applicationCount: 0, openAlertCount: 0, jobsReadyAlertCount: 0, openTaskCount: 0,
+    requiredOrientationStepsLeft: 0,
   });
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.waitingOnInstructor, true);
   assert.equal(result.title, ORIENTATION_WAITING_TITLE);
 });
 
-// FS10: the saved flag is set only when the instructor approves orientation.
-// A student with every item done and no approval has nothing left to do.
-test("every orientation item done and not yet approved reads as waiting on the instructor", () => {
-  const result = resolveStudentNextStep(makeSignals({ orientationComplete: false }));
+// FS10: through the readiness read the home page uses. buildReadinessSnapshot
+// no longer counts "every item done" as complete; only the approval does.
+const FACTS = {
+  careerDiscoveryComplete: false, goalCount: 0, monthlyGoalCount: 0, sageProposedUnconfirmedGoalCount: 0,
+  proposedGoalCount: 0, proposedGoalSection: null, discoveryAssistantTurnCount: 0, completedMilestoneCount: 0,
+  savedJobCount: 0, applicationCount: 0, openAlertCount: 0, jobsReadyAlertCount: 0, openTaskCount: 0,
+} as const;
+const readiness = (overrides: Partial<Parameters<typeof readinessFromFacts>[0]> = {}) =>
+  readinessFromFacts({
+    progressionState: null, orientationCompletedCount: 8, orientationAwaitingCheckCount: 0, orientationTotalCount: 8,
+    bhagCompleted: false, certificationsEarned: 0, portfolioItemCount: 0, hasResume: false, portfolioShared: false,
+    ...overrides,
+  });
+
+test("every item done and no approval is not complete in the readiness read", () => {
+  assert.equal(readiness().state.orientationComplete, false);
+});
+
+test("every item done and no approval waits on the instructor, through the readiness read", () => {
+  const result = nextStepFromFacts(readiness(), { ...FACTS, requiredOrientationStepsLeft: 0 });
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.waitingOnInstructor, true);
   assert.equal(result.title, ORIENTATION_WAITING_TITLE);
+});
+
+test("an optional step untouched and no required step left waits too, not Finish your checklist", () => {
+  const result = nextStepFromFacts(readiness({ orientationCompletedCount: 7 }), { ...FACTS, requiredOrientationStepsLeft: 0 });
+  assert.equal(result.waitingOnInstructor, true);
   assert.notEqual(result.title, "Finish your orientation checklist");
+});
+
+test("a required step left is the student's to finish, through the readiness read", () => {
+  const result = nextStepFromFacts(readiness({ orientationCompletedCount: 6 }), { ...FACTS, requiredOrientationStepsLeft: 2 });
+  assert.equal(result.title, "Finish your orientation checklist");
+  assert.equal(result.waitingOnInstructor, false);
+});
+
+test("an approved student moves on, through the readiness read", () => {
+  const approved = readiness({ progressionState: JSON.stringify({ orientationComplete: true }) });
+  assert.equal(approved.state.orientationComplete, true);
+  const result = nextStepFromFacts(approved, { ...FACTS, requiredOrientationStepsLeft: 0 });
+  assert.equal(result.currentStepKey, "discover");
+});
+
+test("a program with no orientation items still waits on the approval", () => {
+  const empty = readiness({ orientationCompletedCount: 0, orientationTotalCount: 0 });
+  const result = nextStepFromFacts(empty, { ...FACTS, requiredOrientationStepsLeft: 0 });
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.waitingOnInstructor, true);
 });

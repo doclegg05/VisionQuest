@@ -10,11 +10,17 @@ export function nextAppointmentQuery(studentId: string, now = new Date()) {
   } satisfies Prisma.AppointmentFindFirstArgs;
 }
 
-/** Up to three required orientation items the student has not finished. */
+/**
+ * Up to three required orientation items still the student's to do: not
+ * completed and not sent for the instructor's check. None left is the
+ * approval rule's "the rest is the instructor's" (FS10), so the next step
+ * reads this list's length.
+ */
 export function orientationItemsQuery(studentId: string) {
   return {
     where: { required: true, OR: [
-      { progress: { none: { studentId } } }, { progress: { some: { studentId, completed: false } } },
+      { progress: { none: { studentId } } },
+      { progress: { some: { studentId, completed: false, OR: [{ verificationStatus: null }, { verificationStatus: { not: "pending" } }] } } },
     ] },
     orderBy: { sortOrder: "asc" }, take: 3, select: { id: true, label: true },
   } satisfies Prisma.OrientationItemFindManyArgs;

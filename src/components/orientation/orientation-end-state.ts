@@ -4,11 +4,7 @@
  * src/lib/progression/orientation-waiting.ts, which the server's next step
  * reads too; this module only counts the wizard's item list for it.
  */
-import {
-  ORIENTATION_PENDING_STATUS,
-  orientationWaitsForInstructor,
-  type OrientationStepCounts,
-} from "@/lib/progression/orientation-waiting";
+import { ORIENTATION_PENDING_STATUS, orientationWaitsForInstructor } from "@/lib/progression/orientation-waiting";
 
 export type OrientationEndState = "complete" | "waitingOnInstructor" | "studentStepsLeft";
 
@@ -27,24 +23,6 @@ export interface FinishedThisVisit {
 }
 
 /**
- * Counts EVERY item, the welcome video included (the wizard's own steps
- * leave the video out; it has its own player on the page). A claim sent this
- * visit counts as pending, an item finished this visit as completed.
- */
-export function countOrientationItems(
-  items: readonly EndStateItem[],
-  finished: FinishedThisVisit = {},
-): OrientationStepCounts {
-  return items.reduce<OrientationStepCounts>((counts, item) => {
-    if (item.completed || finished.completedIds?.has(item.id)) return { ...counts, completed: counts.completed + 1 };
-    if (item.verificationStatus === ORIENTATION_PENDING_STATUS || finished.pendingIds?.has(item.id)) {
-      return { ...counts, pending: counts.pending + 1 };
-    }
-    return counts;
-  }, { completed: 0, pending: 0, total: items.length });
-}
-
-/**
  * The approval rule (src/lib/orientation-approval.ts, findIncompleteRequired):
  * every REQUIRED item has a completed row. Optional
  * items do not count, and a pending claim is not completed. With no required
@@ -52,6 +30,17 @@ export function countOrientationItems(
  */
 export function requiredItemsComplete(items: readonly EndStateItem[], finished: FinishedThisVisit = {}): boolean {
   return items.every((item) => !item.required || item.completed || Boolean(finished.completedIds?.has(item.id)));
+}
+
+/**
+ * Required items still the student's this visit: not completed and not sent
+ * for the instructor's check (the approval rule's "steps left").
+ */
+export function requiredStepsLeft(items: readonly EndStateItem[], finished: FinishedThisVisit = {}): number {
+  return items.filter((item) => {
+    if (!item.required || item.completed || finished.completedIds?.has(item.id)) return false;
+    return item.verificationStatus !== ORIENTATION_PENDING_STATUS && !finished.pendingIds?.has(item.id);
+  }).length;
 }
 
 /**
@@ -65,9 +54,8 @@ export function orientationEndState(
   finished: FinishedThisVisit = {},
   savedComplete = false,
 ): OrientationEndState {
-  const counts = countOrientationItems(items, finished);
   if (savedComplete || requiredItemsComplete(items, finished)) return "complete";
-  return orientationWaitsForInstructor(false, counts) ? "waitingOnInstructor" : "studentStepsLeft";
+  return orientationWaitsForInstructor(false, requiredStepsLeft(items, finished)) ? "waitingOnInstructor" : "studentStepsLeft";
 }
 
 /**
