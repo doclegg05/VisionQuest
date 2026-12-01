@@ -502,17 +502,6 @@ export const TOOLS: readonly ToolDefinition[] = [
     tags: ["orientation", "onboarding"],
   },
   {
-    id: "orientation.complete",
-    namespace: "orientation",
-    name: "Complete Orientation",
-    description: "Mark the entire orientation wizard as completed",
-    endpoint: { method: "POST", path: "/api/orientation/complete" },
-    requiredRoles: ["student"],
-    auditLevel: "full",
-    enabled: true,
-    tags: ["orientation", "onboarding", "milestone"],
-  },
-  {
     id: "orientation.items_list",
     namespace: "orientation",
     name: "List Orientation Items",

@@ -16,8 +16,13 @@ describe("orientationWaitsForInstructor", () => {
     assert.equal(orientationWaitsForInstructor(false, { completed: 3, pending: 0, total: 8 }), false);
   });
 
-  it("does not wait with nothing pending, whatever the other counts say", () => {
-    assert.equal(orientationWaitsForInstructor(false, { completed: 8, pending: 0, total: 8 }), false);
+  // FS10: orientation is complete only when the instructor approves it, so a
+  // student with every item done and no approval yet is waiting on them.
+  it("waits for the approval when every item is completed and none is pending", () => {
+    assert.equal(orientationWaitsForInstructor(false, { completed: 8, pending: 0, total: 8 }), true);
+  });
+
+  it("does not wait when there are no items at all", () => {
     assert.equal(orientationWaitsForInstructor(false, { completed: 0, pending: 0, total: 0 }), false);
   });
 

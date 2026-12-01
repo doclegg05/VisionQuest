@@ -3,8 +3,9 @@
  * bundles this with esbuild and the app's compiled stylesheet, and renders the
  * real OrientationWelcomeVideo above the real OrientationWizard, as the
  * orientation page does. The API is stubbed per scenario (?scenario=...); no
- * app server or login is involved. The spec reads how many times the wizard
- * posted completion from window.__orientationHarness.
+ * app server or login is involved. The spec reads how many times anything
+ * posted to the removed completion route (it must be none) from
+ * window.__orientationHarness.
  */
 import { createRoot } from "react-dom/client";
 import OrientationWelcomeVideo from "@/components/orientation/OrientationWelcomeVideo";

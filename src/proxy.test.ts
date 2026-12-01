@@ -511,7 +511,7 @@ describe("proxy, a session that must change its password", () => {
       for (const [path, method] of [
         ["/api/chat/send", "POST"],
         ["/api/forms/sign", "POST"],
-        ["/api/orientation/complete", "POST"],
+        ["/api/goals", "POST"],
         ["/api/settings/security-questions", "POST"],
         ["/api/settings/password", "PUT"],
         ["/api/auth/session", "POST"],

@@ -5,7 +5,6 @@ import {
   CHECK_ENTRY_ENDING,
   NO_ACCESS_ENDING,
   NO_ANSWER_ENDING,
-  ORIENTATION_NOT_FINISHED,
   OTHER_ENDING,
   SERVER_ENDING,
   SIGNED_OUT_ENDING,
@@ -15,13 +14,11 @@ import {
   isWrittenForPeople,
   leadSentence,
   nextNotice,
-  orientationOutcome,
   releaseFlag,
   runStudentAction,
   sendStudentAction,
   type Notice,
   type StudentActionRequest,
-  type StudentActionResult,
 } from "./student-action";
 
 /**
@@ -417,56 +414,6 @@ describe("leadSentence: the part of a message shown in bold", () => {
       rest: "Try again.",
     });
   });
-});
-
-describe("orientationOutcome: the finished call after a confirm", () => {
-  const STEP_OK: StudentActionResult = { ok: true, payload: null };
-  const FINISH_OK: StudentActionResult = { ok: true, payload: { ok: true } };
-  const refused = (status: number | null): StudentActionResult => ({
-    ok: false,
-    message: "Orientation was not marked finished. x",
-    status,
-  });
-  const CONFIRMED = { notice: { kind: "success", text: "Step confirmed." }, resetForm: true, reload: true };
-  const NOT_FINISHED = { notice: { kind: "error", text: ORIENTATION_NOT_FINISHED }, resetForm: false, reload: false };
-
-  it("words the failure so it says what did work and what to press", () => {
-    assert.equal(
-      ORIENTATION_NOT_FINISHED,
-      "The step was confirmed, but orientation was not marked finished. Press Confirm again.",
-    );
-  });
-
-  it("shows the step's own failure when the step was not saved", () => {
-    const step: StudentActionResult = { ok: false, message: "That step was not confirmed. x", status: 500 };
-    assert.deepEqual(orientationOutcome(step, null, "Step confirmed."), {
-      notice: { kind: "error", text: "That step was not confirmed. x" },
-      resetForm: false,
-      reload: false,
-    });
-  });
-
-  it("a step sent back has no finished call: it reloads and says so", () => {
-    assert.deepEqual(orientationOutcome(STEP_OK, null, "Step sent back to the student."), {
-      notice: { kind: "success", text: "Step sent back to the student." },
-      resetForm: true,
-      reload: true,
-    });
-  });
-
-  it("a confirm whose finished call worked reloads and says Step confirmed", () => {
-    assert.deepEqual(orientationOutcome(STEP_OK, FINISH_OK, "Step confirmed."), CONFIRMED);
-  });
-
-  it("keeps ignoring the usual refusal while required steps remain (409)", () => {
-    assert.deepEqual(orientationOutcome(STEP_OK, refused(409), "Step confirmed."), CONFIRMED);
-  });
-
-  for (const status of [500, 502, 403, 401, 404, 429, null]) {
-    it(`shows a failure when the finished call fails another way (${status ?? "no answer"})`, () => {
-      assert.deepEqual(orientationOutcome(STEP_OK, refused(status), "Step confirmed."), NOT_FINISHED);
-    });
-  }
 });
 
 describe("runStudentAction", () => {

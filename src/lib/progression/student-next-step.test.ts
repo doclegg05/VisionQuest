@@ -274,8 +274,11 @@ test("more than one proposed goal is named in the plural", () => {
 });
 
 test("no state but the waiting one carries the waiting flag", () => {
+  // FS10: "not complete" with every item done now waits on the approval, so
+  // these states leave the student steps of their own.
+  const stepsLeft = { completed: 3, pending: 0, total: 8 };
   const states = [
-    makeSignals({ orientationComplete: false }),
+    makeSignals({ orientationComplete: false, orientationCounts: stepsLeft }),
     makeSignals(),
     makeSignals({ hasCompletedDiscovery: true }),
     makeSignals({ hasCompletedDiscovery: true, goalCount: 2 }),
@@ -283,7 +286,7 @@ test("no state but the waiting one carries the waiting flag", () => {
     // Proposed goals before discovery is done: Discover is still the step.
     makeSignals({ proposedGoalCount: 1 }),
     // Discovery done but orientation not: Orientation is still the step.
-    makeSignals({ orientationComplete: false, hasCompletedDiscovery: true, proposedGoalCount: 1 }),
+    makeSignals({ orientationComplete: false, orientationCounts: stepsLeft, hasCompletedDiscovery: true, proposedGoalCount: 1 }),
   ];
   for (const signals of states) {
     const result = resolveStudentNextStep(signals);
@@ -608,9 +611,9 @@ test("orientation: the waiting state reaches the next step from the readiness re
   assertFlagsAgree(result);
 });
 
-// The saved flag is set once every REQUIRED item is complete
-// (src/app/api/orientation/complete/route.ts); the next step counts every item.
-// When that save has not happened yet and only an optional item is pending,
+// The saved flag is set when the instructor approves orientation (FS10,
+// src/lib/orientation-approval.ts); the next step counts every item.
+// Before the approval, with only an optional item pending,
 // the student is told the instructor's check is next. Pinned as today's
 // behaviour; whether an optional item should count is an owner question.
 test("today: saved flag false, every required item done, only an optional item pending reads as waiting on the instructor", () => {
@@ -633,4 +636,14 @@ test("today: saved flag false, every required item done, only an optional item p
   assert.equal(result.currentStepKey, "orientation");
   assert.equal(result.waitingOnInstructor, true);
   assert.equal(result.title, ORIENTATION_WAITING_TITLE);
+});
+
+// FS10: the saved flag is set only when the instructor approves orientation.
+// A student with every item done and no approval has nothing left to do.
+test("every orientation item done and not yet approved reads as waiting on the instructor", () => {
+  const result = resolveStudentNextStep(makeSignals({ orientationComplete: false }));
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(result.title, ORIENTATION_WAITING_TITLE);
+  assert.notEqual(result.title, "Finish your orientation checklist");
 });

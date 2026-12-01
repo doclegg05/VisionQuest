@@ -45,8 +45,8 @@ export function countOrientationItems(
 }
 
 /**
- * The completion route's rule (src/app/api/orientation/complete/route.ts,
- * findIncompleteRequired): every REQUIRED item has a completed row. Optional
+ * The approval rule (src/lib/orientation-approval.ts, findIncompleteRequired):
+ * every REQUIRED item has a completed row. Optional
  * items do not count, and a pending claim is not completed. With no required
  * items the route finds nothing missing, so this is true.
  */
@@ -55,8 +55,8 @@ export function requiredItemsComplete(items: readonly EndStateItem[], finished: 
 }
 
 /**
- * Complete when orientation is already saved as complete, or when the
- * completion route would save it now (requiredItemsComplete); an optional
+ * Complete when orientation is already approved, or when the approval rule
+ * holds now (requiredItemsComplete); an optional
  * item may still be pending or untouched. Otherwise waiting on the
  * instructor by the shared rule, or the student still has a step.
  */

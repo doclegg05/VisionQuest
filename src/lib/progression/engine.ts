@@ -417,6 +417,18 @@ export function recordOrientationComplete(state: ProgressionState): void {
   }
 }
 
+/**
+ * Sets the completion flag and the Onboarded achievement without the points,
+ * for a student whose orientation_complete event already exists (its points
+ * were counted then) but whose saved state lost the flag.
+ */
+export function repairOrientationComplete(state: ProgressionState): void {
+  if (state.orientationComplete) return;
+  state.orientationComplete = true;
+  addAchievement(state, "orientation:complete");
+  checkTierUnlocks(state);
+}
+
 /** One-time XP for completing the Sage welcome video during orientation. */
 export function recordOrientationWelcomeVideo(state: ProgressionState): void {
   state.xp += 25;

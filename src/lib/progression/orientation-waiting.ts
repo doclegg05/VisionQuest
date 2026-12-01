@@ -21,9 +21,10 @@ export interface OrientationStepCounts {
 
 /**
  * True when the student has done every orientation item they can and the
- * rest wait on the instructor's check: orientation is not complete, at least
- * one item is pending, and every item is completed or pending.
+ * rest is the instructor's: orientation is not complete (not yet approved,
+ * FS10), there is at least one item, and every item is completed or pending.
+ * With nothing pending, what waits is the instructor's approval.
  */
 export function orientationWaitsForInstructor(orientationComplete: boolean, counts: OrientationStepCounts): boolean {
-  return !orientationComplete && counts.pending > 0 && counts.completed + counts.pending >= counts.total;
+  return !orientationComplete && counts.total > 0 && counts.completed + counts.pending >= counts.total;
 }

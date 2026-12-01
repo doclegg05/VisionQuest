@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useReducer, useRef, useId } from "react";
-import { useProgression } from "@/components/progression/ProgressionProvider";
 import { getOrientationStepDetail } from "@/lib/orientation-step-resources";
 import {
   buildFormDownloadUrl,
@@ -75,26 +74,6 @@ export function fetchOrientationWizardItems(
   };
   request.then(release, release);
   return request;
-}
-
-/**
- * Posts the idempotent orientation-completion sync and reports whether it
- * saved. Never throws — a network failure reads the same as a non-2xx
- * response so callers can offer a retry. Exported for tests.
- */
-export async function postOrientationCompletion(
-  fetchFn: typeof fetch = fetch
-): Promise<boolean> {
-  try {
-    const res = await fetchFn("/api/orientation/complete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 function deriveSteps(items: OrientationItem[]): WizardStep[] {
@@ -284,7 +263,6 @@ interface OrientationWizardProps {
 }
 
 export default function OrientationWizard({ savedComplete = false }: OrientationWizardProps) {
-  const { checkProgression } = useProgression();
   const [items, setItems] = useState<OrientationItem[]>([]);
   const [steps, setSteps] = useState<WizardStep[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
@@ -297,8 +275,6 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
   const [showSignature, setShowSignature] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [completedForms, setCompletedForms] = useState<CompletedForm[]>([]);
-  const [syncError, setSyncError] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   // Items claimed done and waiting on instructor verification (P1-1) —
   // seeded from the server, grown as the student marks honor-system steps.
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
@@ -306,37 +282,8 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
   // finished and sent steps, and the welcome video's completion as it happens
   // (wizard-ending.ts). Replaces separate completed/waiting/video flags.
   const [end, dispatchEnd] = useReducer(wizardEndReducer, initialWizardEndState);
-  // The completion save runs once per visit, even if this component re-renders
-  // with a new syncCompletion while the request is in flight.
-  const completionSaveStartedRef = useRef(false);
   // Transient "✓ sent" notice shown after an honor-system step is marked.
   const [justSentTitle, setJustSentTitle] = useState<string | null>(null);
-
-  // Shared completion sync — used by the normal wizard-finish path and by the
-  // all-already-done path so the progression flag can never be left behind.
-  const syncCompletion = useCallback(async () => {
-    setSyncing(true);
-    setSyncError(false);
-    const saved = await postOrientationCompletion();
-    setSyncing(false);
-    if (saved) {
-      // Give the server a moment to award XP before refreshing progression.
-      setTimeout(() => checkProgression(), 500);
-    } else {
-      // The completion flag did NOT save. Per-item progress is already
-      // stored, so don't block the student — surface a retry notice instead.
-      setSyncError(true);
-    }
-  }, [checkProgression]);
-
-  // Save completion once the ending says so: on finishing the last step, on
-  // the video finishing last, or when the page opens with every item done but
-  // the flag unsaved (an earlier save failed). The route is idempotent.
-  useEffect(() => {
-    if (!end.completionRequested || completionSaveStartedRef.current) return;
-    completionSaveStartedRef.current = true;
-    void syncCompletion();
-  }, [end.completionRequested, syncCompletion]);
 
   // The welcome video above this wizard tells it when its completion is saved,
   // so the ending never rests on the item list read when the page opened.
@@ -556,25 +503,6 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
     );
   }
 
-  const syncNotice = syncError ? (
-    <div
-      role="alert"
-      className="mx-auto mb-6 flex max-w-xl flex-wrap items-center justify-center gap-3 rounded-2xl border border-warning bg-warning-soft px-4 py-3"
-    >
-      <p className="text-sm text-warning">
-        We couldn&apos;t save your completion. Your progress is safe.
-      </p>
-      <button
-        type="button"
-        onClick={() => void syncCompletion()}
-        disabled={syncing}
-        className="min-h-11 rounded-lg border border-warning px-4 py-2 text-sm font-medium text-warning hover:bg-warning-soft disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {syncing ? "Saving..." : "Try again"}
-      </button>
-    </div>
-  ) : null;
-
   const ending = end.ending;
   const focusOnMount = end.reachedThisVisit;
   if (ending.kind === "complete") {
@@ -585,7 +513,6 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
       : items.filter((i) => i.completed).map((i) => ({ title: i.label, type: "read" as const }));
     return (
       <div>
-        {syncNotice}
         <WizardCompletion
           completedForms={forms}
           celebrate={ending.celebrate}

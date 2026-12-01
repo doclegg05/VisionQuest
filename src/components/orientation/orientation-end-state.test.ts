@@ -33,7 +33,7 @@ describe("orientationEndState", () => {
     assert.equal(orientationEndState([item("a", true), item("opt", false, "pending", false), item(VIDEO, true)], {}, true), "complete");
   });
 
-  // The completion route's rule (src/app/api/orientation/complete/route.ts):
+  // The approval rule (src/lib/orientation-approval.ts, findIncompleteRequired):
   // every REQUIRED item has a completed row. Optional items do not count.
   it("is complete when every required item is completed, with an optional item still pending or untouched", () => {
     assert.equal(orientationEndState([item("a", true), item("opt", false, "pending", false), item(VIDEO, true)]), "complete");
@@ -56,7 +56,7 @@ describe("requiredItemsComplete", () => {
   const item = (id: string, completed: boolean, required: boolean, verificationStatus: string | null = null) =>
     ({ id, completed, verificationStatus, required });
 
-  it("follows the completion route: every required item completed, optional ones ignored", () => {
+  it("follows the approval rule: every required item completed, optional ones ignored", () => {
     assert.equal(requiredItemsComplete([item("a", true, true), item("o", false, false)]), true);
     assert.equal(requiredItemsComplete([item("a", false, true, "pending"), item("o", true, false)]), false);
     assert.equal(requiredItemsComplete([item("a", false, true)], { completedIds: new Set(["a"]) }), true);

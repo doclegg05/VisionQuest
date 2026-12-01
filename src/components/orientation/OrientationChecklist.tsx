@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import OrientationFormDetail from "./OrientationFormDetail";
 import BirthdatePromptModal from "./BirthdatePromptModal";
-import { useProgression } from "@/components/progression/ProgressionProvider";
 import { getOrientationStepDetail } from "@/lib/orientation-step-resources";
 
 interface OrientationItem {
@@ -65,7 +64,6 @@ export default function OrientationChecklist({
   targetStudentId,
   emptyStateHint = "Your teacher will add items when ready.",
 }: OrientationChecklistProps) {
-  const { checkProgression } = useProgression();
   const [items, setItems] = useState<OrientationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
@@ -185,28 +183,12 @@ export default function OrientationChecklist({
       }
 
       setItems((prev) => {
-        const allDone = completed && prev.every((i) => i.completed);
-        if (allDone) {
-          fetch("/api/orientation/complete", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ studentId: targetStudentId }),
-          })
-            .then(() => {
-              if (!targetStudentId) {
-                setTimeout(() => checkProgression(), 500);
-              }
-              // Student just finished their own orientation. Ask for a
-              // birthdate if we don't have one on file — it's required
-              // downstream for DoHS age reporting. Staff-view completions
-              // are gated out inside maybePromptForBirthdate.
-              void maybePromptForBirthdate();
-            })
-            .catch((err) => {
-              console.error("Failed to record orientation completion", err instanceof Error ? err.message : "Unknown error");
-              setError("All items checked, but we couldn't save your progress. Please refresh and try again.");
-            });
-        }
+        // FS10: finishing the checklist no longer marks orientation complete;
+        // the instructor's approval does. A student who just finished their
+        // own checklist is still asked for a birthdate if none is on file
+        // (DoHS age reporting); staff views are gated out inside
+        // maybePromptForBirthdate.
+        if (completed && prev.every((i) => i.completed)) void maybePromptForBirthdate();
         return prev;
       });
     } catch (err) {

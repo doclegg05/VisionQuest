@@ -6,17 +6,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * E2E: orientation ends on the right screen, from current facts, with one
- * completion save (FS7).
+ * E2E: orientation ends on the right screen, from current facts (FS7), and
+ * the wizard saves no completion of its own (FS10: the instructor approves).
  *
  * The welcome video and the wizard are separate components on one page. The
  * wizard once read its items when the page opened and never heard that the
  * video finished, so a student who watched the video first was told to watch
- * it after their last step and completion was never saved. The video now
- * announces its saved completion on a window event, and the wizard's ending
- * reducer requests the save once. The unit tests prove the reducer; this plays
- * the wiring between the real components in a browser: the event, the last
- * step's dispatch, the effect's single POST, and focus on the end screen.
+ * it after their last step. The video now announces its saved completion on
+ * a window event, and the wizard's ending reducer decides the screen. The unit
+ * tests prove the reducer; this plays the wiring between the real components
+ * in a browser: the event, the last step's dispatch, focus on the end screen,
+ * and that nothing posts to the old completion route.
  */
 
 const ORIGIN = "https://orientation-ending-harness.test";
@@ -66,7 +66,7 @@ async function finishVideo(page: Page): Promise<void> {
 const markDone = (page: Page) => page.getByRole("button", { name: "Mark done. Your instructor will check it." });
 const completePosts = (page: Page) => page.evaluate(() => window.__orientationHarness.completePosts);
 
-test("the video first, then the last step: the complete screen, one completion save", async ({ page }) => {
+test("the video first, then the last step: the complete screen, no completion save", async ({ page }) => {
   await open(page, "video-first");
   await finishVideo(page);
   expect(await completePosts(page)).toBe(0);
@@ -75,13 +75,12 @@ test("the video first, then the last step: the complete screen, one completion s
   const heading = page.getByRole("heading", { name: "Orientation Complete!" });
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
-  await expect.poll(() => completePosts(page)).toBe(1);
-  // Nothing sends it again once the screen has settled.
+  // Nothing is sent once the screen has settled.
   await page.waitForTimeout(500);
-  expect(await completePosts(page)).toBe(1);
+  expect(await completePosts(page)).toBe(0);
 });
 
-test("the steps first, then the video: one more step, then complete, one completion save", async ({ page }) => {
+test("the steps first, then the video: one more step, then complete, no completion save", async ({ page }) => {
   await open(page, "steps-first");
   await markDone(page).click();
   const oneMore = page.getByRole("heading", { name: "One more step" });
@@ -91,9 +90,8 @@ test("the steps first, then the video: one more step, then complete, one complet
 
   await finishVideo(page);
   await expect(page.getByRole("heading", { name: "Orientation Complete!" })).toBeVisible();
-  await expect.poll(() => completePosts(page)).toBe(1);
   await page.waitForTimeout(500);
-  expect(await completePosts(page)).toBe(1);
+  expect(await completePosts(page)).toBe(0);
 });
 
 test("the last step sent for checking: the waiting screen, focus on its heading, no completion save", async ({ page }) => {

@@ -74,17 +74,6 @@ export const WAIT_ENDING = "Wait a minute, then try again.";
 /** Any other refusal, such as a record that is gone. It blames nobody, because the cause is not known. */
 export const OTHER_ENDING = "Try again. If it keeps happening, tell your program admin.";
 
-/**
- * Shown when a step was confirmed but the call that marks orientation
- * finished failed. It does not say "or reload the page": a reload takes the
- * Confirm button away, and that button is the only way to send the call again.
- */
-export const ORIENTATION_NOT_FINISHED =
-  "The step was confirmed, but orientation was not marked finished. Press Confirm again.";
-
-/** What `/api/orientation/complete` answers while required steps remain. The usual answer, not a failure. */
-const STEPS_REMAIN_STATUS = 409;
-
 /** The code `withErrorHandler` puts on an error it did not expect. Its message is never for people. */
 const UNHANDLED_ERROR_CODE = "INTERNAL_ERROR";
 
@@ -236,26 +225,6 @@ export function leadSentence(text: string): SplitMessage {
   if (!end || end.index === undefined) return { lead: trimmed, rest: "" };
   const cut = end.index + 1;
   return { lead: trimmed.slice(0, cut), rest: trimmed.slice(cut).trim() };
-}
-
-/**
- * What the page does after an orientation step is confirmed or sent back.
- * `finish` is the answer to the call that marks orientation finished, sent
- * after a confirm that worked, or null when it was not sent.
- *
- * While required steps remain, the server refuses that call, and that is not
- * shown. Any other failure is: the step is saved but the student's
- * orientation is not marked finished. The page is not reloaded then, because
- * a reload removes the Confirm button, the only way to send the call again.
- */
-export function orientationOutcome(
-  step: StudentActionResult,
-  finish: StudentActionResult | null,
-  done: string,
-): ActionOutcome {
-  const outcome = actionOutcome(step, done);
-  if (finish === null || finish.ok || finish.status === STEPS_REMAIN_STATUS) return outcome;
-  return { notice: { kind: "error", text: ORIENTATION_NOT_FINISHED }, resetForm: false, reload: false };
 }
 
 /**

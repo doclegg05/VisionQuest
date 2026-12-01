@@ -12,14 +12,14 @@ interface CompletedForm {
 interface WizardCompletionProps {
   completedForms: CompletedForm[];
   /**
-   * False when orientation was already saved as complete before this visit:
+   * False when orientation was already approved before this visit:
    * the student is coming back to the page, so it says so plainly, with no
    * celebration, points or consent choice.
    */
   celebrate?: boolean;
   /**
-   * False when an optional item is not completed. Orientation is complete once
-   * every REQUIRED item is (the completion route's rule), so an optional step
+   * False when an optional item is not completed. Orientation is ready for
+   * approval once every REQUIRED item is (the approval rule), so an optional step
    * can still be untouched or with the instructor.
    */
   everyItemDone?: boolean;
@@ -36,11 +36,10 @@ interface WizardCompletionProps {
 const SIGNED_FORMS_NOTE = "Your instructor has your signed forms. Ask them if you need a copy.";
 
 /**
- * The XP the completion route awards (`xp: 75` in
- * src/app/api/orientation/complete/route.ts, `state.xp += 75` in
- * recordOrientationComplete). No shared constant exists to read it from.
+ * FS10: finishing the steps awards nothing. The instructor's approval awards
+ * the milestone and its points, so this screen says what happens next.
  */
-const ORIENTATION_COMPLETE_XP_LABEL = "75 XP";
+const APPROVAL_NEXT = "Your instructor will check your orientation and approve it.";
 
 const HOME_LINK_CLASS = "primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm";
 
@@ -89,8 +88,7 @@ export default function WizardCompletion({
         Orientation Complete!
       </h2>
       <p className="mt-2 text-sm text-[var(--ink-muted)]">
-        {everyItemDone ? "You finished every step and earned " : "You finished every step you need and earned "}
-        <span className="font-bold text-warning">{ORIENTATION_COMPLETE_XP_LABEL}</span>.
+        {`${everyItemDone ? "You finished every step." : "You finished every step you need."} ${APPROVAL_NEXT}`}
       </p>
       <StillWaitingNote count={stillWaitingCount} />
 

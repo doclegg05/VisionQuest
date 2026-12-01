@@ -8,14 +8,14 @@
  */
 import { WELCOME_VIDEO_ORIENTATION_ITEM_ID } from "@/lib/orientation-welcome-video";
 import { ORIENTATION_PENDING_STATUS } from "@/lib/progression/orientation-waiting";
-import { orientationEndState, requiredItemsComplete, type EndStateItem } from "./orientation-end-state";
+import { orientationEndState, type EndStateItem } from "./orientation-end-state";
 
 export type WizardEnding =
   /** The student still has wizard steps. */
   | { kind: "steps" }
   /**
-   * Done by the completion route's rule. `celebrate` is false when orientation
-   * was already saved as complete before this visit. `everyItemDone` is false
+   * Every required item done (the approval rule). `celebrate` is false when
+   * orientation was already approved before this visit. `everyItemDone` is false
    * when an optional item is not completed; `stillWaitingIds` are the items
    * still with the instructor (optional ones, since every required one is done).
    */
@@ -31,29 +31,11 @@ export interface WizardEndState {
   readonly completedIds: ReadonlySet<string>;
   /** Items sent to the instructor this visit. */
   readonly pendingIds: ReadonlySet<string>;
-  /** Orientation was saved as complete when the page opened. */
+  /** Orientation was approved when the page opened (the saved `orientationComplete` flag). */
   readonly savedComplete: boolean;
   /** No wizard step is left for the student. */
   readonly stepsDone: boolean;
   readonly ending: WizardEnding;
-  /**
-   * Set once this visit should save completion: under the completion route's
-   * rule, every required item completed, checked whenever an item is finished
-   * or the video is saved, not only at the end. It never goes back to false,
-   * so the save runs once.
-   *
-   * Known edges, left for the task that builds the orientation lock:
-   * - If the wizard fails to load its items, it never runs this reducer, so
-   *   watching the video does not save completion until the next visit (the
-   *   video no longer posts it itself).
-   * - The server's next step (student-next-step.ts) reads the saved flag or
-   *   every item done, not the route's required-only rule. Until this save
-   *   lands, a student with every required item done and an optional item
-   *   pending reads "Your instructor will check your orientation" on the
-   *   dashboard; one with an optional item untouched reads "Finish your
-   *   orientation checklist". Both converge once the flag is saved.
-   */
-  readonly completionRequested: boolean;
   /** The ending appeared during this visit, replacing a step: focus moves to it. */
   readonly reachedThisVisit: boolean;
 }
@@ -72,7 +54,6 @@ export const initialWizardEndState: WizardEndState = {
   savedComplete: false,
   stepsDone: false,
   ending: { kind: "steps" },
-  completionRequested: false,
   reachedThisVisit: false,
 };
 
@@ -100,16 +81,13 @@ function sameEnding(a: WizardEnding, b: WizardEnding): boolean {
 }
 
 /** Recomputes the ending; keeps the same object when nothing changed. */
-function settle(prev: WizardEndState, next: Omit<WizardEndState, "ending" | "completionRequested" | "reachedThisVisit">, thisVisit: boolean): WizardEndState {
+function settle(prev: WizardEndState, next: Omit<WizardEndState, "ending" | "reachedThisVisit">, thisVisit: boolean): WizardEndState {
   const merged = { ...prev, ...next };
   const ending = decide(merged);
-  const routeWouldSave = !merged.savedComplete && requiredItemsComplete(merged.items, { completedIds: merged.completedIds });
-  const completionRequested = prev.completionRequested || routeWouldSave;
   const changed = !sameEnding(prev.ending, ending);
   return {
     ...next,
     ending,
-    completionRequested,
     reachedThisVisit: changed ? thisVisit && ending.kind !== "steps" : prev.reachedThisVisit,
   };
 }

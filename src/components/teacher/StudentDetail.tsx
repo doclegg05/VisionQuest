@@ -21,14 +21,13 @@ import {
 import { useConfirm } from "@/components/ui/useConfirm";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import {
+  actionOutcome,
   nextNotice,
-  orientationOutcome,
   releaseFlag,
   runStudentAction,
   sendStudentAction,
   type Notice,
   type StudentActionPage,
-  type StudentActionResult,
 } from "@/lib/teacher/student-action";
 import { ActionNotice, ShownTab, isTabChange } from "./student-detail/ActionNotice";
 
@@ -324,23 +323,9 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
         body: { itemId, completed: decision === "confirm", studentId, verify: decision },
         failed: decision === "confirm" ? "That step was not confirmed." : "That step was not sent back.",
       });
-      // If that was the last required item, this awards the orientation
-      // milestone. `orientationOutcome` reads the answer: the usual refusal
-      // while steps remain is not shown, and any other failure is.
-      let finish: StudentActionResult | null = null;
-      if (result.ok && decision === "confirm") {
-        finish = await sendStudentAction({
-          url: "/api/orientation/complete",
-          method: "POST",
-          body: { studentId },
-          failed: "Orientation was not marked finished.",
-        });
-      }
-      const outcome = orientationOutcome(
-        result,
-        finish,
-        decision === "confirm" ? "Step confirmed." : "Step sent back to the student.",
-      );
+      // Confirming the last step no longer finishes orientation: the
+      // instructor approves it with its own button (FS10).
+      const outcome = actionOutcome(result, decision === "confirm" ? "Step confirmed." : "Step sent back to the student.");
       if (outcome.reload) await loadData();
       notify(outcome.notice);
     } finally {

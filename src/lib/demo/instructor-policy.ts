@@ -77,7 +77,6 @@ export const DEMO_INSTRUCTOR_WRITE_ALLOW: readonly string[] = [
   "POST /api/forms/sign",
   "POST /api/forms/upload",
   "POST /api/orientation",
-  "POST /api/orientation/complete",
   "PATCH /api/tasks/[id]",
   // Matched by the [id] pattern above anyway; listed so the record is explicit.
   "PATCH /api/tasks/bulk-status",
@@ -275,6 +274,10 @@ export const DEMO_INSTRUCTOR_WRITE_DENY: readonly string[] = [
   "PUT /api/teacher/spokes/config",
   "DELETE /api/teacher/spokes/referrals",
   "POST /api/teacher/spokes/referrals",
+  // FS10: approving orientation opens the rest of VisionQuest to the student.
+  // Denied to the demo instructor until it is decided whether the demo shows
+  // the orientation lock.
+  "POST /api/teacher/students/[id]/orientation-approval",
   "POST /api/teacher/students/[id]/reassign-class",
   "POST /api/teacher/students/[id]/reset-password",
   "DELETE /api/teacher/welcome-letter",

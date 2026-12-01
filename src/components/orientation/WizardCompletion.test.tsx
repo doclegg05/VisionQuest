@@ -16,7 +16,9 @@ describe("WizardCompletion", () => {
     const html = renderToString(<WizardCompletion completedForms={forms} />).replaceAll("<!-- -->", "");
     assert.match(html, /<div[^>]*aria-hidden="true"[^>]*>🎉</);
     assert.match(html, /Orientation Complete!/);
-    assert.match(html, /You finished every step and earned <span[^>]*>75 XP<\/span>\./);
+    // FS10: finishing earns nothing yet. The points come with the instructor's approval.
+    assert.match(html, /You finished every step\. Your instructor will check your orientation and approve it\./);
+    assert.ok(!html.includes("XP"), "no points are claimed before the approval");
     assert.ok(!html.includes("You signed all your documents"), "some steps are read or marked done, not signed");
     assert.match(html, /One choice before you go/);
     assert.match(html, SIGNED_FORMS);
@@ -25,12 +27,12 @@ describe("WizardCompletion", () => {
     assert.match(primaryLinks(html)[0] ?? "", /href="\/dashboard"/);
   });
 
-  // The completion route needs only the required items: an optional one can still be with the instructor.
+  // The approval rule needs only the required items: an optional one can still be with the instructor.
   it("says every step they need is done and an optional step is still with the instructor", () => {
     const html = renderToString(<WizardCompletion completedForms={forms} everyItemDone={false} stillWaitingCount={1} />).replaceAll("<!-- -->", "");
-    assert.match(html, /You finished every step you need and earned <span[^>]*>75 XP<\/span>\./);
+    assert.match(html, /You finished every step you need\. Your instructor will check your orientation and approve it\./);
     assert.match(html, /Your instructor will still check 1 optional step\./);
-    assert.ok(!html.includes("You finished every step and"), "not every step is done");
+    assert.ok(!html.includes("You finished every step."), "not every step is done");
   });
 
   it("uses the plural for optional steps", () => {

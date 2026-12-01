@@ -105,10 +105,12 @@ describe("StudentDetail writes go through the shared helper (source scan)", () =
     }
   });
 
-  it("the orientation finished call is one of the answers that is read", () => {
+  // FS10: confirming the last step no longer finishes orientation. The
+  // instructor approves it with its own button, so the confirm sends one write.
+  it("confirming a step sends no completion call", () => {
     const source = handlerSource("handleOrientationVerify");
-    assert.match(source, /\bfinish = await sendStudentAction\(\{\s*url: "\/api\/orientation\/complete"/u);
-    assert.ok(showsFailure(source, "finish"), "the finished call's failure is not shown");
+    assert.doesNotMatch(source, /orientation\/complete/u);
+    assert.equal(source.match(/sendStudentAction\(/gu)?.length, 1);
   });
 
   it("every in-flight flag is cleared in a finally block, by the request that set it", () => {
