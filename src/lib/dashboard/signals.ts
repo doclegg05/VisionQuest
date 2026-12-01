@@ -14,7 +14,7 @@
  */
 import type { Certification, CertRequirement, Prisma } from "@prisma/client";
 import { withAppReadTransaction } from "@/lib/db";
-import { readinessQueries } from "@/lib/progression/fetch-readiness-data";
+import { orientationCountsFromGroups, readinessQueries } from "@/lib/progression/fetch-readiness-data";
 import { goalCountsFromGroups, nextStepQueries, type GoalSection } from "@/lib/progression/student-next-step";
 import { overviewQueries } from "./readers";
 import { orientationItemsQuery } from "./support";
@@ -29,6 +29,8 @@ export interface StudentShell {
   readonly goalPlanningCount: number;
   readonly progressionState: string | null;
   readonly orientationCompletedCount: number;
+  /** Orientation items waiting on the instructor; read with the completed count, in the same grouped read. */
+  readonly orientationPendingCount: number;
 }
 
 /** The facts that change only when the student, staff or a job writes them. */
@@ -59,8 +61,12 @@ async function readShell(tx: Tx, studentId: string): Promise<StudentShell> {
   const readiness = readinessQueries(studentId);
   const goalPlanningCount = await tx.goal.count(nextStepQueries(studentId).goalCount);
   const progression = await tx.progression.findUnique(readiness.progression);
-  const orientationCompletedCount = await tx.orientationProgress.count(readiness.orientationCompletedCount);
-  return { goalPlanningCount, progressionState: progression?.state ?? null, orientationCompletedCount };
+  const orientationGroups = await tx.orientationProgress.groupBy(readiness.orientationGroups);
+  const orientation = orientationCountsFromGroups(orientationGroups);
+  return {
+    goalPlanningCount, progressionState: progression?.state ?? null,
+    orientationCompletedCount: orientation.completedCount, orientationPendingCount: orientation.pendingCount,
+  };
 }
 
 const shellKey = (session: CacheSession) => studentCacheKey(session, "shell");
@@ -71,7 +77,7 @@ const readShellNow = (studentId: string) => withAppReadTransaction((tx) => readS
  */
 const keepShell = (shell: StudentShell) => shell.progressionState !== null;
 
-/** The layout's three facts for a poll: kept ones when there are any, else read and kept. */
+/** The layout's facts for a poll: kept ones when there are any, else read and kept. */
 export function getStudentShell(session: CacheSession): Promise<StudentShell> {
   return cachedWhen(shellKey(session), SHELL_TTL_SECONDS, () => readShellNow(session.id), keepShell);
 }

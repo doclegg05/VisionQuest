@@ -12,6 +12,52 @@ export interface StudentReadinessData {
 }
 
 /**
+ * One student's readiness, read on its own (not batched), plus how many of
+ * their orientation items wait on the instructor: claimed done by the
+ * student, not yet checked. The next step reads it to tell a student who has
+ * nothing left to do that the instructor's check is next (FS7). It sits
+ * beside `orientationProgress`, not inside it, so nothing that hands that
+ * object on (Sage's snapshot and context bundle) sees a new field.
+ */
+export interface PerStudentReadinessData extends StudentReadinessData {
+  orientationPendingCount: number;
+}
+
+/** One row of the grouped orientation read: how many of a student's items share a completed flag and a check status. */
+export interface OrientationGroupRow {
+  completed: boolean;
+  verificationStatus: string | null;
+  _count: { _all: number };
+}
+
+/** The two orientation counts, from the grouped read. */
+export interface OrientationCounts {
+  /** Items with a completed row: the count `orientationProgress.count({ completed: true })` gave. */
+  completedCount: number;
+  /** Items not completed whose claim waits on the instructor (`verificationStatus` "pending"). */
+  pendingCount: number;
+}
+
+/** The check status a student's claim has while it waits on the instructor (OrientationProgress.verificationStatus). */
+export const ORIENTATION_PENDING_STATUS = "pending";
+
+/**
+ * Splits the grouped orientation read into the completed and pending counts.
+ * Pure. A completed row counts as completed whatever its check status, so the
+ * completed count is exactly the old `count({ completed: true })`. Pending is
+ * not-completed with the pending status; every other status ("declined",
+ * null, or one this code does not know) counts as neither.
+ */
+export function orientationCountsFromGroups(rows: readonly OrientationGroupRow[]): OrientationCounts {
+  return rows.reduce<OrientationCounts>((counts, row) => {
+    const n = row._count._all;
+    if (row.completed) return { ...counts, completedCount: counts.completedCount + n };
+    if (row.verificationStatus === ORIENTATION_PENDING_STATUS) return { ...counts, pendingCount: counts.pendingCount + n };
+    return counts;
+  }, { completedCount: 0, pendingCount: 0 });
+}
+
+/**
  * No `hasProgressionRecord` here on purpose. The Progression row is created as
  * a side effect of the daily check-in that GET /api/progression awards on every
  * student page mount, so its existence describes the app's own behaviour, not
@@ -23,6 +69,7 @@ export interface StudentReadinessData {
 export interface ReadinessFacts {
   progressionState: string | null;
   orientationCompletedCount: number;
+  orientationPendingCount: number;
   orientationTotalCount: number;
   bhagCompleted: boolean;
   certificationsEarned: number;
@@ -40,7 +87,14 @@ export interface ReadinessFacts {
 export function readinessQueries(studentId: string) {
   return {
     progression: { where: { studentId }, select: { state: true } },
-    orientationCompletedCount: { where: { studentId, completed: true } },
+    // One read for the completed and pending orientation counts
+    // (orientationCountsFromGroups). Every row of the student's, so the split
+    // can tell completed from waiting on the instructor.
+    orientationGroups: {
+      by: ["completed", "verificationStatus"],
+      where: { studentId },
+      _count: { _all: true },
+    },
     bhagGoal: { where: { studentId, level: "bhag", status: "completed" }, select: { id: true } },
     certificationsEarned: { where: { studentId, status: "completed" } },
     portfolioItemCount: { where: { studentId } },
@@ -48,7 +102,7 @@ export function readinessQueries(studentId: string) {
     publicPage: { where: { studentId }, select: { isPublic: true } },
   } satisfies {
     progression: Prisma.ProgressionFindUniqueArgs;
-    orientationCompletedCount: Prisma.OrientationProgressCountArgs;
+    orientationGroups: Prisma.OrientationProgressGroupByArgs;
     bhagGoal: Prisma.GoalFindFirstArgs;
     certificationsEarned: Prisma.CertificationCountArgs;
     portfolioItemCount: Prisma.PortfolioItemCountArgs;
@@ -58,22 +112,23 @@ export function readinessQueries(studentId: string) {
 }
 
 /** Readiness from facts already read. Pure. */
-export function readinessFromFacts(facts: ReadinessFacts): StudentReadinessData {
+export function readinessFromFacts(facts: ReadinessFacts): PerStudentReadinessData {
   const snapshot = buildReadinessSnapshot(facts);
   return {
     state: snapshot.state,
     readiness: snapshot.readiness,
     orientationProgress: snapshot.orientationProgress,
     bhagCompleted: facts.bhagCompleted,
+    orientationPendingCount: facts.orientationPendingCount,
   };
 }
 
-export async function fetchStudentReadinessData(studentId: string): Promise<StudentReadinessData> {
+export async function fetchStudentReadinessData(studentId: string): Promise<PerStudentReadinessData> {
   const q = readinessQueries(studentId);
-  const [progression, orientationCompletedCount, orientationTotalCount, bhagGoal, certificationsEarned, portfolioItemCount, resume, publicPage] =
+  const [progression, orientationGroups, orientationTotalCount, bhagGoal, certificationsEarned, portfolioItemCount, resume, publicPage] =
     await Promise.all([
       prisma.progression.findUnique(q.progression),
-      prisma.orientationProgress.count(q.orientationCompletedCount),
+      prisma.orientationProgress.groupBy(q.orientationGroups),
       prisma.orientationItem.count(),
       prisma.goal.findFirst(q.bhagGoal),
       prisma.certification.count(q.certificationsEarned),
@@ -81,9 +136,11 @@ export async function fetchStudentReadinessData(studentId: string): Promise<Stud
       prisma.resumeData.findUnique(q.resume),
       prisma.publicCredentialPage.findUnique(q.publicPage),
     ]);
+  const orientation = orientationCountsFromGroups(orientationGroups);
   return readinessFromFacts({
     progressionState: progression?.state ?? null,
-    orientationCompletedCount,
+    orientationCompletedCount: orientation.completedCount,
+    orientationPendingCount: orientation.pendingCount,
     orientationTotalCount,
     bhagCompleted: Boolean(bhagGoal),
     certificationsEarned,

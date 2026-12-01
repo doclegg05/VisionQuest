@@ -32,7 +32,10 @@ export const DASHBOARD_FIXTURES: QueryFixtures = {
   // The next step's grouped goal read, answering the same 2 planning goals.
   "goal.groupBy": [{ level: "monthly", status: "active", _count: { _all: 2 } }],
   "progression.findUnique": { state: progressionState },
-  "orientationProgress.count": 3,
+  // The grouped orientation read (orientationCountsFromGroups): 3 of 8 items
+  // completed, none waiting on the instructor, so orientation is started but
+  // incomplete and the student still has steps of their own.
+  "orientationProgress.groupBy": [{ completed: true, verificationStatus: null, _count: { _all: 3 } }],
   "securityQuestionAnswer.findMany": SECURITY_QUESTIONS.map((question) => ({ questionKey: question.key })),
   // The Sage notice is acknowledged, so no redirect to /sage-notice (H6).
   "consentRecord.findFirst": { id: "consent-notice" },

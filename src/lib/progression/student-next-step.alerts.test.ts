@@ -44,13 +44,13 @@ function followUpStatus(result: StudentNextStepResult) {
 
 describe("getStudentNextStep and staff alerts", () => {
   it("does not show a blocked follow-up step to a student whose only open alert is the wellbeing card", async () => {
-    const result = await getStudentNextStep(WELLBEING_ONLY_STUDENT_ID, makePreloadedReadiness());
+    const result = await getStudentNextStep(WELLBEING_ONLY_STUDENT_ID, { ...makePreloadedReadiness(), orientationPendingCount: 0 });
 
     assert.notEqual(followUpStatus(result), "blocked");
   });
 
   it("still blocks the step for an open overdue follow-up task", async () => {
-    const result = await getStudentNextStep(STUDENT_ID, makePreloadedReadiness());
+    const result = await getStudentNextStep(STUDENT_ID, { ...makePreloadedReadiness(), orientationPendingCount: 0 });
 
     assert.equal(followUpStatus(result), "blocked");
   });

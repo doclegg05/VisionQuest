@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, it, mock } from "node:test";
 import { createInitialState } from "./engine";
-import type { StudentReadinessData } from "./fetch-readiness-data";
+import type { PerStudentReadinessData } from "./fetch-readiness-data";
 
 // The next step's goal facts come from ONE grouped read: the planning count,
 // the monthly count and the proposed count. Every other read answers "none",
@@ -58,7 +58,7 @@ before(async () => {
   nextStep = await import("./student-next-step");
 });
 
-function readiness(): StudentReadinessData {
+function readiness(): PerStudentReadinessData {
   const part = (label: string) => ({ score: 0, max: 0, label });
   return {
     state: { ...createInitialState(), orientationComplete: true },
@@ -75,6 +75,7 @@ function readiness(): StudentReadinessData {
     },
     orientationProgress: { completed: 0, total: 0 },
     bhagCompleted: false,
+    orientationPendingCount: 0,
   };
 }
 

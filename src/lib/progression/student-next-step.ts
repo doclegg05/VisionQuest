@@ -8,7 +8,7 @@ import {
 import type { ProgressionState } from "./engine";
 import {
   fetchStudentReadinessData,
-  type StudentReadinessData,
+  type PerStudentReadinessData,
 } from "./fetch-readiness-data";
 
 export type PathStepKey =
@@ -35,9 +35,10 @@ export interface PathStep {
   status: PathStepStatus;
   description: string;
   /**
-   * Set on the Goal step only while it waits on the instructor (see
-   * `StudentNextStepResult.waitingOnInstructor`). Carried on the step too, so a
-   * card that is given only the steps can still show the waiting state.
+   * Set on the current step only while it waits on the instructor (see
+   * `StudentNextStepResult.waitingOnInstructor`): the Orientation step or the
+   * Goal step, never both. Carried on the step too, so a card that is given
+   * only the steps can still show the waiting state.
    */
   waitingOnInstructor?: true;
 }
@@ -51,9 +52,11 @@ export interface StudentNextStepResult {
   actionLink: string;
   steps: PathStep[];
   /**
-   * True only when the Goal step is current and every goal the student has is
-   * one Sage wrote down: the next move is the instructor's, not the student's.
-   * The card then shows a waiting state instead of a task.
+   * True only when the current step's next move is the instructor's, not the
+   * student's. Two cases, never at once: the Orientation step is current and
+   * every orientation item is done or waiting on the instructor's check; or
+   * the Goal step is current and every goal the student has is one Sage wrote
+   * down. The card then shows a waiting state instead of a task.
    */
   waitingOnInstructor: boolean;
   /** In the waiting state, the Goals page section that holds the waiting goal; null otherwise. */
@@ -73,6 +76,13 @@ export interface StudentNextStepSignals {
    * never blocks the journey.
    */
   orientationComplete: boolean;
+  /**
+   * The student's orientation items: how many are completed, how many wait on
+   * the instructor's check, and how many there are in all (every item, the
+   * optional ones and the welcome video included, as `orientationComplete`
+   * counts them).
+   */
+  orientationCounts: OrientationStepCounts;
   bhagCompleted: boolean;
   hasCompletedDiscovery: boolean;
   goalCount: number;
@@ -121,12 +131,38 @@ export interface StudentNextStepSignals {
  */
 export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
 
+export interface OrientationStepCounts {
+  completed: number;
+  pending: number;
+  total: number;
+}
+
 /**
- * What the instructor does with a goal Sage wrote down. One constant, so the
- * card title and the Goal step text always use the same verb (the owner may
- * change "check" to "look over" later).
+ * What the instructor does with a goal Sage wrote down or an orientation
+ * step the student finished. One constant, so every waiting title and step
+ * text uses the same verb (the owner may change "check" to "look over" later).
  */
-const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
+const INSTRUCTOR_REVIEW = "Your instructor will check";
+
+/**
+ * True when the student has done every orientation item they can and the
+ * rest wait on the instructor's check: orientation is not complete, at least
+ * one item is pending, and every item is completed or pending. Pure. The
+ * orientation wizard applies the same rule to its item list
+ * (`orientationEndState` in OrientationWizard.tsx; it cannot import this
+ * module, which reads the database).
+ */
+export function orientationWaitsForInstructor(orientationComplete: boolean, counts: OrientationStepCounts): boolean {
+  return !orientationComplete && counts.pending > 0 && counts.completed + counts.pending >= counts.total;
+}
+
+/** The orientation waiting state's words. */
+const ORIENTATION_WAITING_COPY: WaitingCopy = {
+  title: `${INSTRUCTOR_REVIEW} your orientation`,
+  description: `You did your part. ${INSTRUCTOR_REVIEW} the steps you finished. You don't need to do anything else now.`,
+  whyItMatters: "When your instructor is done, the rest of your path opens.",
+  actionLabel: "See Orientation",
+};
 
 /** Each section's anchor on the Goals page (ids in GoalsPageClient). */
 const GOAL_SECTION_LINKS: Record<GoalSection, string> = {
@@ -147,7 +183,7 @@ function waitingOnInstructorCopy(proposedGoalCount: number): WaitingCopy {
   const goals = one ? "goal" : "goals";
   const them = one ? "it" : "them";
   return {
-    title: `${INSTRUCTOR_GOAL_REVIEW} your ${goals}`,
+    title: `${INSTRUCTOR_REVIEW} your ${goals}`,
     description:
       `Sage wrote down your ${goals}. Your instructor will look at ${them} and talk with you about ${them}. ` +
       "You don't need to do anything else now.",
@@ -199,6 +235,9 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   // Sage wrote down. The goal is written; the next move is the instructor's.
   const goalWaitsForInstructor =
     signals.orientationComplete && signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
+  // The Orientation step is the active step and nothing on it is the
+  // student's to do: every item is done or waiting on the instructor.
+  const orientationWaiting = orientationWaitsForInstructor(signals.orientationComplete, signals.orientationCounts);
   // The waiting words, built once and read by the card and by the Goal step.
   const waitingCopy = goalWaitsForInstructor ? waitingOnInstructorCopy(signals.proposedGoalCount) : null;
   // Which Goals page section holds the waiting goal. A count with no section
@@ -256,7 +295,11 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   let actionLabel = "Chat with Sage";
   let actionLink = "/chat";
 
-  if (!signals.orientationComplete) {
+  if (orientationWaiting) {
+    currentStepKey = "orientation";
+    ({ title, description, whyItMatters, actionLabel } = ORIENTATION_WAITING_COPY);
+    actionLink = "/orientation";
+  } else if (!signals.orientationComplete) {
     currentStepKey = "orientation";
     title = "Finish your orientation checklist";
     description = "Complete each item on your orientation checklist. It gets you set up for the program.";
@@ -353,7 +396,9 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   }
 
   const steps: PathStep[] = [
-    buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
+    orientationWaiting
+      ? { ...buildStep("orientation", "Orientation", orientationStatus, ORIENTATION_WAITING_COPY.title), waitingOnInstructor: true }
+      : buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
     buildStep("discover", "Discover", discoverStatus, "Explore career paths"),
     waitingCopy
       ? { ...buildStep("goal", "Goal", goalStatus, waitingCopy.title), waitingOnInstructor: true }
@@ -373,7 +418,7 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     actionLabel,
     actionLink,
     steps,
-    waitingOnInstructor: goalWaitsForInstructor,
+    waitingOnInstructor: orientationWaiting || goalWaitsForInstructor,
     waitingGoalSection,
   };
 }
@@ -498,8 +543,8 @@ export function nextStepQueries(studentId: string) {
 }
 
 /** The next step from facts already read. Pure. */
-export function nextStepFromFacts(readinessData: StudentReadinessData, facts: NextStepFacts): StudentNextStepResult {
-  const { state, bhagCompleted } = readinessData;
+export function nextStepFromFacts(readinessData: PerStudentReadinessData, facts: NextStepFacts): StudentNextStepResult {
+  const { state, bhagCompleted, orientationProgress } = readinessData;
   // Journey step 0. buildReadinessSnapshot already resolved the all-items
   // convention into state.orientationComplete (persisted flag OR every
   // orientation item complete); an unseeded checklist never blocks.
@@ -508,6 +553,11 @@ export function nextStepFromFacts(readinessData: StudentReadinessData, facts: Ne
   return resolveStudentNextStep({
     state,
     orientationComplete,
+    orientationCounts: {
+      completed: orientationProgress.completed,
+      pending: readinessData.orientationPendingCount,
+      total: orientationProgress.total,
+    },
     bhagCompleted,
     hasCompletedDiscovery: careerDiscoveryComplete,
     ...counts,
@@ -520,7 +570,7 @@ export async function getStudentNextStep(
    * Readiness data the caller already fetched (or is fetching) for its own
    * render — passing it avoids a duplicate 8-query readiness fetch.
    */
-  preloadedReadinessData?: StudentReadinessData | Promise<StudentReadinessData>,
+  preloadedReadinessData?: PerStudentReadinessData | Promise<PerStudentReadinessData>,
 ): Promise<StudentNextStepResult> {
   const q = nextStepQueries(studentId);
   // Run ALL queries in parallel, including readiness data if not preloaded.
