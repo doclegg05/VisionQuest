@@ -27,21 +27,44 @@ function Region<T>({ result, what, children }: { result: PromiseSettledResult<T>
   return result.status === "fulfilled" ? children(result.value) : <Unavailable what={what} />;
 }
 
+interface StaffCopy {
+  title: string;
+  description: string;
+  whyItMatters: string;
+}
+
 /**
- * While a goal Sage wrote down waits on the instructor, the student's words
- * ("Your instructor will check your goal") would tell the instructor to wait
- * for themselves. Staff read who acts instead. No count reaches this page, so
- * the words hold for one goal or several.
+ * While the student waits on the instructor, the student's words ("Your
+ * instructor will check your goal") would tell the instructor to wait for
+ * themselves. Staff read who acts instead. No count reaches this page, so the
+ * goal words hold for one goal or several.
  */
-const STAFF_WAITING_COPY = {
+const STAFF_GOAL_WAITING_COPY: StaffCopy = {
   title: "This student’s goal plan is waiting for you",
   description:
     "Sage wrote down what this student wants to work toward. Look it over with them and confirm the goals that fit on Student Detail.",
   whyItMatters: "Until you confirm a goal, the student’s path stays at the Goal step.",
 };
 
+/** FS7: every orientation step is done or waiting on the instructor's check. */
+const STAFF_ORIENTATION_WAITING_COPY: StaffCopy = {
+  title: "This student’s orientation is waiting for you",
+  description: "They finished their part. Check the steps they marked done on Student Detail.",
+  whyItMatters: "Until you check those steps, the student’s path stays at the Orientation step.",
+};
+
+/**
+ * The staff words for the step that waits on the instructor, chosen by which
+ * step it is (only Orientation and Goal can wait). The student's own action
+ * link is never shown here: it opens a student page staff cannot use.
+ */
+function staffCopyFor(nextStep: NextStep): StaffCopy {
+  if (!nextStep.waitingOnInstructor) return nextStep;
+  return nextStep.currentStepKey === "orientation" ? STAFF_ORIENTATION_WAITING_COPY : STAFF_GOAL_WAITING_COPY;
+}
+
 function NextStepSection({ nextStep }: { nextStep: NextStep }) {
-  const copy = nextStep.waitingOnInstructor ? STAFF_WAITING_COPY : nextStep;
+  const copy = staffCopyFor(nextStep);
   return <section className="surface-section p-5">
     <h2 className={sectionHeading}>{copy.title}</h2>
     <p className="mt-2">{copy.description}</p>
