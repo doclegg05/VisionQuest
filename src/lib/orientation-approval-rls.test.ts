@@ -409,6 +409,19 @@ if (!SHOULD_RUN) {
         await db.student.deleteMany({ where: { id: approver } });
       }
     });
+
+    // The supported cleanup (scripts/seed-e2e-users.ts and the other seeds):
+    // approvals first, then the accounts, the teacher and the student in one
+    // statement. Deleting both with the approval still there is not tested,
+    // because whether it fails depends on the order the rows are visited.
+    it("a cleanup that deletes the approvals first can then delete the teacher and the student together", async () => {
+      const teacher = await user("cleanup-t", "teacher");
+      const student = await user("cleanup-s", "student");
+      await db.orientationApproval.createMany({ data: [approval(student, teacher)] });
+      await db.orientationApproval.deleteMany({ where: { OR: [{ studentId: { in: [teacher, student] } }, { approvedById: { in: [teacher, student] } }] } });
+      const deleted = await db.student.deleteMany({ where: { id: { in: [teacher, student] } } });
+      assert.equal(deleted.count, 2);
+    });
   });
 
   describe("orientation approval: the backfill (integration)", () => {
