@@ -27,11 +27,25 @@ function Region<T>({ result, what, children }: { result: PromiseSettledResult<T>
   return result.status === "fulfilled" ? children(result.value) : <Unavailable what={what} />;
 }
 
+/**
+ * While a goal Sage wrote down waits on the instructor, the student's words
+ * ("Your instructor will check your goal") would tell the instructor to wait
+ * for themselves. Staff read who acts instead. No count reaches this page, so
+ * the words hold for one goal or several.
+ */
+const STAFF_WAITING_COPY = {
+  title: "This student’s goal plan is waiting for you",
+  description:
+    "Sage wrote down what this student wants to work toward. Look it over with them and confirm the goals that fit on Student Detail.",
+  whyItMatters: "Until you confirm a goal, the student’s path stays at the Goal step.",
+};
+
 function NextStepSection({ nextStep }: { nextStep: NextStep }) {
+  const copy = nextStep.waitingOnInstructor ? STAFF_WAITING_COPY : nextStep;
   return <section className="surface-section p-5">
-    <h2 className={sectionHeading}>{nextStep.title}</h2>
-    <p className="mt-2">{nextStep.description}</p>
-    <p className={mutedNote}>{nextStep.whyItMatters}</p>
+    <h2 className={sectionHeading}>{copy.title}</h2>
+    <p className="mt-2">{copy.description}</p>
+    <p className={mutedNote}>{copy.whyItMatters}</p>
   </section>;
 }
 

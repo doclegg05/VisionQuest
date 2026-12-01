@@ -7,6 +7,8 @@ const STUDENT_ID = "cl0studentaaaaaaaaaaaaaaa";
 
 // Which reader the current test makes fail; null = every region loads.
 let failingReader: "activity" | "tasks" | null = null;
+const ORDINARY_STEP = { title: "Finish orientation", description: "", whyItMatters: "", waitingOnInstructor: false };
+let nextStepResult: Record<string, unknown> = ORDINARY_STEP;
 const viewsRecorded: unknown[] = [];
 
 mock.module("@/lib/auth", {
@@ -23,7 +25,7 @@ mock.module("@/lib/logger", {
 });
 mock.module("@/lib/progression/student-next-step", {
   namedExports: {
-    getStudentNextStep: async () => ({ title: "Finish orientation", description: "", whyItMatters: "" }),
+    getStudentNextStep: async () => nextStepResult,
   },
 });
 mock.module("@/lib/dashboard/readers", { namedExports: {
@@ -48,6 +50,7 @@ before(async () => {
 
 beforeEach(() => {
   failingReader = null;
+  nextStepResult = ORDINARY_STEP;
 });
 
 // React separates adjacent text nodes with <!-- --> markers; drop them so assertions read like the page.
@@ -62,6 +65,20 @@ describe("Staff dashboard preview", () => {
     assert.match(html, /in progress: 2/);
     assert.match(html, /UTC/);
     assert.ok(viewsRecorded.length > 0);
+  });
+
+  it("tells the instructor a goal Sage wrote down is waiting for them, not the student's words", async () => {
+    nextStepResult = {
+      title: "Your instructor will check your goal",
+      description: "Sage wrote down your goal. Your instructor will look at it and talk with you about it. You don't need to do anything else now.",
+      whyItMatters: "Your instructor helps make sure your goal fits the job you want.",
+      waitingOnInstructor: true,
+    };
+    const html = await render();
+    assert.match(html, /This student’s goal plan is waiting for you/);
+    assert.match(html, /Sage wrote down what this student wants to work toward\. Look it over with them and confirm the goals that fit on Student Detail\./);
+    assert.doesNotMatch(html, /Your instructor will check/);
+    assert.doesNotMatch(html, /You don(?:'|&#x27;)t need to do anything/);
   });
 
   it("keeps the other regions when task activity fails to load", async () => {
