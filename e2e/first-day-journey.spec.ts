@@ -27,7 +27,12 @@ import { createPrisma } from "./helpers/db";
  *
  * One thing IS seeded: the welcome-flow completion fact. It is not one of the
  * three gates, and without it the dashboard sends a brand-new student to the
- * /welcome tour, which student-journey.spec.ts already covers.
+ * /welcome tour. The walk still takes the tour (FS2): after chat it opens
+ * Help, taps "Take the tour again", walks every stop and lands on the first
+ * orientation screen. Those URL waits use page.waitForURL, not
+ * expect(page).toHaveURL, because the pinned list below is the gate order
+ * that scripts/readiness/first-day-gate-proof.mjs proves; the tour is not a
+ * gate.
  *
  * src/lib/readiness/first-day-journey.test.ts reads this file and pins the
  * order of the URL expectations below and the absence of gate rows in the
@@ -200,6 +205,24 @@ test("a new student passes the password, Sage notice and recovery gates, then re
     await expect(page).toHaveURL(atPath("/chat"), { timeout: NAV_TIMEOUT_MS });
     // No message is sent: CI has no model.
     await expect(main.getByLabel("Message to Sage")).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+  });
+
+  await test.step("Help offers the tour again, and the tour ends at orientation", async () => {
+    await page.goto("/help");
+    await main.getByRole("link", { name: /take the tour again/i }).click();
+    await page.waitForURL(atPath("/welcome"), { timeout: NAV_TIMEOUT_MS });
+    const next = main.getByRole("button", { name: "Next", exact: true });
+    const startOrientation = main.getByRole("button", { name: "Start orientation", exact: true });
+    await expect(main.getByText(/^1 of \d+$/)).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    await expect(main.getByRole("button", { name: "Skip the tour", exact: true })).toBeVisible();
+    for (let stop = 0; stop < 10 && !(await startOrientation.isVisible()); stop += 1) {
+      await next.click();
+    }
+    await expect(startOrientation).toBeVisible();
+    await expect(main.getByRole("button", { name: "Back", exact: true })).toBeVisible();
+    await startOrientation.click();
+    await page.waitForURL(atPath("/orientation"), { timeout: NAV_TIMEOUT_MS });
+    await expect(main.getByRole("heading", { name: "Orientation", exact: true })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
   });
 
   await test.step("the gates wrote what they ask for", async () => {
