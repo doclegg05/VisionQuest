@@ -66,6 +66,24 @@ export async function isActivelyTaughtBy(studentId: string, teacherId: string): 
   return enrollment !== null;
 }
 
+export const NOT_YOUR_STUDENT = "You can approve orientation only for a student in a class you teach.";
+const STAFF_ONLY = "Only the student's instructor or an admin can approve orientation.";
+
+/**
+ * Whether this staff session may approve the student's orientation, by the
+ * approve route's rule: an admin always, a teacher only for a student actively
+ * enrolled in a class they teach, nobody else. With the reason when not.
+ */
+export async function orientationApprovalAccess(
+  session: { id: string; role: string },
+  studentId: string,
+): Promise<{ canApprove: boolean; cannotApproveReason: string | null }> {
+  if (session.role === "admin") return { canApprove: true, cannotApproveReason: null };
+  if (session.role !== "teacher") return { canApprove: false, cannotApproveReason: STAFF_ONLY };
+  if (await isActivelyTaughtBy(studentId, session.id)) return { canApprove: true, cannotApproveReason: null };
+  return { canApprove: false, cannotApproveReason: NOT_YOUR_STUDENT };
+}
+
 const APPROVAL_SELECT = { approvedAt: true, source: true, approvedById: true } as const;
 
 /** The student's approval, or null. */

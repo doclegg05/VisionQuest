@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withRegistry } from "@/lib/registry/middleware";
 import { recordStudentView } from "@/lib/audit";
+import { orientationApprovalAccess } from "@/lib/orientation-approval";
 import { assertStaffCanManageStudent } from "@/lib/classroom";
 import { getWorkProfile } from "@/lib/connect/work-profile";
 import { prisma } from "@/lib/db";
@@ -23,6 +24,9 @@ export const GET = withRegistry("admin.student_detail", async (session, _req, ct
   const { id } = await ctx.params;
   const managedStudent = await assertStaffCanManageStudent(session, id);
   const studentId = managedStudent.id;
+  // FS10: the approve route's own rule, so the screen offers the button only
+  // to someone the route will not refuse.
+  const approvalAccess = await orientationApprovalAccess(session, studentId);
 
   // Read-access audit (sampled to 1/day per surface inside recordStudentView).
   // This surface includes conversation summaries, so it covers those reads too.
@@ -518,8 +522,12 @@ export const GET = withRegistry("admin.student_detail", async (session, _req, ct
             approvedAt: student.orientationApproval.approvedAt,
             source: student.orientationApproval.source,
             approverName: student.orientationApproval.approvedBy?.displayName ?? null,
+            // False when the approval row exists but its milestone did not
+            // save; the review then offers to finish it.
+            milestoneSaved: parsedProgression.orientationComplete,
           }
         : null,
+      ...approvalAccess,
     },
     certification: {
       templates: certTemplates,

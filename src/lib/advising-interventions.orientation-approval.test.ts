@@ -96,6 +96,13 @@ describe("orientation_ready_for_approval reaches an instructor", () => {
     assert.equal(sentTo("teacher-2").length, 0, "an unassigned teacher is not told");
   });
 
+  it("names the student without their login id; the link already goes to the student", async () => {
+    await run();
+    const [call] = sentTo("teacher-1");
+    assert.equal(call.arguments[1].body.includes("S-001"), false, call.arguments[1].body);
+    assert.ok(call.arguments[1].body.startsWith("Jane Doe: "), call.arguments[1].body);
+  });
+
   it("never tells the student", async () => {
     await run();
     assert.equal(sentTo("student-1").length, 0);

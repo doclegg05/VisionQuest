@@ -4,6 +4,7 @@ import { before, beforeEach, describe, it, mock } from "node:test";
 import { mockRequest, mockTeacherSession } from "@/lib/test-helpers";
 
 const session = mockTeacherSession();
+let teachesStudent = true;
 
 const mockStudentFindUnique = mock.fn() as any;
 const mockOrientationItemFindMany = mock.fn() as any;
@@ -60,6 +61,8 @@ mock.module("@/lib/db", {
       // through getWorkProfile(). Null here — the panel's own tests cover the
       // populated case.
       studentWorkProfile: { findUnique: async () => null },
+      // FS10: whether this teacher actively teaches the student (canApprove).
+      studentClassEnrollment: { findFirst: async () => (teachesStudent ? { id: "enr-1" } : null) },
     },
   },
 });
@@ -198,6 +201,7 @@ describe("GET /api/teacher/students/[id]", () => {
       approvedAt: "2026-12-02T15:00:00.000Z",
       source: "instructor",
       approverName: "Pat Teacher",
+      milestoneSaved: false,
     });
   });
 
@@ -218,7 +222,46 @@ describe("GET /api/teacher/students/[id]", () => {
       approvedAt: "2026-03-20T10:00:00.000Z",
       source: "backfill",
       approverName: null,
+      milestoneSaved: false,
     });
+  });
+
+  it("says the milestone is saved once the progression flag is set", async () => {
+    mockStudentFindUnique.mock.mockImplementation(async () => ({
+      ...makeStudent(),
+      progression: { state: JSON.stringify({ orientationComplete: true }) },
+      orientationApproval: { approvedAt: new Date("2026-12-02T15:00:00.000Z"), source: "instructor", approvedBy: { displayName: "Pat Teacher" } },
+    }));
+    const res = await route.GET(mockRequest("/api/teacher/students/student-1", { method: "GET" }) as never, {
+      params: Promise.resolve({ id: "student-1" }),
+    } as never);
+    assert.equal((await res.json()).orientation.approval.milestoneSaved, true);
+  });
+
+  it("says whether this viewer can approve, and why not", async () => {
+    const read = async () =>
+      (await (await route.GET(mockRequest("/api/teacher/students/student-1", { method: "GET" }) as never, {
+        params: Promise.resolve({ id: "student-1" }),
+      } as never)).json()).orientation;
+    try {
+      teachesStudent = true;
+      assert.deepEqual([(await read()).canApprove, (await read()).cannotApproveReason], [true, null]);
+      teachesStudent = false;
+      assert.deepEqual([(await read()).canApprove, (await read()).cannotApproveReason], [
+        false,
+        "You can approve orientation only for a student in a class you teach.",
+      ]);
+      session.role = "coordinator";
+      assert.deepEqual([(await read()).canApprove, (await read()).cannotApproveReason], [
+        false,
+        "Only the student's instructor or an admin can approve orientation.",
+      ]);
+      session.role = "admin";
+      assert.equal((await read()).canApprove, true);
+    } finally {
+      session.role = "teacher";
+      teachesStudent = true;
+    }
   });
 
   it("selects certType and maps certification evidence per cert, not certifications[0]", async () => {

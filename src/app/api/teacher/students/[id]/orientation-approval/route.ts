@@ -36,6 +36,7 @@ import {
   ensureApprovalAudit,
   isActivelyTaughtBy,
   notReadyMessage,
+  NOT_YOUR_STUDENT,
   readApproval,
   readOrientationReadiness,
 } from "@/lib/orientation-approval";
@@ -54,7 +55,7 @@ export const POST = withTeacherAuth(async (
 
   const studentId = (await assertStaffCanManageStudent(session, parsed.data.id)).id;
   if (session.role !== "admin" && !(await isActivelyTaughtBy(studentId, session.id))) {
-    throw forbidden("You can approve orientation only for a student in a class you teach.");
+    throw forbidden(NOT_YOUR_STUDENT);
   }
 
   const readiness = await readOrientationReadiness(studentId);

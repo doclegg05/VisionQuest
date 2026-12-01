@@ -211,7 +211,8 @@ export function buildTeacherInterventionNotifications({
       specs.push({
         type: "teacher_nudge.orientation_approval",
         title: "Orientation ready for your approval",
-        body: `${studentName} (${studentId}): ${alert.summary}`,
+        // No login id: the notification's link already goes to the student.
+        body: `${studentName}: ${alert.summary}`,
         cooldownHours: 12,
       });
     }
