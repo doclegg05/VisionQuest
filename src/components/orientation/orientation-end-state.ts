@@ -17,6 +17,7 @@ export interface EndStateItem {
   id: string;
   completed: boolean;
   verificationStatus: string | null;
+  required: boolean;
 }
 
 /** What this visit finished before the item list is read again. */
@@ -44,10 +45,20 @@ export function countOrientationItems(
 }
 
 /**
- * Complete when every item is completed, or when orientation is already saved
- * as complete (every required item done; an optional item may still be
- * pending or untouched). Otherwise waiting on the instructor by the shared
- * rule, or the student still has a step.
+ * The completion route's rule (src/app/api/orientation/complete/route.ts,
+ * findIncompleteRequired): every REQUIRED item has a completed row. Optional
+ * items do not count, and a pending claim is not completed. With no required
+ * items the route finds nothing missing, so this is true.
+ */
+export function requiredItemsComplete(items: readonly EndStateItem[], finished: FinishedThisVisit = {}): boolean {
+  return items.every((item) => !item.required || item.completed || Boolean(finished.completedIds?.has(item.id)));
+}
+
+/**
+ * Complete when orientation is already saved as complete, or when the
+ * completion route would save it now (requiredItemsComplete); an optional
+ * item may still be pending or untouched. Otherwise waiting on the
+ * instructor by the shared rule, or the student still has a step.
  */
 export function orientationEndState(
   items: readonly EndStateItem[],
@@ -55,7 +66,7 @@ export function orientationEndState(
   savedComplete = false,
 ): OrientationEndState {
   const counts = countOrientationItems(items, finished);
-  if (savedComplete || counts.completed >= counts.total) return "complete";
+  if (savedComplete || requiredItemsComplete(items, finished)) return "complete";
   return orientationWaitsForInstructor(false, counts) ? "waitingOnInstructor" : "studentStepsLeft";
 }
 

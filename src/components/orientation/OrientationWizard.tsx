@@ -429,6 +429,9 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
 
     if (step.isLastForItem) {
       const { pendingVerification } = await markItemComplete(step.orientationItemId);
+      // The completion save follows the route's rule after every item, so
+      // finishing the last required item saves it while optional steps remain.
+      dispatchEnd({ type: "itemFinished", itemId: step.orientationItemId, pending: pendingVerification });
       if (pendingVerification) {
         const nextPending = new Set(pendingIds).add(step.orientationItemId);
         setPendingIds(nextPending);
@@ -583,7 +586,13 @@ export default function OrientationWizard({ savedComplete = false }: Orientation
     return (
       <div>
         {syncNotice}
-        <WizardCompletion completedForms={forms} celebrate={ending.celebrate} focusOnMount={focusOnMount} />
+        <WizardCompletion
+          completedForms={forms}
+          celebrate={ending.celebrate}
+          everyItemDone={ending.everyItemDone}
+          stillWaitingCount={ending.stillWaitingIds.length}
+          focusOnMount={focusOnMount}
+        />
       </div>
     );
   }
