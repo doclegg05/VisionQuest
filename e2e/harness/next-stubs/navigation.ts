@@ -6,3 +6,8 @@ export function usePathname(): string {
 export function useRouter(): { push: (href: string) => void; refresh: () => void; replace: (href: string) => void } {
   return { push: () => {}, refresh: () => {}, replace: () => {} };
 }
+
+/** The harness page's own query string, read-only, as the chat reads ?prompt= and ?stage=. */
+export function useSearchParams(): URLSearchParams {
+  return new URLSearchParams(window.location.search);
+}
