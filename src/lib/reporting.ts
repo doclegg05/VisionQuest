@@ -38,9 +38,8 @@ export async function getTeacherOutcomeReport(studentIds?: string[]) {
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const scopedStudentIds = studentIds && studentIds.length > 0 ? studentIds : null;
 
-  const [orientationTotal, students, recentApplications, activeOpportunityCount, closingSoonOpportunityCount, upcomingEvents] =
+  const [students, recentApplications, activeOpportunityCount, closingSoonOpportunityCount, upcomingEvents] =
     await Promise.all([
-      prisma.orientationItem.count(),
       prisma.student.findMany({
         where: {
           role: "student",
@@ -79,10 +78,8 @@ export async function getTeacherOutcomeReport(studentIds?: string[]) {
             orderBy: { uploadedAt: "desc" },
             take: 1,
           },
-          orientationProgress: {
-            where: { completed: true },
-            select: { id: true },
-          },
+          // FS10: orientation counts as complete once it is approved.
+          orientationApprovedAt: true,
           assignedTasks: {
             select: {
               id: true,
@@ -247,8 +244,7 @@ export async function getTeacherOutcomeReport(studentIds?: string[]) {
       nextAppointmentAt,
       openTaskCount,
       overdueTaskCount,
-      orientationComplete:
-        orientationTotal > 0 && student.orientationProgress.length >= orientationTotal,
+      orientationComplete: student.orientationApprovedAt !== null,
       applicationsInFlight,
       interviewCount: student.applications.filter((application) => application.status === "interviewing").length,
       offerCount: student.applications.filter((application) => application.status === "offer").length,

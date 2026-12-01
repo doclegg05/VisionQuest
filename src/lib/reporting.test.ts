@@ -18,9 +18,10 @@ interface AlertRow {
 
 let students: unknown[] = [];
 
-function studentRow(id: string, displayName: string, alerts: AlertRow[]) {
+function studentRow(id: string, displayName: string, alerts: AlertRow[], orientationApprovedAt: Date | null = null) {
   return {
     id,
+    orientationApprovedAt,
     studentId: `S-${id}`,
     displayName,
     createdAt: new Date("2026-09-01T12:00:00.000Z"),
@@ -95,6 +96,21 @@ describe("getTeacherOutcomeReport urgent alerts", () => {
       order.indexOf("crisis") < order.indexOf("medium"),
       `expected crisis before medium, got ${order.join(", ")}`,
     );
+  });
+});
+
+// FS10: "Orientation complete" in the grant report counts approved students
+// only. A student with every step done and no approval is locked out of the
+// rest of VisionQuest, so they do not count.
+describe("getTeacherOutcomeReport orientation", () => {
+  it("counts a student as orientation complete only when their orientation is approved", async () => {
+    students = [
+      studentRow("s1", "Approved", [], new Date("2026-12-01T12:00:00.000Z")),
+      studentRow("s2", "Not approved", []),
+    ];
+    const report = await getTeacherOutcomeReport(["s1", "s2"]);
+    const funnel = report.funnel.find((step: { label: string }) => step.label === "Orientation complete");
+    assert.equal(funnel?.value, 1);
   });
 });
 

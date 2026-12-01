@@ -94,8 +94,7 @@ describe("classRoster", () => {
       student: {
         id: "s1",
         displayName: "Sam",
-        progression: null,
-        orientationProgress: [{ completed: true }, { completed: true }],
+        orientationApprovedAt: null,
         goals: [
           { status: "active" },
           { status: "completed" },
@@ -129,29 +128,14 @@ describe("classRoster", () => {
     assert.equal(students[0].enrolledAt.getTime(), enrolledAt.getTime());
   });
 
-  it("marks orientation complete only when every item is done, or progression says so", async () => {
+  // FS10: complete means approved; every item done is not enough.
+  it("marks orientation complete only when it is approved", async () => {
     mockEnrollmentFindMany.mock.mockImplementation(async () => [
-      enrollment({
-        student: {
-          id: "s1", displayName: "A", progression: null, goals: [],
-          orientationProgress: [{ completed: true }],
-        },
-      }),
-      enrollment({
-        student: {
-          id: "s2", displayName: "B", progression: null, goals: [],
-          orientationProgress: [{ completed: true }, { completed: true }],
-        },
-      }),
-      enrollment({
-        student: {
-          id: "s3", displayName: "C", goals: [], orientationProgress: [],
-          progression: { state: JSON.stringify({ orientationComplete: true }) },
-        },
-      }),
+      enrollment({ student: { id: "s1", displayName: "A", goals: [], orientationApprovedAt: null } }),
+      enrollment({ student: { id: "s2", displayName: "B", goals: [], orientationApprovedAt: new Date("2026-12-01T12:00:00Z") } }),
     ]);
     const { students } = await drilldown.classRoster(mockTeacherSession({ role: "coordinator" }), "c1");
-    assert.deepEqual(students.map((s) => s.orientationComplete), [false, true, true]);
+    assert.deepEqual(students.map((s) => s.orientationComplete), [false, true]);
   });
 
   it("selects no conversation, mood, alert or file relations", async () => {
@@ -160,7 +144,7 @@ describe("classRoster", () => {
     const args = mockEnrollmentFindMany.mock.calls[0].arguments[0];
     assert.deepEqual(args.where, { classId: "c1", status: "active" });
     assert.deepEqual(Object.keys(args.select.student.select).sort(), [
-      "displayName", "goals", "id", "orientationProgress", "progression",
+      "displayName", "goals", "id", "orientationApprovedAt",
     ]);
   });
 });

@@ -1,7 +1,6 @@
 import { type Session } from "@/lib/api-error";
 import { prisma } from "@/lib/db";
 import { goalCountsTowardPlan } from "@/lib/goals";
-import { parseState } from "@/lib/progression/engine";
 
 /**
  * Coordinator drill-down: region, then instructor, then classroom, then a
@@ -97,20 +96,6 @@ export async function findClassRegion(
 }
 
 /**
- * Orientation is complete by the rule the intervention queue and readiness
- * snapshot use (`buildReadinessSnapshot`): the progression state says so, or
- * every orientation item is done.
- */
-function isOrientationComplete(
-  progression: { state: string } | null,
-  completedItems: number,
-  totalItems: number,
-): boolean {
-  if (parseState(progression?.state ?? null).orientationComplete) return true;
-  return totalItems > 0 && completedItems >= totalItems;
-}
-
-/**
  * Active students in one class with six fields each. No transcript, mood,
  * crisis, alert, file or chat data is selected.
  *
@@ -119,36 +104,29 @@ function isOrientationComplete(
  * out. goalsAchieved counts status `completed`.
  */
 export async function classRoster(_session: Session, classId: string): Promise<ClassRoster> {
-  const [enrollments, orientationTotal] = await Promise.all([
-    prisma.studentClassEnrollment.findMany({
-      where: { classId, status: "active" },
-      select: {
-        enrolledAt: true,
-        student: {
-          select: {
-            id: true,
-            displayName: true,
-            progression: { select: { state: true } },
-            orientationProgress: { where: { completed: true }, select: { completed: true } },
-            goals: { select: { status: true } },
-          },
+  const enrollments = await prisma.studentClassEnrollment.findMany({
+    where: { classId, status: "active" },
+    select: {
+      enrolledAt: true,
+      student: {
+        select: {
+          id: true,
+          displayName: true,
+          // FS10: orientation is complete once it is approved.
+          orientationApprovedAt: true,
+          goals: { select: { status: true } },
         },
       },
-      orderBy: { student: { displayName: "asc" } },
-    }),
-    prisma.orientationItem.count(),
-  ]);
+    },
+    orderBy: { student: { displayName: "asc" } },
+  });
 
   return {
     students: enrollments.map(({ enrolledAt, student }) => ({
       id: student.id,
       displayName: student.displayName,
       enrolledAt,
-      orientationComplete: isOrientationComplete(
-        student.progression,
-        student.orientationProgress.length,
-        orientationTotal,
-      ),
+      orientationComplete: student.orientationApprovedAt !== null,
       goalsSet: student.goals.filter((goal) => goalCountsTowardPlan(goal.status)).length,
       goalsAchieved: student.goals.filter((goal) => goal.status === GOAL_ACHIEVED_STATUS).length,
     })),

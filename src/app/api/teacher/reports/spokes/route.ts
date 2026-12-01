@@ -22,6 +22,8 @@ export const GET = withTeacherAuth(async (session) => {
             id: true,
             studentId: true,
             displayName: true,
+            // FS10: the report's "Orientation complete" count is the approval.
+            orientationApprovedAt: true,
           },
         },
         checklistProgress: true,
@@ -73,6 +75,7 @@ export const GET = withTeacherAuth(async (session) => {
       studentId: record.student?.studentId ?? null,
       studentName: record.student?.displayName ?? `${record.firstName} ${record.lastName}`.trim(),
       status: record.status,
+      orientationApproved: Boolean(record.student?.orientationApprovedAt),
       orientationDone: summary.orientation.done,
       orientationTotal: summary.orientation.total,
       filesDone: summary.programFiles.done,
@@ -94,9 +97,9 @@ export const GET = withTeacherAuth(async (session) => {
     completed: rows.filter((row) => row.status === "completed").length,
     exited: rows.filter((row) => row.status === "exited").length,
     nonCompleters: rows.filter((row) => row.status === "non_completer").length,
-    orientationComplete: rows.filter(
-      (row) => row.orientationTotal > 0 && row.orientationDone >= row.orientationTotal
-    ).length,
+    // FS10: approved students only. The row's done/total stays the SPOKES
+    // record's own orientation paperwork, shown beside it.
+    orientationComplete: rows.filter((row) => row.orientationApproved).length,
     filesComplete: rows.filter((row) => row.filesTotal > 0 && row.filesDone >= row.filesTotal).length,
     modulesComplete: rows.filter((row) => row.modulesTotal > 0 && row.modulesDone >= row.modulesTotal).length,
     familySurveyOffered: rows.filter((row) => row.familySurveyOffered).length,
