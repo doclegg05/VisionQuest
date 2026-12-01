@@ -51,9 +51,11 @@ CREATE INDEX "OrientationApproval_approvedById_idx" ON "visionquest"."Orientatio
 -- AddForeignKey
 ALTER TABLE "visionquest"."OrientationApproval" ADD CONSTRAINT "OrientationApproval_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "visionquest"."Student"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- AddForeignKey. NO ACTION, not RESTRICT: NO ACTION is checked at the end of
--- the statement, so scripts/seed-e2e-users.ts can delete a teacher and the
--- students they approved in one statement.
+-- AddForeignKey. NO ACTION: an approver cannot be deleted while any approval
+-- names them. The check runs per row at the end of the statement, in row
+-- order, so deleting a teacher and the students they approved in one
+-- statement can still fail. A cleanup must delete the OrientationApproval rows
+-- for its accounts first, then the accounts.
 ALTER TABLE "visionquest"."OrientationApproval" ADD CONSTRAINT "OrientationApproval_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES "visionquest"."Student"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- ---------------------------------------------------------------------
