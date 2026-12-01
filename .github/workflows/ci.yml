@@ -160,7 +160,17 @@ jobs:
         run: npm run typecheck
 
       - name: Run tests
-        run: npm test
+        # The output, stdout and stderr together, is also saved for the
+        # pii-log-grep benchmark below (BENCH_TEST_LOG), so the unit suite runs
+        # once per pull request rather than twice. The pipe must not hide a
+        # red run: a `run` step with no `shell` gets `bash -e {0}`, which has
+        # no pipefail, so `tee`'s exit code would win. `shell: bash` gives
+        # `bash --noprofile --norc -eo pipefail {0}`, and the script sets
+        # pipefail itself as well, so the guarantee rests on neither alone.
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "${{ runner.temp }}/unit-test.log"
         env:
           # Two reporters: the usual spec output for this log, and a list of
           # every test file that produced a result, which the next step checks.
@@ -330,11 +340,17 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           # consent-scopes writes real fixture rows, so it is opt-in. Its
           # scorer hands RLS_TEST_ENABLED to its own child only: set here, it
-          # would also reach pii-log-grep's `npm test`, whose glob holds the
-          # whole RLS suite. It connects as postgres, like the RLS step, so it
+          # would also reach any `npm test` a suite spawns (pii-log-grep does
+          # when BENCH_TEST_LOG is unset), whose glob holds the whole RLS
+          # suite. It connects as postgres, like the RLS step, so it
           # measures the app's own consent checks; no policy can hide the rows
           # a refusal depends on.
           CONSENT_SCOPES_BENCH_ENABLED: "true"
+          # pii-log-grep reads the log the Run tests step saved instead of
+          # running `npm test` a second time. Same job, so no artifact is
+          # needed. A missing, empty or non-test log fails the suite, and so
+          # this step.
+          BENCH_TEST_LOG: "${{ runner.temp }}/unit-test.log"
           SHADOW_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_shadow"
 
       - name: Upload benchmark results
