@@ -11,6 +11,7 @@ import { DemoEntryButtons } from "./DemoEntryButtons";
 import { lookupErrorMessage } from "./error-message-lookup";
 import { GOOGLE_BRAND_COLORS } from "./google-brand";
 import { LOGIN_FIELD_LABEL } from "./login-label";
+import { StudentPasswordField } from "@/components/settings/StudentPasswordField";
 
 const ERROR_MESSAGES: Record<string, string> = {
   oauth_not_configured: "Google sign-in is not set up here. Use the form below to sign in.",
@@ -342,19 +343,14 @@ function AuthForm({ googleAuthEnabled, demoEnabled }: AuthPageClientProps) {
                   />
                 </div>
 
-                <div>
-                  <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-[var(--ink-strong)]">Password</label>
-                  <input
-                    id="password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    required
-                    autoComplete="current-password"
-                    className="field px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                  />
-                </div>
+                <StudentPasswordField
+                  id="password"
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="current-password"
+                  revealName="what you typed"
+                />
 
                 {error && <AuthErrorLine message={error} />}
 

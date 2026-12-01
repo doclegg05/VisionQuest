@@ -50,6 +50,12 @@ export interface StudentPasswordFieldProps {
   refusal?: string;
   /** Lets the form move focus here when this field holds the problem. */
   inputRef?: Ref<HTMLInputElement>;
+  /**
+   * What the Show button names after "Show" or "Hide". Defaults to the label
+   * in lower case. Sign-in passes "what you typed", so the button's name does
+   * not repeat the field's label "Password".
+   */
+  revealName?: string;
 }
 
 export interface StudentPasswordFieldViewProps extends StudentPasswordFieldProps {
@@ -106,6 +112,7 @@ function PasswordInputRow({
   onToggleReveal,
   onBlur,
   inputRef,
+  revealName,
   describedBy,
   invalid,
 }: PasswordInputRowProps) {
@@ -134,7 +141,7 @@ function PasswordInputRow({
         onClick={onToggleReveal}
         disabled={disabled}
         aria-controls={id}
-        aria-label={`${action} ${label.toLowerCase()}`}
+        aria-label={`${action} ${revealName ?? label.toLowerCase()}`}
         className={SHOW_BUTTON_CLASS}
       >
         {action}
