@@ -160,13 +160,56 @@ jobs:
         run: npm run typecheck
 
       - name: Run tests
-        run: npm test
+        # The output, stdout and stderr together, is also saved for the
+        # pii-log-grep benchmark below (BENCH_TEST_LOG), so the unit suite runs
+        # once per pull request rather than twice. The pipe must not hide a
+        # red run: a `run` step with no `shell` gets `bash -e {0}`, which has
+        # no pipefail, so `tee`'s exit code would win. `shell: bash` gives
+        # `bash --noprofile --norc -eo pipefail {0}`, and the script sets
+        # pipefail itself as well, so the guarantee rests on neither alone.
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "${{ runner.temp }}/unit-test.log"
+        env:
+          # Two reporters: the usual spec output for this log, and a list of
+          # every test file that produced a result, which the next step checks.
+          # Reporter flags go through NODE_OPTIONS because `npm test` puts its
+          # file globs last, and Node ignores reporter flags placed after them.
+          # A future test under src/ that spawns `node --test` with this
+          # NODE_OPTIONS and a cleared NODE_TEST_CONTEXT would overwrite the
+          # report file. The check then fails loudly on a short list; it never
+          # passes a dropped file. No test under src/ does this today.
+          NODE_OPTIONS: >-
+            --test-reporter=spec --test-reporter-destination=stdout
+            --test-reporter=./scripts/ci/reported-files-reporter.mjs
+            --test-reporter-destination=${{ runner.temp }}/unit-test-files.json
+
+      - name: Prove every unit test file reported
+        # Runs after a red `npm test` too, so a failing run still says which
+        # files never reported.
+        if: ${{ !cancelled() }}
+        # Full runs have dropped whole files without a failure. This compares
+        # the files that produced a result above against every tracked
+        # src/**/*.test.ts(x) and fails on any that did not.
+        run: node scripts/ci/check-test-files-reported.mjs --reported "${{ runner.temp }}/unit-test-files.json"
 
       # --- RLS cross-tenant integration tests (the only guard against a
       # policy regression re-exposing other students' data — P0 for the
       # TANF/SNAP population). Run against the hermetic Postgres service
       # above with a real, migrated schema. See
       # docs/runbooks/enable-rls-tests-in-ci.md.
+      #
+      # Every database step below runs through scripts/ci/check-db-suite.mjs.
+      # Without its flag a database suite runs one passing placeholder and the
+      # step stays green, so the wrapper fails the step when the command exits
+      # non-zero, when a SKIPPED placeholder ran, when any test or suite
+      # carries a TAP "# SKIP" or "# TODO" directive (a skipped suite counts
+      # as zero tests in the summary, so the summary alone cannot see it),
+      # when the summary reports skipped, todo, failed or cancelled tests, or
+      # when fewer tests passed than the --min pinned here. Each --min is the
+      # suite's registered test count (2026-12-01): raise it when you add
+      # tests, lower it only with a reason.
       - name: Apply migrations to RLS test database
         run: |
           npx prisma db execute --file scripts/test-support/supabase-roles.sql --schema prisma/schema.prisma
@@ -179,14 +222,14 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
 
       - name: Run RLS integration tests
-        run: npm run test:rls
+        run: node scripts/ci/check-db-suite.mjs --min 308 -- npm run test:rls
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           RLS_TEST_ENABLED: "true"
 
       - name: Verify hybrid retrieval through emitted source context
-        run: npx tsx --test --experimental-test-module-mocks src/lib/sage/retrieval-context.db.test.ts
+        run: node scripts/ci/check-db-suite.mjs --min 3 -- npx tsx --test --experimental-test-module-mocks src/lib/sage/retrieval-context.db.test.ts
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           AI_CONTEXT_DB_TEST_ENABLED: "true"
@@ -198,7 +241,7 @@ jobs:
         # against a real database — the in-process suites in `npm test` cover
         # the limiter's contract, not its store. Reuses the hermetic Postgres
         # migrated for the RLS step above.
-        run: npm run test:ratelimit
+        run: node scripts/ci/check-db-suite.mjs --min 15 -- npm run test:ratelimit
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
@@ -211,7 +254,7 @@ jobs:
         # reproduces against a real database — same reasoning, and the same
         # hermetic Postgres migrated for the RLS step above, as the
         # rate-limiter step directly above this one.
-        run: npm run test:joblisting
+        run: node scripts/ci/check-db-suite.mjs --min 5 -- npm run test:joblisting
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
@@ -222,7 +265,7 @@ jobs:
         # is one UPDATE with FOR UPDATE SKIP LOCKED. Only a real database can
         # show that two passes at once reclaim a row once, so it runs here
         # against the same hermetic Postgres as the two steps above.
-        run: npm run test:jobreaper
+        run: node scripts/ci/check-db-suite.mjs --min 6 -- npm run test:jobreaper
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
@@ -237,7 +280,7 @@ jobs:
         # Postgres as the steps above. The test refuses to run unless the host
         # is this machine and the database holds no demo account before it
         # seeds its own.
-        run: npm run test:democloseout
+        run: node scripts/ci/check-db-suite.mjs --min 34 -- npm run test:democloseout
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
@@ -248,7 +291,7 @@ jobs:
         # answered with, and reopens only an alert that still holds it. Only a
         # real database can show that the stamp survives the column's precision
         # and still matches. Same hermetic Postgres as the steps above.
-        run: npm run test:alertactions
+        run: node scripts/ci/check-db-suite.mjs --min 5 -- npm run test:alertactions
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
@@ -297,11 +340,17 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           # consent-scopes writes real fixture rows, so it is opt-in. Its
           # scorer hands RLS_TEST_ENABLED to its own child only: set here, it
-          # would also reach pii-log-grep's `npm test`, whose glob holds the
-          # whole RLS suite. It connects as postgres, like the RLS step, so it
+          # would also reach any `npm test` a suite spawns (pii-log-grep does
+          # when BENCH_TEST_LOG is unset), whose glob holds the whole RLS
+          # suite. It connects as postgres, like the RLS step, so it
           # measures the app's own consent checks; no policy can hide the rows
           # a refusal depends on.
           CONSENT_SCOPES_BENCH_ENABLED: "true"
+          # pii-log-grep reads the log the Run tests step saved instead of
+          # running `npm test` a second time. Same job, so no artifact is
+          # needed. A missing, empty or non-test log fails the suite, and so
+          # this step.
+          BENCH_TEST_LOG: "${{ runner.temp }}/unit-test.log"
           SHADOW_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_shadow"
 
       - name: Upload benchmark results

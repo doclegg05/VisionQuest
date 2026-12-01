@@ -66,3 +66,36 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+
+  # MON1: a failed or cancelled scheduled or dispatched run on main opens one
+  # `monitor-red` issue, comments on the open one at most every
+  # MONITOR_COMMENT_MIN_HOURS, or reopens one closed in the last 7 days; a
+  # passing run closes it (scripts/ci/monitor-issue.mjs). A job of its own so
+  # it sees every other job's result, is the only job here that holds an issues token, and still runs after a timeout.
+  # continue-on-error: a broken monitor shows failed without changing the
+  # run's result. concurrency: two red runs cannot both open an issue.
+  monitor:
+    needs: [cron-health]
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    concurrency:
+      group: monitor-${{ github.workflow }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/ci/monitor-issue.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MONITOR_RESULTS: ${{ join(needs.*.result, ',') }}
+          MONITOR_COMMENT_MIN_HOURS: "6"
