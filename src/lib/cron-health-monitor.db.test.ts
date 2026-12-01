@@ -279,13 +279,24 @@ if (!SHOULD_RUN) {
         assert.equal(late?.last_status, "failed");
         assert.equal(late?.last_start, null);
         assert.equal(late?.last_message, "job startup timeout");
-        const { backgroundJobs: _queue, ...input } = fromHealthSummaryRows(rows);
-        const evaluation = evaluateCronHealth({ ...input, expected: [`${MARK}-late`] });
+        const { jobs, latestRuns } = fromHealthSummaryRows(rows);
+        // Jobs only: the HTTP fixture's failures are judged by the case above.
+        const evaluation = evaluateCronHealth({ jobs, latestRuns, expected: [`${MARK}-late`] });
         assert.deepEqual(evaluation.problems, [`${MARK}-late: latest run failed at unknown: job startup timeout`]);
       });
 
       it("cannot run its own code as postgres through a pg_temp type that shadows text or timestamptz", async () => {
-        const result = await asMonitor(async (tx) => {
+        // Prisma commits an interactive transaction that returns normally, and
+        // temporary objects live as long as the pooled connection. So this case
+        // throws its result out to force a rollback: otherwise the planted
+        // domain outlives it and shadows `text` for every later query on that
+        // connection (the first CI run of this case showed exactly that).
+        class Rollback extends Error {
+          constructor(readonly result: { rows: number; ranDuringCall: number; ranWhenArmed: number }) {
+            super("rollback");
+          }
+        }
+        const run = asMonitor(async (tx) => {
           await tx.$executeRawUnsafe(`CREATE TEMP TABLE mon2_ran (who pg_catalog.text)`);
           await tx.$executeRawUnsafe(
             `CREATE FUNCTION pg_temp.mon2_planted(v pg_catalog.text) RETURNS pg_catalog.bool LANGUAGE sql
@@ -300,19 +311,35 @@ if (!SHOULD_RUN) {
           // The trap is live: a cast that names the shadowing type does run it.
           await tx.$queryRawUnsafe(`SELECT 'x'::pg_temp.text AS armed`);
           const [armed] = await tx.$queryRawUnsafe<Array<{ n: number }>>(`SELECT count(*)::int AS n FROM pg_temp.mon2_ran`);
-          return { rows: rows.length, ranDuringCall: after.n, ranWhenArmed: armed.n };
+          throw new Rollback({ rows: rows.length, ranDuringCall: after.n, ranWhenArmed: armed.n });
         });
+        const result = await run.then(
+          () => assert.fail("the transaction was not rolled back"),
+          (error: unknown) => {
+            if (error instanceof Rollback) return error.result;
+            throw error;
+          },
+        );
+        const [leftover] = await db().$queryRawUnsafe<Array<{ n: number }>>(
+          `SELECT count(*)::int AS n FROM pg_type WHERE typname IN ('text', 'timestamptz') AND typnamespace <> 'pg_catalog'::regnamespace`,
+        );
+        assert.equal(leftover.n, 0, "a shadowing type outlived the case");
         assert.ok(result.rows > 0, "the summary still returns rows");
         assert.equal(result.ranDuringCall, 0, "the planted function ran inside monitoring.cron_health()");
         assert.equal(result.ranWhenArmed, 1, "the planted domain did not fire when named, so this case proves nothing");
       });
 
-      it("the privilege sweep finds nothing beyond pg_cron's row-filtered tables", async () => {
-        const rows = await db().$queryRawUnsafe<Array<{ finding: string; object: string; row_filtered: boolean | null }>>(SWEEP_SQL);
-        assert.deepEqual(rows, [
-          { finding: "table access", object: "cron.job", row_filtered: true },
-          { finding: "table access", object: "cron.job_run_details", row_filtered: true },
+      it("the privilege sweep finds nothing beyond pg_cron's row-filtered tables and extension helpers", async () => {
+        const rows = await db().$queryRawUnsafe<Array<{ finding: string; object: string; detail: string | null }>>(SWEEP_SQL);
+        const reachable = rows.filter((row) => row.finding !== "ordinary functions");
+        assert.deepEqual(reachable, [
+          { finding: "table access", object: "cron.job", detail: "row-filtered" },
+          { finding: "table access", object: "cron.job_run_details", detail: "row-filtered" },
         ]);
+        // Ordinary functions run with the caller's own rights. CI's only ones
+        // are pgvector's, in the schema the extension was installed into.
+        const helperSchemas = rows.filter((row) => row.finding === "ordinary functions").map((row) => row.object);
+        assert.ok(helperSchemas.every((schema) => ["public", "extensions"].includes(schema)), helperSchemas.join(", "));
       });
     });
 
