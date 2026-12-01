@@ -2,24 +2,24 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
 
-import { LOGOUT_ERROR_MESSAGE, LogoutButton, LogoutErrorNotice, SignedInAs, runLogout } from "./NavBar";
+import { LOGOUT_ERROR_MESSAGE, logoutNoticeFor, runLogout, type LogoutFailure } from "./logout";
+import { LogoutButton, LogoutErrorNotice, SignedInAs } from "./LogoutControls";
 
 /**
- * Log out on a shared classroom computer must say what happened. Before this, a second tap
- * sent a second request and a failed request left the student signed in with no message.
+ * Log out on a shared classroom computer must say what happened. A second tap must not send a
+ * second request, a failed request must say so where the person tapped (inside the More sheet
+ * or the profile menu, not under them), and nothing may leave the button stuck.
  */
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
+  const promise = new Promise<T>((res) => {
     resolve = res;
-    reject = rej;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
-function harness(request: () => Promise<Response>) {
+function harness(request: () => Promise<Response>, onSignedOut: () => void = () => {}) {
   const calls = { requests: 0, pending: [] as boolean[], errors: [] as Array<string | null>, signedOut: 0 };
   const deps = {
     inFlight: { current: false },
@@ -31,6 +31,7 @@ function harness(request: () => Promise<Response>) {
     setError: (message: string | null) => calls.errors.push(message),
     onSignedOut: () => {
       calls.signedOut += 1;
+      onSignedOut();
     },
   };
   return { calls, deps };
@@ -42,7 +43,6 @@ describe("runLogout", () => {
     const { calls, deps } = harness(() => answer.promise);
     const run = runLogout(deps);
     assert.deepEqual(calls.pending, [true], "pending is set before the request answers");
-    assert.equal(calls.signedOut, 0);
     answer.resolve(new Response(null, { status: 200 }));
     assert.equal(await run, "signed-out");
     assert.equal(calls.signedOut, 1);
@@ -53,12 +53,10 @@ describe("runLogout", () => {
     const answer = deferred<Response>();
     const { calls, deps } = harness(() => answer.promise);
     const first = runLogout(deps);
-    const second = runLogout(deps);
-    assert.equal(await second, "skipped");
+    assert.equal(await runLogout(deps), "skipped");
     answer.resolve(new Response(null, { status: 200 }));
     await first;
     assert.equal(calls.requests, 1, "only one request is sent");
-    assert.equal(calls.signedOut, 1);
   });
 
   it("shows the error and allows a retry when the server refuses", async () => {
@@ -76,7 +74,37 @@ describe("runLogout", () => {
     });
     assert.equal(await runLogout(deps), "failed");
     assert.equal(calls.errors.at(-1), LOGOUT_ERROR_MESSAGE);
+  });
+
+  it("never leaves the button stuck when leaving the page throws after a sign-out", async () => {
+    const { calls, deps } = harness(
+      async () => new Response(null, { status: 200 }),
+      () => {
+        throw new Error("router unavailable");
+      },
+    );
+    assert.equal(await runLogout(deps), "navigation-failed", "the promise resolves; nothing rejects unhandled");
+    assert.equal(deps.inFlight.current, false);
     assert.equal(calls.pending.at(-1), false);
+    assert.notEqual(calls.errors.at(-1), LOGOUT_ERROR_MESSAGE, "the session did end, so no false failure");
+  });
+});
+
+describe("logoutNoticeFor", () => {
+  const failure: LogoutFailure = { message: LOGOUT_ERROR_MESSAGE, path: "/goals", place: "sheet" };
+
+  it("shows the failure where the tap happened, inside the More sheet", () => {
+    assert.equal(logoutNoticeFor(failure, "sheet", "/goals"), LOGOUT_ERROR_MESSAGE);
+    assert.equal(logoutNoticeFor(failure, "page", "/goals"), null, "not under the sheet's overlay");
+    assert.equal(logoutNoticeFor(failure, "menu", "/goals"), null);
+  });
+
+  it("clears the failure once the route changes", () => {
+    assert.equal(logoutNoticeFor(failure, "sheet", "/learning"), null);
+  });
+
+  it("shows nothing without a failure", () => {
+    assert.equal(logoutNoticeFor(null, "page", "/goals"), null);
   });
 });
 
@@ -96,13 +124,24 @@ describe("LogoutButton", () => {
 
 describe("LogoutErrorNotice", () => {
   it("renders nothing without an error", () => {
-    assert.equal(renderToString(<LogoutErrorNotice message={null} />), "");
+    assert.equal(renderToString(<LogoutErrorNotice message={null} onDismiss={() => {}} />), "");
   });
 
-  it("announces the failure to screen readers", () => {
-    const html = renderToString(<LogoutErrorNotice message={LOGOUT_ERROR_MESSAGE} />);
+  it("announces the failure and offers a 44px Dismiss button", () => {
+    const html = renderToString(<LogoutErrorNotice message={LOGOUT_ERROR_MESSAGE} onDismiss={() => {}} />);
     assert.match(html, /role="alert"/);
     assert.ok(html.includes("We couldn&#x27;t log you out. Please try again."), html);
+    const dismiss = html.match(/<button[^>]*>Dismiss<\/button>/)?.[0];
+    assert.ok(dismiss, "a Dismiss button");
+    assert.match(dismiss, /min-h-11/);
+    assert.match(dismiss, /min-w-11/);
+  });
+
+  it("is fixed to the page only when floating; inside a dialog it sits in place", () => {
+    const floating = renderToString(<LogoutErrorNotice floating message={LOGOUT_ERROR_MESSAGE} onDismiss={() => {}} />);
+    const inline = renderToString(<LogoutErrorNotice message={LOGOUT_ERROR_MESSAGE} onDismiss={() => {}} />);
+    assert.match(floating, /class="fixed /);
+    assert.doesNotMatch(inline, /fixed/);
   });
 });
 

@@ -168,8 +168,8 @@ async function measureTopBar(page: Page): Promise<TopBarMeasure> {
     const range = document.createRange();
     range.selectNodeContents(textNode);
 
-    const plate = (alt: string) => {
-      const img = bar.querySelector(`img[alt='${alt}']`);
+    const plate = (file: string) => {
+      const img = bar.querySelector(`img[src$='${file}']`);
       const host = img?.parentElement;
       return host ? painted(host, host.getBoundingClientRect()) : null;
     };
@@ -192,7 +192,7 @@ async function measureTopBar(page: Page): Promise<TopBarMeasure> {
       wordmarkTruncated: title.scrollWidth > title.clientWidth + 0.5,
       wordmarkWidth: title.scrollWidth,
       brandWidth: brandLink.getBoundingClientRect().width,
-      logos: { wvae: plate("WVAE logo"), spokes: plate("SPOKES logo") },
+      logos: { wvae: plate("wvae-logo.png"), spokes: plate("spokes-logo.png") },
       firstRightControl: toBox(rightControls[0].getBoundingClientRect()),
       bell: toBox(bell.getBoundingClientRect()),
       logout: describe(logout),
@@ -264,13 +264,25 @@ for (const textScale of [125, 150]) {
   }
 }
 
-for (const textScale of [100, 125]) {
-  for (const width of [320, 360, 375, 390]) {
-    test(`phone top bar at ${width}px with text at ${textScale}% shows the whole title`, async ({ page }) => {
-      await open(page, { width, height: 800, role: "student", path: "/chat", textScale });
-      expectWholeTitle(await measureTopBar(page), `${width}px at ${textScale}%`);
-    });
-  }
+// The whole title, where the arithmetic leaves at least 8px to spare under the stand-in fonts
+// (390px at 125% is the tightest kept, at 14px). At 320px and 125% the Georgia arithmetic is
+// 3px short and the harness fonts only about 4px over, which a stand-in font cannot settle, so
+// that row is held to the rule alone (the raised-text loop above): nothing overlaps, and the
+// title is cut only once no logo shows.
+const WHOLE_TITLE_ROWS: Array<[number, number]> = [
+  [320, 100],
+  [360, 100],
+  [375, 100],
+  [390, 100],
+  [360, 125],
+  [375, 125],
+  [390, 125],
+];
+for (const [width, textScale] of WHOLE_TITLE_ROWS) {
+  test(`phone top bar at ${width}px with text at ${textScale}% shows the whole title`, async ({ page }) => {
+    await open(page, { width, height: 800, role: "student", path: "/chat", textScale });
+    expectWholeTitle(await measureTopBar(page), `${width}px at ${textScale}%`);
+  });
 }
 
 interface SidebarMeasure {
@@ -307,9 +319,10 @@ function expectInside(inner: Box, outer: Box, what: string): void {
 
 // A 1280x800 screen leaves a page about 620 to 700px tall once browser chrome and the taskbar
 // are counted, so the teacher list is checked at all three heights.
+// The teacher runs with the long name, the longest staff footer.
 for (const height of [650, 700, 800]) {
-  test(`sidebar at 1280x${height}: a teacher sees Sage, the last item, without scrolling`, async ({ page }) => {
-    await open(page, { width: 1280, height, role: "teacher", path: "/teacher" });
+  test(`sidebar at 1280x${height}: a teacher with a long name sees Sage, the last item, without scrolling, and no cue`, async ({ page }) => {
+    await open(page, { width: 1280, height, role: "teacher", path: "/teacher", name: LONG_NAME });
     const m = await measureSidebar(page);
     expect(m.lastLabel).toBe("Sage");
     expectInside(m.nav, m.aside, "the nav sits inside the sidebar");
@@ -359,7 +372,7 @@ for (const textScale of [100, 150]) {
   }
 }
 
-test("sidebar scroll cue: shown while the student list runs past the bottom, gone at the end", async ({ page }) => {
+test("sidebar scroll cue: shown while a student's list runs past the bottom, gone at the end", async ({ page }) => {
   await open(page, { width: 1280, height: 650, role: "student", path: "/dashboard" });
   const nav = page.locator("aside[aria-label='Main navigation'] nav");
   const overflows = await nav.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
