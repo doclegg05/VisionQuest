@@ -28,7 +28,7 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { splitStatements, stripComments } from "../../scripts/rls-teacher-branches.mjs";
 
 type RlsRole = "student" | "teacher" | "admin";
-type AppRole = "student" | "teacher" | "admin" | "coordinator";
+type AppRole = "student" | "teacher" | "admin" | "coordinator" | "program_coordinator";
 type Tx = Prisma.TransactionClient;
 type Source = "instructor" | "backfill" | "seed" | "demo";
 
@@ -80,7 +80,7 @@ if (!SHOULD_RUN) {
     const db = new PrismaClient();
     const asRole = asRoleOn(db);
     const suffix = `fs10-${Date.now()}`;
-    const ids = { region: "", classA: "", classB: "", SA: "", SB: "", SC: "", TA: "", TB: "", K: "", A: "" };
+    const ids = { region: "", classA: "", classB: "", SA: "", SB: "", SC: "", TA: "", TB: "", K: "", P: "", A: "" };
 
     const user = async (key: string, role: AppRole): Promise<string> =>
       (await db.student.create({
@@ -89,7 +89,7 @@ if (!SHOULD_RUN) {
       })).id;
 
     /** Ids of every account this describe made, students last so approvers go with them. */
-    const everyone = (): string[] => [ids.SA, ids.SB, ids.SC, ids.TA, ids.TB, ids.K, ids.A];
+    const everyone = (): string[] => [ids.SA, ids.SB, ids.SC, ids.TA, ids.TB, ids.K, ids.P, ids.A];
 
     before(async () => {
       ids.region = (await db.region.create({ data: { name: `R ${suffix}`, code: `R-${suffix}` } })).id;
@@ -101,12 +101,17 @@ if (!SHOULD_RUN) {
       ids.TA = await user("ta", "teacher");
       ids.TB = await user("tb", "teacher");
       ids.K = await user("k", "coordinator");
+      ids.P = await user("p", "program_coordinator");
       ids.A = await user("a", "admin");
       await db.studentClassEnrollment.createMany({
         data: [
           { classId: ids.classA, studentId: ids.SA },
           { classId: ids.classA, studentId: ids.SC },
           { classId: ids.classB, studentId: ids.SB },
+          // The teacher is also enrolled as a student in the class they teach,
+          // so managed_student_ids(TA) includes TA: only the policy's
+          // "never themselves" clause stands between TA and approving TA.
+          { classId: ids.classA, studentId: ids.TA },
         ],
       });
       await db.spokesClassInstructor.createMany({
@@ -116,7 +121,9 @@ if (!SHOULD_RUN) {
     });
 
     after(async () => {
-      await db.orientationApproval.deleteMany({ where: { studentId: { in: everyone() } } });
+      await db.orientationApproval.deleteMany({
+        where: { OR: [{ studentId: { in: everyone() } }, { approvedById: { in: everyone() } }] },
+      });
       await db.spokesClass.deleteMany({ where: { id: { in: [ids.classA, ids.classB] } } });
       await db.student.deleteMany({ where: { id: { in: everyone() } } });
       await db.region.deleteMany({ where: { id: ids.region } });
@@ -269,6 +276,64 @@ if (!SHOULD_RUN) {
         RLS_REFUSED,
       );
       assert.equal(await db.orientationApproval.count({ where: { studentId: ids.SA } }), 0);
+    });
+
+    it("a program coordinator cannot insert, though they manage every student", async () => {
+      const managed = await db.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT visionquest.managed_student_ids($1) AS id`,
+        ids.P,
+      );
+      assert.ok(managed.some((r) => r.id === ids.SB), "fixture: the program coordinator reads every student");
+      await assert.rejects(
+        asRole("teacher", ids.P, (tx) => tx.orientationApproval.createMany({ data: [approval(ids.SB, ids.P)] })),
+        RLS_REFUSED,
+      );
+      assert.equal(await db.orientationApproval.count({ where: { studentId: ids.SB } }), 0);
+    });
+
+    it("a coordinator reads approvals in their region and none outside it", async () => {
+      await db.orientationApproval.createMany({ data: [approval(ids.SA, ids.TA), approval(ids.SB, ids.TB)] });
+      try {
+        const rows = await asRole("teacher", ids.K, (tx) =>
+          tx.orientationApproval.findMany({ where: { studentId: { in: [ids.SA, ids.SB] } }, select: { studentId: true } }),
+        );
+        assert.deepEqual(rows, [{ studentId: ids.SA }]);
+      } finally {
+        await clear(ids.SA);
+        await clear(ids.SB);
+      }
+    });
+
+    it("a teacher cannot approve themselves even when enrolled as a student in their own class", async () => {
+      const managed = await db.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT visionquest.managed_student_ids($1) AS id`,
+        ids.TA,
+      );
+      assert.ok(managed.some((r) => r.id === ids.TA), "fixture: the teacher manages their own row");
+      await assert.rejects(
+        asRole("teacher", ids.TA, (tx) => tx.orientationApproval.createMany({ data: [approval(ids.TA, ids.TA)] })),
+        RLS_REFUSED,
+      );
+      assert.equal(await db.orientationApproval.count({ where: { studentId: ids.TA } }), 0);
+    });
+
+    // The approve route uses create, so the inserted row comes back through
+    // RETURNING and must pass the SELECT policy for the teacher.
+    it("a teacher's create for a managed student succeeds and returns the row", async () => {
+      const row = await asRole("teacher", ids.TA, (tx) =>
+        tx.orientationApproval.create({
+          data: { studentId: ids.SA, approvedById: ids.TA, source: "instructor" },
+          select: { studentId: true, approvedById: true, source: true, approvedAt: true },
+        }),
+      );
+      try {
+        assert.equal(row.studentId, ids.SA);
+        assert.equal(row.approvedById, ids.TA);
+        assert.equal(row.source, "instructor");
+        assert.ok(row.approvedAt instanceof Date);
+      } finally {
+        await clear(ids.SA);
+      }
     });
 
     it("a teacher inserts only for a managed student, only as themselves, only as instructor", async () => {
@@ -511,7 +576,7 @@ if (!SHOULD_RUN) {
           );
           assert.equal(n, 0, "a mirror with no approval row");
           throw rollback;
-        }),
+        }, { timeout: 60_000 }),
         (error: unknown) => error === rollback,
       );
       assert.equal(await db.orientationApproval.count({ where: { studentId: { in: Object.values(ids) } } }), 0);
