@@ -1106,8 +1106,7 @@ export async function generateStudentArchive(
   addJsonSection("hidden-jobs.json", "hidden_job", student.hiddenJobs);
   addJsonSection("wagers.json", "wager", student.wagers);
 
-  // 15. Advising — tasks, appointments, event sign-ups, orientation checklist
-  // and its approval.
+  // 15. Advising — tasks, appointments, event sign-ups, orientation checklist.
   addJsonSection("tasks.json", "student_task", student.assignedTasks);
   addJsonSection("appointments.json", "appointment", student.appointments);
   addJsonSection("event-registrations.json", "event_registration", student.eventRegistrations);
