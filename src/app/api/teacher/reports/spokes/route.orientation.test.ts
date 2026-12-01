@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { before, describe, it, mock } from "node:test";
-import { mockRequest, mockTeacherSession } from "@/lib/test-helpers";
+import { mockTeacherSession } from "@/lib/test-helpers";
 
 const record = (id: string, orientationApprovedAt: Date | null) => ({
   id,
@@ -26,7 +26,7 @@ const record = (id: string, orientationApprovedAt: Date | null) => ({
   employmentFollowUps: [],
 });
 
-const recordsFindMany = mock.fn(async () => [
+const recordsFindMany = mock.fn(async (_args: unknown) => [
   record("r1", new Date("2026-12-01T12:00:00Z")),
   record("r2", null),
 ]);
@@ -50,7 +50,7 @@ before(async () => {
 
 describe("GET /api/teacher/reports/spokes: orientation", () => {
   it("counts a student as orientation complete only when their orientation is approved", async () => {
-    const res = await route.GET(mockRequest("/api/teacher/reports/spokes"));
+    const res = await route.GET();
     assert.equal(res.status, 200);
     const body = (await res.json()) as { summary: { orientationComplete: number } };
     assert.equal(body.summary.orientationComplete, 1);
