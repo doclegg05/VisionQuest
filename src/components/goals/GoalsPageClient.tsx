@@ -21,6 +21,7 @@ import { GoalRowActions } from "./GoalRowActions";
 import {
   Square,
   CheckSquare,
+  Clock,
   PencilSimple,
   Trash,
   Plus,
@@ -583,8 +584,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
           bhags.map((bhag) => (
             <div key={bhag.id} className="bg-white/80 dark:bg-black/20 p-4 rounded-xl border border-warning/60 shadow-sm">
               {bhag.status === "proposed" && (
-                <span className="mb-2 inline-flex min-h-8 items-center rounded-full border border-warning bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">
-                  Status: Waiting for instructor confirmation
+                <span className="mb-2 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-warning bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">
+                  <Clock size={16} weight="bold" aria-hidden="true" />
+                  Waiting on your instructor
                 </span>
               )}
               {editingGoalId === bhag.id ? (
@@ -746,8 +748,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                           <span className="rounded-full bg-brand-deep-soft text-brand-deep px-2 py-0.5 text-xs font-semibold">
                             SAGE SUGGESTION
                           </span>
-                          <span className="rounded-full bg-warning-soft text-warning px-2 py-0.5 text-xs font-semibold">
-                            Awaiting instructor confirmation
+                          <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft text-warning px-2 py-0.5 text-xs font-semibold">
+                            <Clock size={12} weight="bold" aria-hidden="true" />
+                            Waiting on your instructor
                           </span>
                         </>
                       )}

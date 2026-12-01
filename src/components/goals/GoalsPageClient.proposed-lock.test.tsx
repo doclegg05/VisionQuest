@@ -72,9 +72,20 @@ describe("GoalsPageClient while a goal waits on the instructor (FS1)", () => {
     assert.ok(tag, "the next-step card links to /goals#big-vision");
     assert.ok(tag.includes("scroll-mt-28"), `the anchor clears the fixed top bar: ${tag}`);
     const anchorAt = html.indexOf('id="big-vision"');
-    const statusAt = html.indexOf("Waiting for instructor confirmation");
+    const statusAt = html.indexOf("Waiting on your instructor");
     const textAt = html.indexOf("Become a certified welder");
     assert.ok(anchorAt >= 0 && anchorAt < statusAt && statusAt < textAt, "anchor, then the status, then the goal");
     assert.ok(!html.includes("Define your Big Vision"), "no prompt to define a Big Vision the student already has");
+  });
+
+  it("uses the next-step card's words and clock for both waiting badges", () => {
+    const html = render([
+      goal("b1", "bhag", "Become a certified welder", { status: "proposed" }),
+      goal("m1", "monthly", "Get my GED", { status: "proposed" }),
+    ]);
+    assert.ok(!html.includes("Waiting for instructor confirmation"));
+    assert.ok(!html.includes("Awaiting instructor confirmation"));
+    const badges = html.match(/<span[^>]*>(?:(?!<\/span>).)*?<svg(?:(?!<\/span>).)*?Waiting on your instructor<\/span>/g) ?? [];
+    assert.equal(badges.length, 2, `two badges, each with a clock before the words: ${badges.join(" | ")}`);
   });
 });

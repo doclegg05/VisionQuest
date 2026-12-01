@@ -224,6 +224,19 @@ describe("PathToEmployment — waiting on the instructor", () => {
     assert.ok(tagWithTestId(html, "current-target-cta").includes("primary-button"));
   });
 
+  it("reads the waiting step once to a screen reader, not its title and then its status", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} />);
+    // The heading carries the title once; the step's hidden text carries only the status.
+    assert.equal(count(html, "Your instructor will check your goal"), 1);
+    assert.ok(html.includes("Waiting on your instructor. You don&#x27;t need to do anything now."));
+  });
+
+  it("gives the compact card's arrow the ink colour, not the go colour, while waiting", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} variant="compact" />);
+    assert.ok(!html.includes("text-success"), "nothing in the waiting state reads as go");
+    assert.ok(renderToString(<PathToEmployment {...baseProps()} variant="compact" />).includes("text-success"));
+  });
+
   it("says the waiting words on the compact card, from the step alone", () => {
     // The compact callers pass props one by one and no result-level flag.
     const props = { ...waitingProps(), waitingOnInstructor: undefined };

@@ -116,7 +116,7 @@ export function PathToEmployment({
             </span>
           )}
         </span>
-        <span className="flex shrink-0 items-center text-success">
+        <span className={`flex shrink-0 items-center ${isWaiting ? "text-[var(--ink-strong)]" : "text-success"}`}>
           <span className="sr-only">{actionLabel}</span>
           <ArrowRight size={20} weight="bold" aria-hidden="true" />
         </span>
@@ -220,9 +220,12 @@ export function PathToEmployment({
                   {step.label}
                 </span>
 
-                {/* What the tooltip used to hide. */}
+                {/* What the tooltip used to hide. A waiting step's text repeats the
+                    card's heading, so it reads only the waiting status. */}
                 <span className="sr-only">
-                  {`${step.description}. ${stepStatusPhrase(step, isActive)}`}
+                  {isWaitingHere
+                    ? stepStatusPhrase({ ...step, waitingOnInstructor: true }, true)
+                    : `${step.description}. ${stepStatusPhrase(step, isActive)}`}
                 </span>
               </div>
             </li>
