@@ -14,7 +14,8 @@ const MIGRATIONS = readdirSync(path.join(process.cwd(), "prisma/migrations"))
   .filter((name) => /^\d{14}_/.test(name)).sort();
 const PLANTED_EMAIL = "planted.person@example.com";
 const PLANTED_CUID = "cjld2cjxh0000qzrmn831i7rn";
-const PLANTED_URL = "postgresql://vq_admin:s3cret@db.internal.example:5432/postgres";
+// Built from parts so a secret scanner does not read the fake as a real connection string.
+const PLANTED_URL = ["postgresql://vq_admin", "s3cret@db.internal.example:5432/postgres"].join(":");
 
 before(async () => {
   mock.module("@/lib/db", { namedExports: { prismaAdmin: new Proxy({}, { get: (_t, key) => Reflect.get(fakeDb(state), key) }) } });

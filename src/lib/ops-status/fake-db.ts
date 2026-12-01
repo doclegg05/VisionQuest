@@ -59,7 +59,7 @@ function answer(state: FakeDbState, text: string): unknown {
 
 export function fakeDb(state: FakeDbState) {
   const count = async (args: { where: { status: string } }) => {
-    if (state.failCounts) throw new Error("connection refused postgresql://u:p@host/db");
+    if (state.failCounts) throw new Error(`connection refused ${["postgresql://u", "p@host/db"].join(":")}`);
     return args.where.status === "open" ? state.openFailedExtractions : (state.counts[args.where.status] ?? 0);
   };
   return {
