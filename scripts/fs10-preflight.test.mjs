@@ -15,7 +15,7 @@ import {
 } from "./lib/fs10-preflight.mjs";
 
 test("every preflight statement is a single SELECT", () => {
-  assert.equal(PREFLIGHT_COUNTS.length, 11);
+  assert.equal(PREFLIGHT_COUNTS.length, 12);
   for (const sql of [APPROVAL_TABLE_PRESENT_SQL, REQUIRED_ITEMS_SQL, OWNER_CHECK_SQL, ...PREFLIGHT_COUNTS.map((c) => c.sql)]) {
     assert.ok(isSelectOnly(sql), sql);
   }
@@ -26,6 +26,13 @@ test("counts select only a count, and never a name, an email or a login", () => 
     assert.match(sql, /^SELECT count\(\*\)::int AS n FROM /);
     assert.doesNotMatch(sql, /"(displayName|email|studentId)"\s*(,|FROM|AS)/);
   }
+});
+
+test("counts approval rows whose student is not marked complete, which must be 0 after the migrations", () => {
+  const count = PREFLIGHT_COUNTS.find((c) => c.label === "approval rows whose student is not marked complete (must be 0 after the migrations)");
+  assert.ok(count);
+  assert.ok(count.needsApprovalTable);
+  assert.match(count.sql, /FROM "visionquest"\."OrientationApproval" a JOIN "visionquest"\."Student" s ON s\."id" = a\."studentId" WHERE NOT EXISTS/);
 });
 
 test("only the counts that name the FS10 table or column need it", () => {
@@ -71,7 +78,7 @@ test("the expected backfill rows leave out demo students, who get a demo row ins
 });
 
 test("after the migrations the rows are counted by source, one line per source", () => {
-  const bySource = PREFLIGHT_COUNTS.filter((c) => /^approval rows /.test(c.label));
+  const bySource = PREFLIGHT_COUNTS.filter((c) => /^approval rows (from|for) /.test(c.label));
   assert.deepEqual(
     bySource.map((c) => c.sql.match(/"source" = '(\w+)'/)?.[1]),
     ["backfill", "demo", "instructor", "seed"],

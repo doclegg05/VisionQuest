@@ -7,9 +7,17 @@
 --     approval existed". It does not mean an instructor confirmed the steps.
 --     The time is the earliest orientation_complete event, or now (UTC).
 --
+--   * Every demo student given a `demo` row is also marked complete in its
+--     saved progression state (orientationComplete = true, the milestone an
+--     approval saves), so demo students are approved and complete together.
+--     State that does not parse, or is not a JSON object, is left alone, and
+--     so is a student with no progression row: the preflight count "approval
+--     rows whose student is not marked complete" reports them. The row's
+--     version moves on, so an app writer holding the old one retries.
+--
 -- Demo rows go first so a demo student marked complete is recorded as demo.
--- Both inserts skip students who already have a row, so a rerun changes
--- nothing. The mirror trigger sets Student.orientationApprovedAt for each row.
+-- Both inserts skip students who already have a row, and the update skips
+-- state that already says true, so a rerun changes nothing. The mirror trigger sets Student.orientationApprovedAt for each row.
 --
 -- Progression.state is JSON stored as text. The helper returns NULL for text
 -- that does not parse, instead of failing the migration (pg_input_is_valid
@@ -35,6 +43,15 @@ FROM "visionquest"."Student" s
 WHERE s."role" = 'student'
   AND s."demoAccount" = 'student'
 ON CONFLICT ("studentId") DO NOTHING;
+
+UPDATE "visionquest"."Progression" p
+SET "state" = jsonb_set(pg_temp.fs10_state_jsonb(p."state"), '{orientationComplete}', 'true'::jsonb)::text,
+    "version" = p."version" + 1
+FROM "visionquest"."OrientationApproval" a
+WHERE a."studentId" = p."studentId"
+  AND a."source" = 'demo'
+  AND jsonb_typeof(pg_temp.fs10_state_jsonb(p."state")) = 'object'
+  AND (pg_temp.fs10_state_jsonb(p."state") -> 'orientationComplete') IS DISTINCT FROM 'true'::jsonb;
 
 INSERT INTO "visionquest"."OrientationApproval" ("id", "studentId", "approvedById", "source", "approvedAt")
 SELECT

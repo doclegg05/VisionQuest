@@ -83,6 +83,14 @@ export const PREFLIGHT_COUNTS = [
   { label: "approval rows from instructors", sql: approvalsFrom("instructor"), needsApprovalTable: true },
   { label: "approval rows from seeds", sql: approvalsFrom("seed"), needsApprovalTable: true },
   {
+    // A demo row comes with the milestone (the backfill marks it). A demo
+    // student whose saved state does not parse, is not an object, or has no
+    // progression row cannot be marked, and shows up here.
+    label: "approval rows whose student is not marked complete (must be 0 after the migrations)",
+    sql: `SELECT count(*)::int AS n FROM ${S}."OrientationApproval" a JOIN ${S}."Student" s ON s."id" = a."studentId" WHERE NOT ${MARKED_COMPLETE}`,
+    needsApprovalTable: true,
+  },
+  {
     label: "student rows with the mirror set and no approval row (must be 0)",
     sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE s."orientationApprovedAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${S}."OrientationApproval" a WHERE a."studentId" = s."id")`,
     needsApprovalTable: true,

@@ -26,6 +26,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { splitStatements, stripComments } from "../../scripts/rls-teacher-branches.mjs";
+import { PREFLIGHT_COUNTS } from "../../scripts/lib/fs10-preflight.mjs";
+
+/** The preflight's own check that every approval's student is marked complete. */
+const NOT_MARKED_COMPLETE_SQL = PREFLIGHT_COUNTS.find((count) => count.label.startsWith("approval rows whose student is not marked complete"))?.sql;
 
 type RlsRole = "student" | "teacher" | "admin";
 type AppRole = "student" | "teacher" | "admin" | "coordinator" | "program_coordinator";
@@ -511,12 +515,20 @@ if (!SHOULD_RUN) {
       await make("stringTrue", "student");
       await make("teacher", "teacher");
       await make("demo", "student", { demoAccount: "student" });
+      await make("demoComplete", "student", { demoAccount: "student" });
+      await make("demoBadJson", "student", { demoAccount: "student" });
+      await make("demoArray", "student", { demoAccount: "student" });
+      await make("demoNoProgression", "student", { demoAccount: "student" });
       await progression("complete", JSON.stringify({ orientationComplete: true, xp: 75 }));
       await progression("completeNoEvent", JSON.stringify({ orientationComplete: true }));
       await progression("badJson", "{not json");
       await progression("notComplete", JSON.stringify({ orientationComplete: false }));
       await progression("stringTrue", JSON.stringify({ orientationComplete: "true" }));
       await progression("teacher", JSON.stringify({ orientationComplete: true }));
+      await progression("demo", JSON.stringify({ orientationComplete: false, xp: 10 }));
+      await progression("demoComplete", JSON.stringify({ orientationComplete: true, xp: 85 }));
+      await progression("demoBadJson", "{not json");
+      await progression("demoArray", "[]");
       await db.progressionEvent.createMany({
         data: [
           { studentId: ids.complete, eventType: "orientation_complete", sourceType: "a", sourceId: "1", xp: 75, occurredAt: new Date("2026-04-01T10:00:00Z") },
@@ -536,9 +548,21 @@ if (!SHOULD_RUN) {
       const rollback = new Error("roll back the backfill");
       // One transaction, one connection: the helper lives in pg_temp. Rolled
       // back at the end so other suites' students never see these rows.
+      assert.ok(NOT_MARKED_COMPLETE_SQL, "the preflight has the approvals-not-marked-complete count");
+      const progressions = (tx: Tx) =>
+        tx.progression.findMany({
+          where: { studentId: { in: Object.values(ids) } },
+          orderBy: { studentId: "asc" },
+          select: { studentId: true, state: true, version: true },
+        });
+      const notMarkedComplete = async (tx: Tx) =>
+        (await tx.$queryRawUnsafe<Array<{ n: number }>>(NOT_MARKED_COMPLETE_SQL as string))[0].n;
       await assert.rejects(
         db.$transaction(async (tx) => {
+          const before = await progressions(tx);
+          const notCompleteBefore = await notMarkedComplete(tx);
           for (const statement of statements) await tx.$executeRawUnsafe(statement);
+          const afterFirst = await progressions(tx);
           const first = await tx.orientationApproval.findMany({
             where: { studentId: { in: Object.values(ids) } },
             orderBy: { studentId: "asc" },
@@ -549,11 +573,27 @@ if (!SHOULD_RUN) {
             orderBy: { studentId: "asc" },
           });
           assert.deepEqual(second, first, "a rerun changed something");
+          assert.deepEqual(await progressions(tx), afterFirst, "a rerun changed a progression");
+
+          // FS10: a demo row comes with the milestone, so a demo student is
+          // approved and complete together. Only the flag changes; the row's
+          // version moves on so an app writer holding the old one retries.
+          const state = (key: string) => afterFirst.find((row) => row.studentId === ids[key]);
+          const was = (key: string) => before.find((row) => row.studentId === ids[key]);
+          assert.deepEqual(JSON.parse(state("demo")!.state), { orientationComplete: true, xp: 10 });
+          assert.equal(state("demo")!.version, was("demo")!.version + 1);
+          for (const untouched of ["demoComplete", "demoBadJson", "demoArray", "complete", "notComplete", "stringTrue", "badJson", "teacher"]) {
+            assert.deepEqual(state(untouched), was(untouched), `${untouched}'s progression changed`);
+          }
+
+          // Left for the preflight to report: demo students whose state the
+          // backfill cannot mark (unparseable, not an object, or no row).
+          assert.equal(await notMarkedComplete(tx), notCompleteBefore + 3);
 
           const bySource = Object.fromEntries(first.map((row) => [row.studentId, row]));
           assert.deepEqual(
             Object.keys(bySource).sort(),
-            [ids.complete, ids.completeNoEvent, ids.demo].sort(),
+            [ids.complete, ids.completeNoEvent, ids.demo, ids.demoComplete, ids.demoBadJson, ids.demoArray, ids.demoNoProgression].sort(),
             "bad JSON, false, the string \"true\" and a teacher get no row",
           );
           assert.equal(bySource[ids.complete].source, "backfill");
