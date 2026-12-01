@@ -18,11 +18,16 @@
 --      ("job startup timeout", "connection failed": no start_time) below an
 --      older success, so a job that could not get a connection read as OK.
 --   3. Each read of cron.job, cron.job_run_details and net._http_response is
---      guarded by has_table_privilege(to_regclass(...), 'SELECT'): the table
---      exists AND the owner can read it (to_regclass is null for a missing
---      table, and has_table_privilege of null is null, so COALESCE(..., false)).
---      An unreadable table gives a *_unavailable row, as a missing one does,
---      and the check script exits 2, "did not run", for cron_unavailable.
+--      guarded first by has_schema_privilege(to_regnamespace(...), 'USAGE')
+--      in an outer IF (to_regclass() raises "permission denied for schema"
+--      without USAGE, rather than returning null), then by
+--      has_table_privilege(to_regclass(...), 'SELECT'): the table exists AND
+--      the owner can read it (to_regclass is null for a missing table, and
+--      has_table_privilege of null is null, so COALESCE(..., false)). An
+--      unreadable schema or table gives a *_unavailable row, as a missing one
+--      does, and the check script exits 2, "did not run", for
+--      cron_unavailable. CI's owner is a superuser, for whom every privilege
+--      check is true, so the unreadable branches are not tested there.
 --
 -- The schema, the role, the revokes and the grants are stated again so this
 -- migration stands on its own; each statement is idempotent. It applies with
@@ -63,9 +68,23 @@ SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $fn$
 #variable_conflict use_column
+DECLARE
+  v_cron_readable pg_catalog.bool := false;
+  v_http_readable pg_catalog.bool := false;
 BEGIN
-  IF NOT COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('cron.job'), 'SELECT'), false)
-     OR NOT COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('cron.job_run_details'), 'SELECT'), false) THEN
+  -- to_regclass() raises "permission denied for schema" when the owner lacks
+  -- USAGE on the schema, so the schema is checked first, in an outer IF:
+  -- SQL does not promise left-to-right evaluation of AND.
+  IF COALESCE(pg_catalog.has_schema_privilege(pg_catalog.to_regnamespace('cron'), 'USAGE'), false) THEN
+    v_cron_readable :=
+      COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('cron.job'), 'SELECT'), false)
+      AND COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('cron.job_run_details'), 'SELECT'), false);
+  END IF;
+  IF COALESCE(pg_catalog.has_schema_privilege(pg_catalog.to_regnamespace('net'), 'USAGE'), false) THEN
+    v_http_readable := COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('net._http_response'), 'SELECT'), false);
+  END IF;
+
+  IF NOT v_cron_readable THEN
     RETURN QUERY SELECT 'cron_unavailable'::pg_catalog.text, 'cron.job is absent or unreadable'::pg_catalog.text,
       NULL::pg_catalog.text, NULL::pg_catalog.bool, NULL::pg_catalog.text, NULL::pg_catalog.timestamptz,
       NULL::pg_catalog.text, NULL::pg_catalog.int8, NULL::pg_catalog.timestamptz, NULL::pg_catalog.timestamptz;
@@ -97,7 +116,7 @@ BEGIN
     ) AS r ON true;
   END IF;
 
-  IF NOT COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('net._http_response'), 'SELECT'), false) THEN
+  IF NOT v_http_readable THEN
     RETURN QUERY SELECT 'http_unavailable'::pg_catalog.text, 'net._http_response is absent or unreadable'::pg_catalog.text,
       NULL::pg_catalog.text, NULL::pg_catalog.bool, NULL::pg_catalog.text, NULL::pg_catalog.timestamptz,
       NULL::pg_catalog.text, NULL::pg_catalog.int8, NULL::pg_catalog.timestamptz, NULL::pg_catalog.timestamptz;
