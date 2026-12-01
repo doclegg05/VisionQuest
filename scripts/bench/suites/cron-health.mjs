@@ -18,12 +18,14 @@
  * process.env.
  *
  * Since MON2 (PR #312) runCronHealthCheck() reads only
- * monitoring.cron_health(), so the role behind either URL needs EXECUTE on
- * that function and nothing else; postgres also works. The monitor key
- * (vq_cron_monitor) lives ONLY in the `cron-health` environment's
- * CRON_CHECK_DATABASE_URL, which only `main` can read. It must never be
+ * monitoring.cron_health(). This suite has no supported production key
+ * today, so against production it reports skipped. The monitor key
+ * (vq_cron_monitor) belongs only in the `cron-health` environment's
+ * CRON_CHECK_DATABASE_URL, which only `main` can read, and must never be
  * stored in BENCH_PROD_READONLY_URL, a repository-level secret any pushed
- * branch can read.
+ * branch of this public repository can read. No postgres-role connection
+ * string may ever be stored as a repository-level secret. Whether to retire
+ * this suite's production path is the owner's decision, not made yet.
  */
 
 import { EXPECTED_CRON_JOBS } from "../../lib/cron-health.mjs";
