@@ -19,6 +19,17 @@ configuration still require the O-6 owner check. Before real students start,
 Britt must confirm someone receives an actual test alert. Staff reports remain
 the fallback when monitoring or the app is unavailable.
 
+`/api/health` also names the deployed commit (`commit`, 7 characters, from
+Render's `RENDER_GIT_COMMIT`; `null` when Render gave none). The uptime workflow
+fails when production lacks a commit that landed on `main` more than 30 minutes
+ago. For migrations, scheduled jobs, queue depth, dead letters, Sage and missing
+settings, run `gh workflow run "Ops status" --repo doclegg05/VisionQuest`, then
+`gh run list --workflow "Ops status" --repo doclegg05/VisionQuest --limit 1` and
+`gh run view <run id> --log --repo doclegg05/VisionQuest`. The log is public and
+holds counts, states, times and names only. A 503 from the run means
+`OPS_READ_TOKEN` is not set on Render; a 401 means the two copies of the token
+differ.
+
 ## First five minutes
 
 1. Note the time, affected screen, whether one person or the whole class is
