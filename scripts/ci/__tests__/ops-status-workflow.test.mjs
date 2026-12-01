@@ -67,10 +67,40 @@ test('the header is read from stdin so the token is not in curl\'s arguments, an
   assert.match(script, /https:\/\/visionquest\.onrender\.com\/api\/ops\/status/);
 });
 
-test('every action in the workflows this task owns is pinned to a full commit hash with its version', () => {
-  for (const uses of ops.match(/^\s*(?:- )?uses: .+$/gm) ?? []) {
-    assert.match(uses, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d/, uses);
-  }
+test('every action in the workflow is pinned to a full commit hash with its version', () => {
+  const uses = ops.match(/^\s*(?:- )?uses: .+$/gm) ?? [];
+  assert.ok(uses.length > 0);
+  for (const line of uses) assert.match(line, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d/, line);
+  assert.match(ops, /uses: actions\/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\.2\.2/);
+});
+
+/** The job's steps, in order, each as its own text block. */
+function steps(text) {
+  const job = jobBlocks(text).status;
+  return job.slice(job.indexOf('\n    steps:\n')).split(/^ {6}- /m).slice(1);
+}
+
+test('the environment guard runs before any step that holds the token, right after a credential-free checkout', () => {
+  const list = steps(ops);
+  const guard = list.findIndex((step) => step.includes('node scripts/ops/check-environment-policy.mjs'));
+  const firstToken = list.findIndex((step) => step.includes('OPS_READ_TOKEN'));
+  assert.equal(guard, 1, 'the guard is the second step');
+  assert.ok(firstToken > guard, 'no step before the guard holds the token');
+  assert.match(list[0], /uses: actions\/checkout@/);
+  assert.match(list[0], /sparse-checkout: scripts\/ops/);
+  assert.match(list[0], /persist-credentials: false/);
+  assert.doesNotMatch(list[0], /OPS_READ_TOKEN|secrets\./);
+  assert.match(list[guard], /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.doesNotMatch(list[guard], /OPS_READ_TOKEN|secrets\./);
+});
+
+test('the body is printed only through the shape check, never straight from curl', () => {
+  const list = steps(ops);
+  const read = list.find((step) => step.includes('OPS_READ_TOKEN'));
+  assert.match(read, /> status\.json$/m, 'curl writes to a file, not the log');
+  assert.doesNotMatch(read, /\bjq\b|\bcat\b/);
+  assert.match(list.at(-1), /run: node scripts\/ops\/check-status-body\.mjs status\.json/);
+  assert.doesNotMatch(ops, /\bjq \.|cat status\.json/);
 });
 
 // Another open pull request edits the monitor job's `if:` line, so that one

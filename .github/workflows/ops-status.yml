@@ -4,15 +4,19 @@
 #
 # The repository is public, so this log is public. The route answers states,
 # counts, times, the commit hash, migration folder names and fixed setting and
-# job names only; src/lib/ops-status/schema.ts pins that shape with a strict
-# schema, and a failed call prints no body (curl --fail).
+# job names only (src/lib/ops-status/schema.ts), and the last step prints the
+# answer only after scripts/ops/check-status-body.mjs has checked every key
+# and value against that shape. Anything else prints one fixed line.
 #
-# OPS_READ_TOKEN is a secret of the `ops-status` environment, not of the
-# repository. The environment's deployment branch rule allows `main` only,
-# and the job checks the ref as well. The token reaches the step through
-# env:, never a run: line, and curl reads the header from stdin so the token
-# is not in its arguments. scripts/ci/__tests__/ops-status-workflow.test.mjs
-# pins all of this.
+# OPS_READ_TOKEN is a secret of the `ops-status` environment only, never a
+# repository secret. The owner sets that environment to "Selected branches"
+# with `main` alone (docs/runbooks/incident-basics.md, "Ops status"). The
+# second step checks that rule with the job's own read-only token and stops
+# the job before any step holds the token if it is missing or wider; the
+# job's `if:` is a second check. The token reaches its one step through env:,
+# never a run: line, and curl reads the header from stdin so the token is not
+# in its arguments. scripts/ci/__tests__/ops-status-workflow.test.mjs pins
+# all of this.
 name: Ops status
 on:
   workflow_dispatch:
@@ -23,12 +27,22 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: ops-status
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
+      - name: Check out the ops scripts
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts/ops
+          persist-credentials: false
+      - name: Refuse unless ops-status allows main only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ops/check-environment-policy.mjs
       - name: Read production status
         env:
           OPS_READ_TOKEN: ${{ secrets.OPS_READ_TOKEN }}
         run: |
           set -euo pipefail
           printf 'Authorization: Bearer %s\n' "$OPS_READ_TOKEN" | curl --fail --silent --show-error --max-time 30 -H @- https://visionquest.onrender.com/api/ops/status > status.json
-          jq . status.json
+      - name: Print the status if it has the allowed shape
+        run: node scripts/ops/check-status-body.mjs status.json
