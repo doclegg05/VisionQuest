@@ -46,9 +46,10 @@ function lockedStudent(call: any): string | undefined {
   return strings.join("?").includes("pg_advisory_xact_lock") ? values[1] : undefined;
 }
 
+const loggerError = mock.fn() as any;
 mock.module("@/lib/logger", {
   namedExports: {
-    logger: { debug: mock.fn(), info: mock.fn(), warn: mock.fn(), error: mock.fn() },
+    logger: { debug: mock.fn(), info: mock.fn(), warn: mock.fn(), error: loggerError },
   },
 });
 
@@ -108,7 +109,7 @@ describe("POST /api/internal/goal-stale-detection", () => {
   });
 
   afterEach(() => {
-    for (const fn of [goalFindMany, alertFindMany, alertUpsert, alertUpdate, alertUpdateMany, transaction, executeRaw]) {
+    for (const fn of [goalFindMany, alertFindMany, alertUpsert, alertUpdate, alertUpdateMany, transaction, executeRaw, loggerError]) {
       fn.mock.resetCalls();
     }
     (process.env as Record<string, string | undefined>).NODE_ENV = ORIGINAL_NODE_ENV;
@@ -288,5 +289,36 @@ describe("POST /api/internal/goal-stale-detection", () => {
       "a worker went on writing after the run had failed",
     );
     assert.deepEqual(writtenAtResponse.sort(), ["goal_stale:goal-2", "goal_stale:goal-3", "goal_stale:goal-4"]);
+  });
+
+  it("logs every student's failure, not only the first, with no student id", async () => {
+    const students = ["student-1", "student-2", "student-3"];
+    goalFindMany.mock.mockImplementation(async () =>
+      students.map((studentId, i) => ({
+        id: `goal-${i + 1}`,
+        studentId,
+        level: "weekly",
+        status: "active",
+        updatedAt: daysAgo(2),
+        lastReviewedAt: daysAgo(10),
+      })),
+    );
+    alertFindMany.mock.mockImplementation(async () => []);
+    executeRaw.mock.mockImplementation(async (...args: any[]) => {
+      const student = lockedStudent({ arguments: args });
+      if (student === "student-1") throw new Error("first failure");
+      if (student === "student-2") throw new Error("second failure");
+      return 1;
+    });
+
+    const res = await POST(request("Bearer test-cron-secret"));
+
+    assert.equal(res.status, 500);
+    const perStudent = loggerError.mock.calls.filter((call: any) => call.arguments[0] !== "Stale goal detection failed");
+    assert.equal(perStudent.length, 2, "one log line per failed student");
+    for (const call of perStudent) {
+      const logged = JSON.stringify(call.arguments);
+      for (const student of students) assert.equal(logged.includes(student), false, "a log line names a student");
+    }
   });
 });

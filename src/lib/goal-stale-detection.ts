@@ -6,6 +6,8 @@
 import { writeDetectedAlert } from "@/lib/alert-hold";
 import { isLockTimeout, takeAlertSyncLock } from "@/lib/alert-sync-lock";
 import { prismaAdmin as prisma } from "@/lib/db";
+import { errorForLog } from "@/lib/log-error";
+import { logger } from "@/lib/logger";
 import { buildGoalStaleAlert, TERMINAL_GOAL_STATUSES, type GoalStaleAlert } from "@/lib/stale-goal-rules";
 
 // Each student's alerts are one transaction under that student's alert-sync
@@ -96,8 +98,9 @@ async function syncStudentGoalStaleAlerts(
 /**
  * Runs `work` for every item, at most `limit` at a time. When one item
  * throws, no worker takes a new item; the call waits for the items already
- * running, then rethrows the first error, so nothing is still writing when
- * the caller reports the failure.
+ * running, logs every failure (two workers can fail in the same window),
+ * then rethrows the first, so nothing is still writing when the caller
+ * reports it. The log carries the error only, never the item.
  */
 async function forEachLimited<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
@@ -115,8 +118,11 @@ async function forEachLimited<T>(items: readonly T[], limit: number, work: (item
     }
   };
   const settled = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
-  const failure = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
-  if (failure) throw failure.reason;
+  const failures = settled.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+  for (const failure of failures) {
+    logger.error("Goal-stale detection failed for one student", { error: errorForLog(failure.reason) });
+  }
+  if (failures.length > 0) throw failures[0].reason;
 }
 
 /**
