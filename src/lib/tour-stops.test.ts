@@ -56,11 +56,39 @@ describe("TOUR_STOPS", () => {
     }
   });
 
-  it("tells the student that Sage is an AI and can be wrong", () => {
+  it("tells the student that Sage is a computer program, not a person, and can be wrong", () => {
     const sage = TOUR_STOPS.find((stop) => stop.route === "/chat");
     assert.ok(sage, "no stop describes Sage");
-    assert.match(sage.body, /\bAI\b/);
+    assert.match(sage.body, /computer program/i);
+    assert.match(sage.body, /not a person/i);
     assert.match(sage.body, /mistake|wrong/i);
+  });
+
+  it("prepares the student to wait for an instructor, and says where the tour lives", () => {
+    const first = TOUR_STOPS[0];
+    assert.match(first.body, /instructor/i);
+    assert.match(first.body, /wait/i);
+    assert.match(first.body, /Help page/);
+  });
+
+  it("introduces Sage the first time Sage is named", () => {
+    const firstMention = TOUR_STOPS.find((stop) => /\bSage\b/.test(stop.body));
+    assert.ok(firstMention, "no stop names Sage");
+    assert.match(firstMention.body, /Sage, (the|your) coach/);
+  });
+
+  it("makes no claim a page does not back today", () => {
+    for (const stop of TOUR_STOPS) {
+      // Career discovery does not write into the Education and Career Plan yet.
+      assert.doesNotMatch(stop.body, /Education and Career Plan/i, stop.id);
+      // The student reads this on the tour, not on the page it describes.
+      assert.doesNotMatch(stop.body, /kept here|\bhere\b/i, stop.id);
+    }
+    const portfolio = TOUR_STOPS.find((stop) => stop.route === "/portfolio");
+    assert.ok(portfolio);
+    assert.match(portfolio.body, /Portfolio page/);
+    // The Portfolio has a resume builder and print, but no interview practice.
+    assert.doesNotMatch(portfolio.body, /interview/i);
   });
 
   it("names a live student route behind every stop", () => {
