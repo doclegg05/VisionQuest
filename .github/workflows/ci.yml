@@ -287,6 +287,19 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           ALERT_ACTIONS_DB_TEST_ENABLED: "true"
 
+      - name: Run app client transaction integration test
+        # DB1: db.ts wraps every app-client query in its own batch. Only a
+        # real database, connected as vq_app with strict context injection,
+        # can show whether prisma.$transaction(async (tx) => ...),
+        # withAppTransaction and withSubjectLock hold as one transaction. A red
+        # case here is the finding DB2 fixes; do not skip it to go green. Same
+        # hermetic Postgres as the steps above.
+        run: node scripts/ci/check-db-suite.mjs --min 7 -- npm run test:dbtransactions
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DB_TRANSACTION_TEST_ENABLED: "true"
+
       # --- Gate-tier benchmarks ------------------------------------------
       # Numbers, not pass/fail: each suite writes reports/benchmarks/latest/
       # <suite>.json and --compare exits 1 when a gate- or nightly-tier metric
