@@ -2,7 +2,15 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import type { NavItem, NavPhase } from "./nav-progression";
-import { currentNavHref, isMoreSheetCurrent, staffNavLayout, studentNavLayout, type NavLayout } from "./nav-layout";
+import {
+  MORE_BUTTON_LABEL,
+  currentNavHref,
+  isMoreSheetCurrent,
+  moreButtonLabel,
+  staffNavLayout,
+  studentNavLayout,
+  type NavLayout,
+} from "./nav-layout";
 import { ADMIN_NAV_ITEMS, COORDINATOR_ITEMS, STAFF_ITEMS } from "../components/ui/NavBar";
 
 const hrefs = (items: NavItem[]) => items.map((item) => item.href);
@@ -135,5 +143,40 @@ describe("isMoreSheetCurrent", () => {
     assert.equal(currentNavHref("/teacher/classes/abc", ["/teacher", "/teacher/classes"]), "/teacher/classes");
     assert.equal(currentNavHref("/teacherx", ["/teacher"]), undefined);
     assert.equal(currentNavHref("/teacher", ["/teacher", "/teacher/classes"]), "/teacher");
+  });
+});
+
+// The More button's accessible name says which page is open when that page
+// lives in its sheet, since a button cannot carry aria-current="page".
+describe("moreButtonLabel", () => {
+  const extras = ["/settings", "/teacher/settings", "/chat", "/teacher/chat", "/admin/chat"];
+  const plain = MORE_BUTTON_LABEL;
+  const on = (label: string) => `${plain}, you are on ${label}`;
+  const cases: Array<[string, NavLayout, string, string | null, string]> = [
+    ["student, Orientation unfinished", studentNavLayout(1, false), "/orientation", "/settings", on("Orientation")],
+    ["student, a page under Orientation", studentNavLayout(1, false), "/orientation/forms/abc", "/settings", on("Orientation")],
+    ["student, a page under Portfolio", studentNavLayout(2, false), "/portfolio/resume", "/settings", on("Portfolio")],
+    ["student, Goals on the bar", studentNavLayout(1, false), "/goals", "/settings", plain],
+    ["student, Learning on the bar", studentNavLayout(3, true), "/learning", "/settings", plain],
+    ["student, a page in no menu", studentNavLayout(1, false), "/intake", "/settings", plain],
+    ["student, Settings", studentNavLayout(1, false), "/settings", "/settings", on("Settings")],
+    ["teacher, Connect in the sheet", staffNavLayout(STAFF_ITEMS), "/teacher/connect", "/teacher/settings", on("Connect")],
+    ["teacher, a page under AI Review", staffNavLayout(STAFF_ITEMS), "/teacher/failed-extractions/x", "/teacher/settings", on("AI Review")],
+    ["teacher, the roster on the bar", staffNavLayout(STAFF_ITEMS), "/teacher/students/abc", "/teacher/settings", plain],
+    ["teacher, Settings", staffNavLayout(STAFF_ITEMS), "/teacher/settings", "/teacher/settings", on("Settings")],
+    ["admin, Settings", staffNavLayout(ADMIN_NAV_ITEMS), "/teacher/settings", "/teacher/settings", on("Settings")],
+    ["admin, Benchmarks in the sheet", staffNavLayout(ADMIN_NAV_ITEMS), "/teacher/admin/benchmarks", "/teacher/settings", on("Benchmarks")],
+    ["coordinator, no Settings drawn, on a settings path", staffNavLayout(COORDINATOR_ITEMS), "/teacher/settings", null, plain],
+    ["coordinator, a page in no menu", staffNavLayout(COORDINATOR_ITEMS), "/coordinator/regions", null, plain],
+  ];
+  for (const [name, layout, pathname, settingsHref, expected] of cases) {
+    it(`${name} (${pathname})`, () => {
+      assert.equal(moreButtonLabel(pathname, layout, extras, settingsHref), expected);
+    });
+  }
+
+  it("keeps the plain name as its start, so a search by that name finds it in both states", () => {
+    assert.equal(plain, "More navigation options");
+    assert.ok(moreButtonLabel("/orientation", studentNavLayout(1, false), extras, "/settings").startsWith(plain));
   });
 });

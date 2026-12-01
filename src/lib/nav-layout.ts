@@ -65,3 +65,27 @@ export function isMoreSheetCurrent(pathname: string, layout: NavLayout, extraHre
   const current = currentNavHref(pathname, navHrefsFor(layout, extraHrefs));
   return current !== undefined && layout.moreSheet.some((item) => item.href === current);
 }
+
+/** The phone More button's accessible name when the open page is not in its sheet. */
+export const MORE_BUTTON_LABEL = "More navigation options";
+
+/** What the More sheet calls its Settings link. */
+const SETTINGS_LABEL = "Settings";
+
+/**
+ * The More button's accessible name. A button cannot be aria-current, so when
+ * the open page is one of the sheet's links, or the Settings link the sheet
+ * also draws (`settingsHref`, null when the role has none), the name says so.
+ * It always starts with MORE_BUTTON_LABEL.
+ */
+export function moreButtonLabel(
+  pathname: string,
+  layout: NavLayout,
+  extraHrefs: readonly string[],
+  settingsHref: string | null,
+): string {
+  const current = currentNavHref(pathname, navHrefsFor(layout, extraHrefs));
+  if (current === undefined) return MORE_BUTTON_LABEL;
+  const open = current === settingsHref ? SETTINGS_LABEL : layout.moreSheet.find((item) => item.href === current)?.label;
+  return open ? `${MORE_BUTTON_LABEL}, you are on ${open}` : MORE_BUTTON_LABEL;
+}
