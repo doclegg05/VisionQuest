@@ -7,7 +7,7 @@ import { errorForLog } from "./log-error";
 import { logger } from "./logger";
 import { withStudentRlsContext } from "./rls-context";
 import { studentLogKey } from "@/lib/log-keys";
-import { deferAfterResponse } from "./after-response";
+import { deferAfterResponse, deferPerStudent } from "./after-response";
 import type { BookingAudience } from "@/lib/demo/guards";
 export { buildStudentAlertDescriptors } from "./advising-alerts";
 export {
@@ -215,6 +215,28 @@ async function sendSyncNudges(
 }
 
 /**
+ * The one retry of a skipped sync. The wait is a plain deferred effect, which
+ * holds nothing; only then is the retry's sync handed to deferPerStudent, so
+ * it shares the per-student queue key the route-level deferred syncs use
+ * ("syncStudentAlerts:<student>") and counts against
+ * DEFERRED_EFFECT_CONCURRENCY. A wait inside that capped section would hold
+ * one of its two places for five seconds. After a sweep that skipped many
+ * students, their retries therefore run two at a time, not all at once.
+ *
+ * deferAfterResponse runs the wait after the response inside a request, and
+ * at once, detached, where there is none (the scheduled sweep and job
+ * handlers). Either way it keeps the caller's RLS context.
+ */
+function scheduleRetry(studentId: string, notify: boolean): void {
+  deferAfterResponse(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, ALERT_SYNC_RETRY_DELAY_MS));
+    deferPerStudent(studentId, { surface: "alert_sync_retry", effect: "syncStudentAlerts" }, () =>
+      runStudentAlertSync(studentId, notify, "retry"),
+    );
+  });
+}
+
+/**
  * One alert sync. When its write is skipped because the student's alert-sync
  * lock stayed busy, the writer holding the lock may have built its plan
  * before the change this sync carried, so the first attempt schedules ONE
@@ -224,9 +246,7 @@ async function sendSyncNudges(
  * and the next sync or the daily sweep catches up. A skipped sync sends no
  * nudges; the retry that runs sends them.
  *
- * deferAfterResponse runs the retry after the response inside a request, and
- * at once, detached, where there is none (the scheduled sweep and job
- * handlers). Either way it keeps the caller's RLS context.
+ * See scheduleRetry for where the retry runs.
  */
 async function runStudentAlertSync(studentId: string, notify: boolean, attempt: "first" | "retry"): Promise<void> {
   const [{ loadStudentAlertSyncContext }, { applyStudentAlertSyncPlan, buildStudentAlertSyncPlan }] =
@@ -253,12 +273,7 @@ async function runStudentAlertSync(studentId: string, notify: boolean, attempt: 
     surface: attempt === "first" ? "alert_sync" : "alert_sync_retry",
   });
   if (skipped) {
-    if (attempt === "first") {
-      deferAfterResponse(async () => {
-        await new Promise<void>((resolve) => setTimeout(resolve, ALERT_SYNC_RETRY_DELAY_MS));
-        await runStudentAlertSync(studentId, notify, "retry");
-      });
-    }
+    if (attempt === "first") scheduleRetry(studentId, notify);
     return;
   }
 

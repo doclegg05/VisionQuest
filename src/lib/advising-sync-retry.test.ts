@@ -10,6 +10,8 @@ import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 type ApplyArgs = { studentId: string; surface?: string };
 
 const deferred: Array<() => Promise<void>> = [];
+/** Work handed to the capped, per-student runner: its key parts and the effect. */
+const perStudent: Array<{ studentId: string; context: { surface: string; effect: string }; effect: () => Promise<unknown> }> = [];
 let applyResults: Array<{ skipped: boolean }> = [];
 const applyCalls: ApplyArgs[] = [];
 let loads = 0;
@@ -19,6 +21,9 @@ mock.module("./after-response", {
   namedExports: {
     deferAfterResponse: (effect: () => Promise<void>) => {
       deferred.push(effect);
+    },
+    deferPerStudent: (studentId: string, context: { surface: string; effect: string }, effect: () => Promise<unknown>) => {
+      perStudent.push({ studentId, context, effect });
     },
   },
 });
@@ -62,6 +67,7 @@ before(async () => {
 
 beforeEach(() => {
   deferred.length = 0;
+  perStudent.length = 0;
   applyCalls.length = 0;
   applyResults = [];
   loads = 0;
@@ -73,13 +79,23 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-/** Run the one deferred retry, letting its delay pass. */
+/**
+ * Run the one scheduled retry: first its wait, a plain deferred effect that
+ * holds no place under the cap, then the retry's own sync, which must be
+ * handed to the capped per-student runner.
+ */
 async function runRetry(): Promise<void> {
   assert.equal(deferred.length, 1, "exactly one retry was scheduled");
-  const retry = deferred[0]();
+  const wait = deferred[0]();
   await Promise.resolve();
+  assert.equal(perStudent.length, 0, "the retry's sync went to the capped runner before its wait had passed");
   mock.timers.tick(advising.ALERT_SYNC_RETRY_DELAY_MS);
-  await retry;
+  await wait;
+  assert.equal(perStudent.length, 1, "the retry's sync was not handed to the capped per-student runner");
+  assert.deepEqual(perStudent[0].context, { surface: "alert_sync_retry", effect: "syncStudentAlerts" });
+  assert.equal(perStudent[0].studentId, STUDENT);
+  // No timer is ticked here: the capped section must not wait.
+  await perStudent[0].effect();
 }
 
 describe("syncStudentAlerts after a skipped sync", () => {
@@ -97,6 +113,7 @@ describe("syncStudentAlerts after a skipped sync", () => {
     assert.equal(applyCalls[1].surface, "alert_sync_retry");
     assert.equal(notifications, 1, "the retry that ran sent the nudges");
     assert.equal(deferred.length, 1, "the retry that ran scheduled nothing more");
+    assert.equal(perStudent.length, 1);
   });
 
   it("a retry that is skipped too schedules nothing more and logs under its own surface", async () => {
@@ -106,6 +123,7 @@ describe("syncStudentAlerts after a skipped sync", () => {
     await runRetry();
 
     assert.equal(deferred.length, 1, "a skipped retry scheduled a further retry");
+    assert.equal(perStudent.length, 1, "a skipped retry handed more work to the runner");
     assert.deepEqual(
       applyCalls.map((call) => call.surface),
       ["alert_sync", "alert_sync_retry"],
@@ -117,6 +135,7 @@ describe("syncStudentAlerts after a skipped sync", () => {
     await advising.syncStudentAlerts(STUDENT);
 
     assert.equal(deferred.length, 0);
+    assert.equal(perStudent.length, 0);
     assert.equal(notifications, 1);
   });
 });
