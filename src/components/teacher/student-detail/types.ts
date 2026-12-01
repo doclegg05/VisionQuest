@@ -40,6 +40,8 @@ export interface OrientationApprovalData {
   approvedAt: string;
   source: "instructor" | "backfill" | "seed" | "demo";
   approverName: string | null;
+  /** False when the row exists but its milestone did not save; the panel offers to finish it. */
+  milestoneSaved: boolean;
 }
 
 export interface OrientationProgressData {
@@ -266,6 +268,10 @@ export interface StudentData {
     items: OrientationItemData[];
     progress: OrientationProgressData[];
     approval: OrientationApprovalData | null;
+    /** Whether this staff member may approve, by the approve route's own rule. */
+    canApprove: boolean;
+    /** Why not, in plain words, when `canApprove` is false. */
+    cannotApproveReason: string | null;
   };
   certification: {
     templates: CertTemplateData[];

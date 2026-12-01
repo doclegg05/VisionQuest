@@ -5,6 +5,7 @@ import type {
 import { MemoryInspectorPanel } from "./MemoryInspectorPanel";
 import { SageActivityPanel } from "./SageActivityPanel";
 import { OrientationApprovalPanel } from "./OrientationApprovalPanel";
+import type { ApprovalMode } from "./useOrientationApproval";
 import {
   applicationStatusLabel,
   eventRegistrationStatusLabel,
@@ -35,7 +36,7 @@ interface ProgressTabProps {
   orientationApproving: boolean;
   /** FS10: the instructor approved during this visit. */
   orientationApprovedThisVisit: boolean;
-  onOrientationApprove: () => void;
+  onOrientationApprove: (mode: ApprovalMode) => void;
   /** Conversations show-all toggle */
   showAllConversations: boolean;
   onShowAllConversations: () => void;
@@ -163,9 +164,10 @@ export default function ProgressTab({
           items={orientation.items}
           progress={orientation.progress}
           approval={orientation.approval}
+          canApprove={orientation.canApprove}
+          cannotApproveReason={orientation.cannotApproveReason}
           approving={orientationApproving}
           approvedThisVisit={orientationApprovedThisVisit}
-          dateFormatter={dateFormatter}
           onApprove={onOrientationApprove}
         />
       </div>

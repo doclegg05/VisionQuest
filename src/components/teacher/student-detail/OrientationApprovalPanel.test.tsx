@@ -7,10 +7,8 @@ import type { OrientationApprovalData, OrientationItemData, OrientationProgressD
 
 // FS10 slice B: the "Approve orientation" control in the Progress tab's
 // orientation review. No DOM library is installed, so the states are a pure
-// function and the markup is read with renderToString; StudentDetail's source
-// scan (StudentDetail.action-errors.test.tsx) covers the request wiring.
-
-const dateFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+// function and the markup is read with renderToString; the request itself is
+// useOrientationApproval.ts (useOrientationApproval.test.ts).
 
 const items: OrientationItemData[] = [
   { id: "a", label: "Sign the handbook", required: true },
@@ -23,92 +21,135 @@ const approval = (overrides: Partial<OrientationApprovalData> = {}): Orientation
   approvedAt: "2026-12-02T15:00:00.000Z",
   source: "instructor",
   approverName: "Pat Teacher",
+  milestoneSaved: true,
   ...overrides,
 });
 
-const view = (progress: OrientationProgressData[], approvalData: OrientationApprovalData | null = null, approvedThisVisit = false) =>
-  orientationApprovalView({ items, progress, approval: approvalData, approvedThisVisit, dateFormatter });
+type Input = Parameters<typeof orientationApprovalView>[0];
+const base: Input = {
+  items,
+  progress: [done("a"), done("b")],
+  approval: null,
+  canApprove: true,
+  cannotApproveReason: null,
+  approvedThisVisit: false,
+};
+const view = (overrides: Partial<Input> = {}) => orientationApprovalView({ ...base, ...overrides });
 
 function render(props: Partial<Parameters<typeof OrientationApprovalPanel>[0]> = {}): string {
   return renderToString(
-    <OrientationApprovalPanel
-      items={items}
-      progress={[done("a"), done("b")]}
-      approval={null}
-      approving={false}
-      approvedThisVisit={false}
-      dateFormatter={dateFormatter}
-      onApprove={() => undefined}
-      {...props}
-    />,
+    <OrientationApprovalPanel {...base} approving={false} onApprove={() => undefined} {...props} />,
   ).replaceAll("<!-- -->", "");
 }
 
 describe("orientationApprovalView", () => {
-  it("is ready when every required step is done, optional ones aside", () => {
-    assert.deepEqual(view([done("a"), done("b")]), { kind: "ready" });
-  });
-
-  it("says how many steps need the instructor's check and how many the student must finish", () => {
-    assert.deepEqual(view([done("a"), pending("b")]), {
-      kind: "blocked",
-      reason: "You can approve orientation when every required step is done. 1 step still needs your check.",
-    });
-    assert.deepEqual(view([]), {
-      kind: "blocked",
-      reason: "You can approve orientation when every required step is done. The student still has 2 steps to finish.",
+  it("is ready when every required step is done, and says optional steps can wait", () => {
+    assert.deepEqual(view(), {
+      kind: "ready",
+      text: "Every required step is done. Optional steps can wait. Approving opens the rest of VisionQuest to the student.",
     });
   });
 
-  it("names the instructor and the date of an approval", () => {
-    assert.deepEqual(view([done("a"), done("b")], approval()), {
+  it("says something true when the program has no required steps", () => {
+    assert.deepEqual(view({ items: [], progress: [] }), {
+      kind: "ready",
+      text: "This program has no required orientation steps. Approving opens the rest of VisionQuest to the student.",
+    });
+  });
+
+  it("says how many steps need the instructor's check, and where to check them", () => {
+    assert.deepEqual(view({ progress: [done("a"), pending("b")] }), {
+      kind: "blocked",
+      text: "You can approve orientation when every required step is done. 1 step still needs your check. Use Confirm or Send back above.",
+    });
+    assert.deepEqual(view({ progress: [] }), {
+      kind: "blocked",
+      text: "You can approve orientation when every required step is done. The student still has 2 steps to finish.",
+    });
+  });
+
+  it("gives the reason, not the button, to someone the route would refuse", () => {
+    assert.deepEqual(view({ canApprove: false, cannotApproveReason: "You can approve orientation only for a student in a class you teach." }), {
+      kind: "noAccess",
+      text: "You can approve orientation only for a student in a class you teach.",
+    });
+  });
+
+  it("names the instructor and the date, with the year and no time", () => {
+    assert.deepEqual(view({ approval: approval() }), {
       kind: "approved",
       line: "Approved by Pat Teacher on Dec 2, 2026.",
       reachNote: false,
     });
-  });
-
-  it("tells the instructor it can take up to a minute right after they approve", () => {
-    const result = view([done("a"), done("b")], approval(), true);
+    const result = view({ approval: approval(), approvedThisVisit: true });
     assert.equal(result.kind === "approved" && result.reachNote, true);
   });
 
-  it("gives a backfill, seed or demo approval its own words and no person's name", () => {
+  it("gives older, seed and demo approvals their own words and no person's name", () => {
     const line = (source: OrientationApprovalData["source"]) => {
-      const result = view([], approval({ source, approverName: null }));
+      const result = view({ approval: approval({ source, approverName: null }) });
       return result.kind === "approved" ? result.line : "";
     };
-    assert.equal(line("backfill"), "Marked complete on Dec 2, 2026, before instructor approval was added.");
+    assert.equal(line("backfill"), "Finished on Dec 2, 2026. Orientation did not need approval then.");
     assert.equal(line("seed"), "Approved when this test account was set up.");
     assert.equal(line("demo"), "Approved for the demo.");
+  });
+
+  it("offers to finish an approval whose milestone did not save", () => {
+    assert.deepEqual(view({ approval: approval({ milestoneSaved: false }) }), {
+      kind: "unfinished",
+      text: "The approval is saved, but the student's progress did not update.",
+      canFinish: true,
+    });
   });
 });
 
 describe("OrientationApprovalPanel", () => {
+  it("has a heading a screen-reader user can find in every state", () => {
+    const states = [
+      render(),
+      render({ progress: [] }),
+      render({ canApprove: false, cannotApproveReason: "Only the student's instructor or an admin can approve orientation." }),
+      render({ approval: approval() }),
+      render({ approval: approval({ milestoneSaved: false }) }),
+    ];
+    for (const html of states) assert.match(html, /<h4[^>]*>/);
+  });
+
   it("shows an enabled Approve orientation button at least 44 px tall when ready", () => {
     const html = render();
     assert.match(html, /<button[^>]*type="button"[^>]*>Approve orientation<\/button>/);
     assert.doesNotMatch(html, /<button[^>]*\sdisabled=""/);
     assert.match(html, /min-h-11/);
-    assert.match(html, /Approving opens the rest of VisionQuest to the student\./);
   });
 
-  it("disables the button and says why when a step is not done", () => {
+  it("disables the button and says why when a step is not done, tied to the button", () => {
     const html = render({ progress: [done("a"), pending("b")] });
     assert.match(html, /<button[^>]*disabled=""[^>]*>Approve orientation<\/button>/);
-    assert.match(html, /1 step still needs your check\./);
     const describedBy = /aria-describedby="([^"]+)"/.exec(html)?.[1];
     assert.ok(describedBy && html.includes(`id="${describedBy}"`), "the reason is tied to the button");
   });
 
-  it("changes its own label and stays disabled while the request runs", () => {
-    const html = render({ approving: true });
-    assert.match(html, /<button[^>]*disabled=""[^>]*>Approving…<\/button>/);
+  it("shows no button to someone the route would refuse", () => {
+    const html = render({ canApprove: false, cannotApproveReason: "Only the student's instructor or an admin can approve orientation." });
+    assert.doesNotMatch(html, /<button/);
+    assert.match(html, /Only the student&#x27;s instructor or an admin can approve orientation\./);
   });
 
-  it("shows who approved and when in place of the button, with the one-minute note after approving", () => {
+  it("changes its own label and stays disabled while the request runs", () => {
+    assert.match(render({ approving: true }), /<button[^>]*disabled=""[^>]*>Approving…<\/button>/);
+    assert.match(render({ approving: true, approval: approval({ milestoneSaved: false }) }), /<button[^>]*disabled=""[^>]*>Finishing…<\/button>/);
+  });
+
+  it("offers Finish the approval for an approval that did not finish", () => {
+    assert.match(render({ approval: approval({ milestoneSaved: false }) }), /<button[^>]*>Finish the approval<\/button>/);
+  });
+
+  it("shows an Orientation approved heading with a check icon, focusable for the move after approving", () => {
     const html = render({ approval: approval(), approvedThisVisit: true });
     assert.doesNotMatch(html, /<button/);
+    assert.match(html, /<svg[^>]*aria-hidden="true"/);
+    assert.match(html, /<h4[^>]*tabindex="-1"[^>]*>Orientation approved<\/h4>/);
     assert.match(html, /Approved by Pat Teacher on Dec 2, 2026\./);
     assert.match(html, /It can take up to a minute to reach the student\./);
   });

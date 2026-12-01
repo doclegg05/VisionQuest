@@ -34,7 +34,6 @@ const ACTION_HANDLERS = [
   "handleCertOutcomeVerify",
   "handleApplicationVerify",
   "handleOrientationVerify",
-  "handleOrientationApprove",
   "handleResetPassword",
   "toggleStudentStatus",
   "handleArchive",
@@ -145,7 +144,9 @@ describe("StudentDetail writes go through the shared helper (source scan)", () =
   it("handlers report through notify, which applies the nextNotice rule", () => {
     // The rule itself (a success never hides an error) is unit tested with nextNotice.
     assert.ok(SOURCE.includes("setNotice((showing) => nextNotice(showing, incoming))"), "notify does not apply the rule");
-    assert.ok(SOURCE.includes("const page: StudentActionPage = { notify, reload: loadData };"));
+    assert.ok(SOURCE.includes("const page: StudentActionPage = { notify, reload: reloadPage };"));
+    // FS10: the approve request reports through the same notify (useOrientationApproval.ts).
+    assert.ok(SOURCE.includes("useOrientationApproval({ data, confirm, notify, reload: loadData })"));
     for (const name of ACTION_HANDLERS) {
       assert.ok(!handlerSource(name).includes("setNotice("), `${name} sets the message without the rule`);
     }
@@ -357,7 +358,7 @@ function studentData(overrides: Partial<StudentData> = {}): StudentData {
     goalEvidence: [],
     reviewQueue: [],
     formSubmissions: [],
-    orientation: { items: [], progress: [], approval: null },
+    orientation: { items: [], progress: [], approval: null, canApprove: true, cannotApproveReason: null },
     certification: { templates: [], cert: null },
     publicCredentialPage: null,
     applications: [],
@@ -388,6 +389,8 @@ function renderProgressHtml(verificationStatus: "pending" | "declined"): string 
         { itemId: "item-1", completed: false, completedAt: null, verificationStatus, verifiedAt: null },
       ],
       approval: null,
+      canApprove: true,
+      cannotApproveReason: null,
     },
   });
   return renderToString(
@@ -436,7 +439,7 @@ describe("orientation badges read as plain words", () => {
     const text = renderProgress("declined");
     // FS10: the approval panel now follows the item list, so the badge is
     // followed by its words rather than by the next section's title.
-    assert.ok(text.includes("Required Sent back to student You can approve orientation"), text);
+    assert.ok(text.includes("Required Sent back to student Orientation approval You can approve orientation"), text);
     assert.ok(!text.includes("\\u2014"), text);
   });
 });

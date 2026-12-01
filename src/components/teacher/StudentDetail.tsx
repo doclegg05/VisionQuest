@@ -30,6 +30,7 @@ import {
   type StudentActionPage,
 } from "@/lib/teacher/student-action";
 import { ActionNotice, ShownTab, isTabChange } from "./student-detail/ActionNotice";
+import { confirmedStepText, useOrientationApproval } from "./student-detail/useOrientationApproval";
 
 type AppointmentStatusValue = "scheduled" | "completed" | "missed" | "cancelled";
 
@@ -140,9 +141,6 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
   const [certOutcomeVerifying, setCertOutcomeVerifying] = useState(false);
   const [applicationVerifying, setApplicationVerifying] = useState<string | null>(null);
   const [orientationVerifying, setOrientationVerifying] = useState<string | null>(null);
-  const [orientationApproving, setOrientationApproving] = useState(false);
-  const [orientationApprovedAt, setOrientationApprovedAt] = useState<number | null>(null);
-  const orientationApproveRef = useRef(false);
   const [showResetPw, setShowResetPw] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [reset, setReset] = useState<ResetState>({ kind: "idle" });
@@ -179,20 +177,24 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
       });
   }, [studentId]);
 
-  const loadData = useCallback(async () => {
+  /** Reads the student, and returns what it read (null when the read failed) for a caller that words its notice from it. */
+  const loadData = useCallback(async (): Promise<StudentData | null> => {
     try {
       setLoading(true);
       const res = await fetch(`/api/teacher/students/${studentId}`);
       if (res.ok) {
-        setData(await res.json());
+        const loaded = (await res.json()) as StudentData;
+        setData(loaded);
         setError(null);
-      } else {
-        const payload = await res.json().catch(() => null);
-        setError(getErrorMessage(payload, "Failed to load. Please try again."));
+        return loaded;
       }
+      const payload = await res.json().catch(() => null);
+      setError(getErrorMessage(payload, "Failed to load. Please try again."));
+      return null;
     } catch (err) {
       console.error("Failed to load student:", err instanceof Error ? err.message : "Unknown error");
       setError("Failed to load. Please try again.");
+      return null;
     } finally {
       setLoading(false);
     }
@@ -217,7 +219,12 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
    * failure stays until Dismiss, a tab change or a newer failure.
    */
   const notify = useCallback((incoming: Notice | null) => setNotice((showing) => nextNotice(showing, incoming)), []);
-  const page: StudentActionPage = { notify, reload: loadData };
+  /** loadData without its answer, for callers that only need the page reloaded. */
+  const reloadPage = useCallback(async () => {
+    await loadData();
+  }, [loadData]);
+  const page: StudentActionPage = { notify, reload: reloadPage };
+  const approval = useOrientationApproval({ data, confirm, notify, reload: loadData });
   /** Dismiss. It clears a failure too, which `notify` never does. */
   const clearNotice = useCallback(() => setNotice(null), []);
 
@@ -327,47 +334,17 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
         failed: decision === "confirm" ? "That step was not confirmed." : "That step was not sent back.",
       });
       // Confirming the last step no longer finishes orientation: the
-      // instructor approves it with its own button (FS10).
+      // instructor approves it with its own button (FS10), and the notice
+      // says when this confirm made orientation ready to approve.
       const outcome = actionOutcome(result, decision === "confirm" ? "Step confirmed." : "Step sent back to the student.");
-      if (outcome.reload) await loadData();
-      notify(outcome.notice);
+      if (!outcome.reload) {
+        notify(outcome.notice);
+        return;
+      }
+      const reloaded = await loadData();
+      notify(decision === "confirm" ? { kind: "success", text: confirmedStepText(reloaded) } : outcome.notice);
     } finally {
       setOrientationVerifying((current) => releaseFlag(current, itemId));
-    }
-  }
-
-  /**
-   * FS10: approve the student's orientation. It opens the rest of VisionQuest
-   * to them and cannot be undone here, so it is confirmed first. The ref stops
-   * a second tap that lands before React re-renders the disabled button.
-   */
-  async function handleOrientationApprove() {
-    if (orientationApproveRef.current || !data) return;
-    const approved = await confirm({
-      title: "Approve this student's orientation?",
-      message: "This opens the rest of VisionQuest to the student. You cannot undo it here.",
-      confirmLabel: "Approve orientation",
-      destructive: false,
-    });
-    if (!approved || orientationApproveRef.current) return;
-    orientationApproveRef.current = true;
-    setOrientationApproving(true);
-    notify(null);
-    try {
-      const result = await sendStudentAction({
-        url: `/api/teacher/students/${encodeURIComponent(data.student.id)}/orientation-approval`,
-        method: "POST",
-        failed: "Orientation was not approved.",
-      });
-      const outcome = actionOutcome(result, "Orientation approved.");
-      if (outcome.reload) {
-        setOrientationApprovedAt(Date.now());
-        await loadData();
-      }
-      notify(outcome.notice);
-    } finally {
-      orientationApproveRef.current = false;
-      setOrientationApproving(false);
     }
   }
 
@@ -659,7 +636,7 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                 <GoalsPlanTab
                   data={data}
                   dateFormatter={dateFormatter}
-                  onChanged={loadData}
+                  onChanged={reloadPage}
                   onGoalAction={handleGoalAction}
                   goalActionId={goalActionId}
                   goalActionButton={goalActionButton}
@@ -708,9 +685,9 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                 onApplicationVerify={handleApplicationVerify}
                 orientationVerifying={orientationVerifying}
                 onOrientationVerify={handleOrientationVerify}
-                orientationApproving={orientationApproving}
-                orientationApprovedThisVisit={orientationApprovedAt !== null}
-                onOrientationApprove={() => void handleOrientationApprove()}
+                orientationApproving={approval.approving}
+                orientationApprovedThisVisit={approval.approvedThisVisit}
+                onOrientationApprove={(mode) => void approval.approve(mode)}
                 showAllConversations={showAllConversations}
                 onShowAllConversations={() => setShowAllConversations(true)}
               />
