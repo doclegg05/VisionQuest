@@ -609,26 +609,6 @@ An earlier version of this section counted fifteen sites from a grep and told DB
 **Proved by.** DB1's file is green in CI with the new cases, and its pinned count is raised. The CI RLS suites stay green at their pinned counts. The lint rule is an error and the tree passes. A test changes 20 tasks in one transaction and a forced failure leaves none changed. The pull request states how many pool connections one transaction holds before and after.
 
 **Check before merge.** `db` reviews `db.ts` and each conversion. `sec-spec` reviews the wrapper change and the two sites that touch credentials, `security-questions/route.ts:69` and `teacher/classes/[id]/students/route.ts:46`, and no finding is open at merge.
-**Today.** `rlsExtension` wraps every operation as `client.$transaction([set_config, query])` on the base client (`src/lib/db.ts:210-213`). A statement issued on `tx` inside `prisma.$transaction(async (tx) => ...)` may therefore run in its own batch and commit alone. The repo's query counter calls this unverified (`src/lib/query-counter.test-support.ts:619-622`). Fifteen sites depend on it. Find them with `grep -rnE "prisma\.\$transaction\(\s*async" src | grep -v "\.test\."`.
-
-**DB1.** One Postgres test file, run in CI as `vq_app` with `RLS_CONTEXT_INJECTION=true` and `RLS_CONTEXT_STRICT=true`, the way `test:rls` runs. It fails closed when its flag is missing (TS1). Three cases:
-
-1. Inside `prisma.$transaction(async (tx) => ...)`, create a row and throw. The row must be absent.
-2. The same inside `withAppTransaction`. The row must be absent.
-3. Two concurrent callers of `withSubjectLock` (`src/lib/sage/memory/store.ts:95-103`) must not overlap.
-
-Record each result in `decisions.tsv`. When case 1 passes, DB2 closes as "not reproduced" and the counter's comment is corrected.
-
-**DB2**, when case 1 fails.
-
-1. Move the fifteen sites to `withAppTransaction`. Review the four batch-form sites, `src/lib/advising-sync-context.ts:44` among them, for the same split.
-2. Fix `withSubjectLock` so its advisory lock and the work share one transaction.
-3. Add the lint selector through `srcRestrictedSyntax(...)` in `eslint.config.mjs`, and add its path to `EXPECTED_GROUPS` in `src/lib/error-log-guard.test.ts`. Flat-config ESLint replaces a rule entry and does not merge it.
-4. Correct the comment at `src/lib/db.ts:204-206`, which says two round trips where the wrapper sends four.
-
-The sites in `auth/reset-password` and `settings/security-questions` touch authentication, so `sec-spec` reviews them and no finding is open at merge.
-
-**Proved by.** DB1's three cases are green in CI. The lint rule is an error and the tree passes. The CI RLS suites stay green. A test changes 20 tasks in one transaction and a forced failure leaves none changed.
 
 ## DB3: one source for status lists
 
