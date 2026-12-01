@@ -5,17 +5,25 @@ import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 
 import { composite, contrastRatio, cssTokenValue, parseColor } from "@/lib/wcag-contrast";
-import { INSTRUCTOR_GOAL_REVIEW, WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
+import { PLAIN_LANGUAGE_MAX_GRADE, fleschKincaidGrade } from "@/lib/sage/readability";
+import {
+  INSTRUCTOR_CONFIRMED_GOAL,
+  INSTRUCTOR_GOAL_REVIEW,
+  WAITING_ON_INSTRUCTOR,
+} from "@/lib/progression/goal-review";
 
 import { startGoalChecks } from "./goal-polling";
 import {
+  GOALS_HEAD_START_MS,
   GoalReceipt,
   GOAL_RECEIPT_TEXT,
   isNearBottom,
   loadGoalsForReceipts,
+  nextReceipts,
   receiptForMessage,
   receiptsFromGoals,
   showsGoalReceipts,
+  withGoalsHeadStart,
   type GoalReceiptEntry,
   type GoalReceipts,
 } from "./GoalReceipt";
@@ -24,6 +32,7 @@ import {
 // wrote it. One rule draws the card live and after a reload.
 
 const RECEIPT = "Sage wrote down your goal. Your instructor will check it.";
+const CONFIRMED = "Your instructor confirmed this goal.";
 /** WCAG 1.4.3 for normal-size text (the card is text-sm, the badge text-xs bold). */
 const AA_NORMAL_TEXT = 4.5;
 /** WCAG 1.4.11 for a control's boundary (the link's border). */
@@ -31,30 +40,37 @@ const AA_NON_TEXT = 3;
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 const goal = (fields: Record<string, unknown>) => ({ level: "monthly", status: "proposed", content: "Get my CDL by June", ...fields });
-const roadmapReceipt: GoalReceiptEntry = { section: "roadmap", content: "Get my CDL by June" };
+const waiting: GoalReceiptEntry = { kind: "waiting", section: "roadmap", content: "Get my CDL by June" };
+const confirmed: GoalReceiptEntry = { kind: "confirmed", section: "roadmap", content: "Get my CDL by June" };
 const render = (receipt: GoalReceiptEntry | null) => renderToString(<GoalReceipt receipt={receipt} />);
 const source = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
-describe("the goal receipt card", () => {
+/** A promise the test settles by hand. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe("the goal receipt card while the goal waits", () => {
   it("reads in plain words, built from FS1's one verb", () => {
     assert.equal(GOAL_RECEIPT_TEXT, RECEIPT);
     assert.ok(GOAL_RECEIPT_TEXT.includes(`${INSTRUCTOR_GOAL_REVIEW} it.`), "the verb comes from the shared constant");
-    assert.ok(render(roadmapReceipt).includes(RECEIPT));
+    assert.ok(render(waiting).includes(RECEIPT));
   });
 
   it("shows the goal's own words in quotes, two lines at most", () => {
-    const html = render(roadmapReceipt);
-    assert.match(html, /<p class="[^"]*\bline-clamp-2\b[^"]*">“Get my CDL by June”<\/p>/);
+    assert.match(render(waiting), /<p id="[^"]+" class="[^"]*\bline-clamp-2\b[^"]*">“Get my CDL by June”<\/p>/);
   });
 
   it("renders the goal as text, never as HTML", () => {
-    const html = render({ section: "roadmap", content: '<img src=x onerror="alert(1)">' });
+    const html = render({ ...waiting, content: '<img src=x onerror="alert(1)">' });
     assert.doesNotMatch(html, /<img/);
     assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
   });
 
   it("says it is waiting on the instructor, with the home page's clock badge", () => {
-    const html = render(roadmapReceipt);
+    const html = render(waiting);
     assert.equal(WAITING_ON_INSTRUCTOR, "Waiting on your instructor");
     const badge = html.match(/<span class="([^"]*)"><svg[^>]*>[\s\S]*?<\/svg>Waiting on your instructor<\/span>/);
     assert.ok(badge, html);
@@ -63,16 +79,27 @@ describe("the goal receipt card", () => {
     assert.equal(badge[1], homeBadge, "the same muted badge as the home page");
   });
 
-  it("links See My Goal to the goal list, or to the Big Vision block, and names the goal in the link", () => {
-    const anchor = render(roadmapReceipt).match(/<a [^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+  it("names the link by its visible words and describes it with the quoted goal, so the goal is read once", () => {
+    const html = render(waiting);
+    const anchor = html.match(/<a [^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
     assert.match(anchor, /href="\/goals#goal-roadmap"/);
-    assert.match(anchor, /aria-label="See my goal: Get my CDL by June"/);
     assert.match(anchor, /<span>See My Goal<\/span>/);
-    assert.match(render({ section: "bigVision", content: "Own a trucking company" }), /<a[^>]*href="\/goals#big-vision"/);
+    assert.doesNotMatch(anchor, /aria-label=/);
+    const describedBy = anchor.match(/aria-describedby="([^"]+)"/)?.[1];
+    assert.ok(describedBy, anchor);
+    assert.match(html, new RegExp(`<p id="${describedBy}"[^>]*>“Get my CDL by June”</p>`));
+    assert.match(render({ ...waiting, section: "bigVision" }), /<a[^>]*href="\/goals#big-vision"/);
+  });
+
+  it("gives each card its own description id", () => {
+    const html = renderToString(<><GoalReceipt receipt={waiting} /><GoalReceipt receipt={confirmed} /></>);
+    const ids = [...html.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+    assert.equal(ids.length, 2);
+    assert.notEqual(ids[0], ids[1]);
   });
 
   it("is a record, not the main action: an outlined link with a 44px target, nothing filled or pulsing", () => {
-    const html = render(roadmapReceipt);
+    const html = render(waiting);
     assert.doesNotMatch(html, /primary-button|animate-|<button/);
     const anchor = html.match(/<a[^>]*>/)?.[0] ?? "";
     assert.match(anchor, /min-h-\[48px\]/);
@@ -81,7 +108,7 @@ describe("the goal receipt card", () => {
   });
 
   it("speaks only through the conversation log, so a screen reader hears it once", () => {
-    assert.doesNotMatch(render(roadmapReceipt), /role="(alert|status)"|aria-live/);
+    assert.doesNotMatch(render(waiting), /role="(alert|status)"|aria-live/);
   });
 
   it("draws nothing without a receipt", () => {
@@ -96,11 +123,10 @@ describe("the goal receipt card", () => {
         assert.ok(value, `${name} is defined in ${theme}`);
         return value;
       };
-      assert.match(render(roadmapReceipt), /bg-\[var\(--chat-sage-mark-bg\)\]/);
+      assert.match(render(waiting), /bg-\[var\(--chat-sage-mark-bg\)\]/);
       const area = token("--chat-area-bg");
       const card = composite(parseColor(token("--chat-sage-mark-bg")), parseColor(area));
-      const ink = composite(parseColor(token("--ink-strong")), parseColor(card));
-      const text = contrastRatio(ink, card);
+      const text = contrastRatio(composite(parseColor(token("--ink-strong")), parseColor(card)), card);
       assert.ok(text >= AA_NORMAL_TEXT, `${theme} text ${text.toFixed(2)}:1`);
       assert.ok(text >= AA_NON_TEXT, `${theme} link border ${text.toFixed(2)}:1`);
       const badge = composite(parseColor(token("--surface-muted")), parseColor(card));
@@ -111,40 +137,81 @@ describe("the goal receipt card", () => {
   }
 });
 
+describe("the quieter card once the instructor has confirmed the goal", () => {
+  it("says the instructor confirmed it, in plain words, with a check and no waiting badge", () => {
+    assert.equal(INSTRUCTOR_CONFIRMED_GOAL, CONFIRMED);
+    // Grades 7.6: under the app's ceiling of 8, over the ideal of 6 ("instructor"
+    // and "confirmed" carry the syllables). The owner's default; see the report.
+    assert.ok(fleschKincaidGrade(CONFIRMED) <= PLAIN_LANGUAGE_MAX_GRADE, `grade ${fleschKincaidGrade(CONFIRMED).toFixed(1)}`);
+    const html = render(confirmed);
+    assert.ok(html.includes(CONFIRMED), html);
+    assert.doesNotMatch(html, /Waiting on your instructor|Sage wrote down/);
+    assert.match(html, /“Get my CDL by June”/);
+    assert.match(html, /<span>See My Goal<\/span>/);
+  });
+
+  it("is quieter than the waiting card: no tint, the same place under the reply", () => {
+    const html = render(confirmed);
+    assert.doesNotMatch(html, /--chat-sage-mark-bg/);
+    assert.match(html, /^<div class="ml-11 mt-3 /);
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`meets AA in ${theme} on the chat background`, () => {
+      const css = source("src/app/globals.css");
+      const area = cssTokenValue(css, "--chat-area-bg", theme)!;
+      for (const ink of ["--ink-strong", "--ink-muted"]) {
+        const value = cssTokenValue(css, ink, theme)!;
+        const ratio = contrastRatio(composite(parseColor(value), parseColor(area)), area);
+        assert.ok(ratio >= AA_NORMAL_TEXT, `${theme} ${ink} ${ratio.toFixed(2)}:1`);
+      }
+    });
+  }
+});
+
 describe("one rule for a reload and for every check after a reply", () => {
-  it("draws a card for each reply a still-proposed goal names, with that goal's words", () => {
+  it("draws a waiting card for a proposed goal and a confirmed card for one in the plan; nothing for an abandoned one", () => {
     const goals = [
       goal({ level: "weekly", sourceMessageId: "m4", content: "Apply to 3 jobs" }),
-      goal({ level: "task", status: "confirmed", sourceMessageId: "m3" }),
+      goal({ level: "task", status: "confirmed", sourceMessageId: "m3", content: "Call the clinic" }),
       goal({ level: "daily", status: "abandoned", sourceMessageId: "m5" }),
       goal({ level: "monthly", status: "active", sourceMessageId: null }),
     ];
-    assert.deepEqual(receiptsFromGoals(goals), { m4: { section: "roadmap", content: "Apply to 3 jobs" } });
+    assert.deepEqual(receiptsFromGoals(goals), {
+      m4: { kind: "waiting", section: "roadmap", content: "Apply to 3 jobs" },
+      m3: { kind: "confirmed", section: "roadmap", content: "Call the clinic" },
+    });
+  });
+
+  it("counts every status that counts toward the plan as confirmed", () => {
+    for (const status of ["active", "in_progress", "confirmed", "blocked", "completed"]) {
+      assert.equal(receiptsFromGoals([goal({ status, sourceMessageId: "m1" })]).m1?.kind, "confirmed", status);
+    }
   });
 
   it("leads with a Big Vision among the goals one reply wrote, in either order", () => {
     const vision = goal({ level: "bhag", sourceMessageId: "m2", content: "Run my own shop" });
     const monthly = goal({ level: "monthly", sourceMessageId: "m2", content: "Finish the welding course" });
-    const expected = { m2: { section: "bigVision", content: "Run my own shop" } };
+    const expected = { m2: { kind: "waiting", section: "bigVision", content: "Run my own shop" } };
     assert.deepEqual(receiptsFromGoals([vision, monthly]), expected);
     assert.deepEqual(receiptsFromGoals([monthly, vision]), expected);
   });
 
   it("keeps the first goal a reply wrote when none is a Big Vision", () => {
     const goals = [goal({ sourceMessageId: "m2", content: "First" }), goal({ level: "weekly", sourceMessageId: "m2", content: "Second" })];
-    assert.deepEqual(receiptsFromGoals(goals), { m2: { section: "roadmap", content: "First" } });
+    assert.deepEqual(receiptsFromGoals(goals), { m2: { kind: "waiting", section: "roadmap", content: "First" } });
   });
 
   it("skips one bad item without losing the others", () => {
     const goals = [null, "x", 7, { status: "proposed" }, goal({ sourceMessageId: 9 }), goal({ content: 3, sourceMessageId: "m1" }),
       goal({ sourceMessageId: "m8", content: "  Keep this one  " })];
-    assert.deepEqual(receiptsFromGoals(goals), { m8: { section: "roadmap", content: "Keep this one" } });
+    assert.deepEqual(receiptsFromGoals(goals), { m8: { kind: "waiting", section: "roadmap", content: "Keep this one" } });
     assert.deepEqual(receiptsFromGoals(undefined), {});
   });
 
   it("puts a card only under Sage's reply in the conversation on screen", () => {
-    const receipts: GoalReceipts = { m2: roadmapReceipt };
-    assert.equal(receiptForMessage(receipts, { id: "m2", role: "assistant" }), roadmapReceipt);
+    const receipts: GoalReceipts = { m2: waiting };
+    assert.equal(receiptForMessage(receipts, { id: "m2", role: "assistant" }), waiting);
     assert.equal(receiptForMessage(receipts, { id: "m2", role: "user" }), null);
     assert.equal(receiptForMessage(receipts, { id: "m9", role: "assistant" }), null, "a goal from another conversation draws nothing here");
   });
@@ -155,19 +222,41 @@ describe("one rule for a reload and for every check after a reply", () => {
   });
 });
 
+describe("a check that changes nothing changes nothing", () => {
+  it("keeps the same receipts object when the goals read the same, so React skips the render", () => {
+    const goals = [goal({ sourceMessageId: "m1" })];
+    const before = nextReceipts(goals)({});
+    assert.equal(nextReceipts([...goals.map((item) => ({ ...item }))])(before), before);
+  });
+
+  it("hands back new receipts when a goal goes from proposed to confirmed between two checks", () => {
+    const first = nextReceipts([goal({ sourceMessageId: "m1" })])({});
+    assert.equal(first.m1?.kind, "waiting");
+    const second = nextReceipts([goal({ sourceMessageId: "m1", status: "confirmed" })])(first);
+    assert.notEqual(second, first);
+    assert.equal(second.m1?.kind, "confirmed");
+    assert.ok(render(second.m1 ?? null).includes(CONFIRMED));
+  });
+
+  it("drops the card when the goal is abandoned between two checks", () => {
+    const first = nextReceipts([goal({ sourceMessageId: "m1" })])({});
+    assert.deepEqual(nextReceipts([goal({ sourceMessageId: "m1", status: "abandoned" })])(first), {});
+  });
+});
+
 describe("after a reply: the real checks, the one rule and the card, on a ticking clock", () => {
   beforeEach(() => { mock.timers.enable({ apis: ["setTimeout"] }); });
   afterEach(() => { mock.restoreAll(); mock.timers.reset(); });
 
   // What this proves: the check loop ChatWindow starts, fed through the same
-  // callback ChatWindow passes (pinned below), yields the card, and nothing on
+  // updater ChatWindow passes (pinned below), yields the card, and nothing on
   // the clock changes it afterwards. What it does not: React keeping that
   // state between renders, which needs a DOM this repo does not install.
   it("shows the card after the goal lands, and it is still there long after the old toast's 4 seconds", async () => {
     let saved: unknown[] = [];
     const fetch = mock.method(globalThis, "fetch", async () => Response.json({ goals: saved }));
     let receipts: GoalReceipts = {};
-    const updates = mock.fn((goals: readonly unknown[]) => { receipts = receiptsFromGoals(goals); });
+    const updates = mock.fn((goals: readonly unknown[]) => { receipts = nextReceipts(goals)(receipts); });
     const cancel = startGoalChecks("reply-1", updates);
 
     mock.timers.tick(3000);
@@ -188,28 +277,29 @@ describe("after a reply: the real checks, the one rule and the card, on a tickin
     cancel();
   });
 
-  it("puts a late goal from an earlier reply under that reply, and drops a goal confirmed in the meantime", async () => {
+  it("puts a late goal from an earlier reply under that reply, and shows a goal confirmed in the meantime as confirmed", async () => {
     mock.method(globalThis, "fetch", async () => Response.json({ goals: [
       goal({ sourceMessageId: "reply-1", content: "Late goal" }),
       goal({ sourceMessageId: "reply-0", status: "confirmed" }),
       goal({ sourceMessageId: "reply-2", content: "New goal" }),
     ] }));
-    let receipts: GoalReceipts = { "reply-0": roadmapReceipt };
-    const cancel = startGoalChecks("reply-2", (goals) => { receipts = receiptsFromGoals(goals); });
+    let receipts: GoalReceipts = { "reply-0": waiting };
+    const cancel = startGoalChecks("reply-2", (goals) => { receipts = nextReceipts(goals)(receipts); });
     mock.timers.tick(3000);
     await flush();
     cancel();
-    assert.deepEqual(Object.keys(receipts).sort(), ["reply-1", "reply-2"]);
+    assert.deepEqual(Object.keys(receipts).sort(), ["reply-0", "reply-1", "reply-2"]);
+    assert.equal(receipts["reply-0"]?.kind, "confirmed");
     assert.equal(receipts["reply-1"]?.content, "Late goal");
   });
 });
 
 describe("loading a saved conversation", () => {
-  afterEach(() => { mock.restoreAll(); });
+  afterEach(() => { mock.restoreAll(); mock.timers.reset(); });
 
   it("hands over the goals the chat reads beside the history", async () => {
     mock.method(globalThis, "fetch", async () => Response.json({ goals: [goal({ sourceMessageId: "m1" })] }));
-    assert.deepEqual(receiptsFromGoals(await loadGoalsForReceipts()), { m1: roadmapReceipt });
+    assert.deepEqual(receiptsFromGoals(await loadGoalsForReceipts()), { m1: waiting });
   });
 
   it("gives no receipts and throws nothing when the goals cannot be read", async () => {
@@ -219,6 +309,54 @@ describe("loading a saved conversation", () => {
     mock.method(globalThis, "fetch", async () => { throw new TypeError("offline"); });
     assert.deepEqual(await loadGoalsForReceipts(), []);
     assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [["Failed to load goal receipts:", "TypeError"]]);
+  });
+
+  it("gives the goals a short head start, budgeted for one render", () => {
+    assert.equal(GOALS_HEAD_START_MS, 300);
+  });
+
+  it("goals first: the history and the cards come back together", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const history = deferred<string>();
+    const late = mock.fn();
+    const loading = withGoalsHeadStart(history.promise, Promise.resolve(["g"]), late);
+    history.resolve("h");
+    await flush();
+    assert.deepEqual(await loading, { history: "h", goals: ["g"] });
+    assert.equal(late.mock.callCount(), 0);
+  });
+
+  it("goals within the budget: the history waits for them and both come back together", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const goals = deferred<unknown>();
+    const late = mock.fn();
+    let settled: { history: string; goals: unknown } | null = null;
+    void withGoalsHeadStart(Promise.resolve("h"), goals.promise, late).then((value) => { settled = value; });
+    await flush();
+    mock.timers.tick(GOALS_HEAD_START_MS - 100);
+    goals.resolve(["g"]);
+    await flush();
+    assert.deepEqual(settled, { history: "h", goals: ["g"] });
+    assert.equal(late.mock.callCount(), 0);
+  });
+
+  it("goals late: the history comes back at the budget, and the cards follow when the goals arrive", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const goals = deferred<unknown>();
+    const late = mock.fn();
+    let settled: { history: string; goals: unknown } | null = null;
+    void withGoalsHeadStart(Promise.resolve("h"), goals.promise, late).then((value) => { settled = value; });
+    await flush();
+    mock.timers.tick(GOALS_HEAD_START_MS - 1);
+    await flush();
+    assert.equal(settled, null, "the history waits out the budget, no longer");
+    mock.timers.tick(1);
+    await flush();
+    assert.deepEqual(settled, { history: "h", goals: undefined });
+    assert.equal(late.mock.callCount(), 0);
+    goals.resolve(["g"]);
+    await flush();
+    assert.deepEqual(late.mock.calls.map((call) => call.arguments), [[["g"]]]);
   });
 });
 
@@ -238,26 +376,21 @@ describe("ChatWindow wiring", () => {
     assert.doesNotMatch(chat, /goalToast/);
   });
 
-  it("sets receipts in two places only, both through the one rule", () => {
+  it("sets receipts only through the one rule's updater", () => {
     const writes = chat.match(/setGoalReceipts\([^;]*/g) ?? [];
-    assert.deepEqual(writes, [
-      "setGoalReceipts(receiptsFromGoals(goals))",
-      "setGoalReceipts(receiptsFromGoals(goals)))",
-    ]);
+    assert.ok(writes.length >= 3, writes.join("\n"));
+    for (const write of writes) assert.match(write, /^setGoalReceipts\(nextReceipts\((goals|late|early)\)\)/);
   });
 
-  it("checks after a reply by the reply's saved id, for students only", () => {
-    assert.match(chat, /startGoalChecks\(replyId, \(goals\) => setGoalReceipts\(receiptsFromGoals\(goals\)\)\)/);
+  it("checks after a reply by the id finishedTurn gives, for students only", () => {
+    assert.match(chat, /startGoalChecks\(replyId, \(goals\) => setGoalReceipts\(nextReceipts\(goals\)\)\)/);
     assert.match(chat, /if \(!mountedRef\.current \|\| !replyId \|\| !showsGoalReceipts\(role\)\) return;/);
-    assert.match(chat, /checkGoalsAfterReply\(result\.assistantMessageId\)/);
-    assert.match(chat, /id: result\.assistantMessageId \?\? `msg-\$\{Date\.now\(\)\}`/);
+    assert.match(chat, /checkGoalsAfterReply\(finished\.goalCheckFor\)/);
   });
 
-  it("reads the goals beside the history, gated the same way, and sets both in one render", () => {
+  it("reads the goals beside the history, gated the same way", () => {
     assert.match(chat, /showsGoalReceipts\(role\) \? loadGoalsForReceipts\(\) : Promise\.resolve\(\[\]\)/);
-    const load = chat.slice(chat.indexOf("const loadConversationById"), chat.indexOf("setShowSidebar(false);\n  }, ["));
-    assert.ok(load.indexOf("setMessages(") < load.indexOf("setGoalReceipts("), "receipts are set right after the messages");
-    assert.doesNotMatch(load.slice(load.indexOf("setMessages("), load.indexOf("setGoalReceipts(")), /await /);
+    assert.match(chat, /withGoalsHeadStart\(/);
   });
 
   it("follows a new card down only when the student was already at the bottom", () => {

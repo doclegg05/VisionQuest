@@ -16,10 +16,11 @@ import { StarterChips } from "./StarterChips";
 import {
   GoalReceipt,
   loadGoalsForReceipts,
+  nextReceipts,
   receiptForMessage,
-  receiptsFromGoals,
   showsGoalReceipts,
   useScrollToNewReceipts,
+  withGoalsHeadStart,
   type GoalReceipts,
 } from "./GoalReceipt";
 import type { ChatRole } from "@/lib/chat/commands";
@@ -33,7 +34,7 @@ import { startGoalChecks } from "./goal-polling";
 import { runExclusive, shouldFocusRetry, type ChatMessage, type FailedTurn } from "./failed-turn";
 import { useSendAbort } from "./send-abort";
 import { postChatMessage, startOptimisticGreeting } from "./send-request";
-import { messagesAfterSendError, turnResultMessages } from "./send-turn";
+import { finishedTurn, messagesAfterSendError } from "./send-turn";
 import { createTurnRecorder, type SentSoFar } from "./turn-recorder";
 import { logBusy, showsCannedOpener, startSlowReplyTimer, startStalledReplyTimer } from "./wait-and-stop";
 
@@ -200,7 +201,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const [streamingEvents, setStreamingEvents] = useState<AgentEventItem[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
-  /** FS4: each goal card, by the saved reply it follows; set only through receiptsFromGoals. */
+  /** FS4: each goal card, by the saved reply it follows; set only through nextReceipts. */
   const [goalReceipts, setGoalReceipts] = useState<GoalReceipts>({});
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
   const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
@@ -264,11 +265,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
 
   const loadConversationById = useCallback(async (id: string) => {
     try {
-      // FS4: the goals come with the history, so the cards render with it and are not read out again.
-      const [res, goals] = await Promise.all([
-        apiFetch(`/api/chat/history?conversationId=${id}`),
-        showsGoalReceipts(role) ? loadGoalsForReceipts() : Promise.resolve([]),
-      ]);
+      // FS4: goals in time render with the history, so they are not read out again; late ones follow.
+      const goals = showsGoalReceipts(role) ? loadGoalsForReceipts() : Promise.resolve([]);
+      const { history: res, goals: early } = await withGoalsHeadStart(
+        apiFetch(`/api/chat/history?conversationId=${id}`), goals, (late) => setGoalReceipts(nextReceipts(late)),
+      );
       if (res.ok) {
         const data = await res.json();
         setConversationId(id);
@@ -279,7 +280,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             content: m.content,
           }))
         );
-        setGoalReceipts(receiptsFromGoals(goals));
+        if (early !== undefined) setGoalReceipts(nextReceipts(early));
         setFailedTurn(null);
       }
     } catch (err) {
@@ -364,11 +365,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   };
 
   /** FS4: after a reply, rebuild every goal card from the student's goals, with the reload's rule. */
-  const checkGoalsAfterReply = useCallback((replyId: string | undefined) => {
+  const checkGoalsAfterReply = useCallback((replyId: string | null) => {
     cancelGoalPollRef.current?.();
     // A chat response may finish after navigation has already unmounted us.
     if (!mountedRef.current || !replyId || !showsGoalReceipts(role)) return;
-    cancelGoalPollRef.current = startGoalChecks(replyId, (goals) => setGoalReceipts(receiptsFromGoals(goals)));
+    cancelGoalPollRef.current = startGoalChecks(replyId, (goals) => setGoalReceipts(nextReceipts(goals)));
   }, [role]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */
@@ -471,9 +472,9 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
         });
         const result = await readChatStream(res, turn.handlers);
         const { savedUserMessageId, crisisBlock } = turn.sent();
-        // The reply keeps the id it was saved under, which a goal's sourceMessageId names (FS4).
-        showTurnResult(turnResultMessages({ result, id: result.assistantMessageId ?? `msg-${Date.now()}`, savedUserMessageId, crisisBlock }));
-        checkGoalsAfterReply(result.assistantMessageId);
+        const finished = finishedTurn({ result, savedUserMessageId, crisisBlock, now: Date.now() });
+        showTurnResult(finished);
+        checkGoalsAfterReply(finished.goalCheckFor);
         setTimeout(() => checkProgression(), 2000); // XP, achievement and level changes
       } catch (err) {
         showSendFailure(err, turn.sent(), text, noteConversation);

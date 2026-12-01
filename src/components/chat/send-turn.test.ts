@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { CRISIS_RESOURCE_BLOCK } from "@/lib/chat/crisis-safety-net";
 import { SageSendError } from "@/lib/chat/send-outcome";
-import { messagesAfterSendError, turnResultMessages } from "./send-turn";
+import { finishedTurn, messagesAfterSendError, turnResultMessages } from "./send-turn";
 import { STOPPED_NOTE } from "./wait-and-stop";
 
 const HELP = CRISIS_RESOURCE_BLOCK.replace(/^\n+/, "");
@@ -68,5 +68,34 @@ describe("messagesAfterSendError (E2b 7b)", () => {
   it("a failure on a crisis message adds the 988 help when nothing shows it", () => {
     const after = messagesAfterSendError({ ...base, err: new TypeError("Failed to fetch"), stopped: false, crisisBlock: CRISIS_RESOURCE_BLOCK });
     assert.equal(after.messages.at(-1)?.content, HELP);
+  });
+});
+
+// FS4: a goal's sourceMessageId names the saved reply, so the reply on screen
+// must carry that id and the goal check must ask about it, or no card matches.
+describe("finishedTurn (FS4)", () => {
+  it("gives the reply the id the server saved it under, and asks the goal check about that id", () => {
+    const turn = finishedTurn({
+      result: { completed: true, content: "Done.", events: [], assistantMessageId: "saved-9" },
+      savedUserMessageId: "u1", crisisBlock: null, now: 1000,
+    });
+    assert.equal(turn.messages[0]?.id, "saved-9");
+    assert.equal(turn.goalCheckFor, "saved-9");
+    assert.equal(turn.failedTurn, null);
+  });
+
+  it("falls back to a local id without asking any goal check when the stream named none", () => {
+    const turn = finishedTurn({ result: { completed: true, content: "Done.", events: [] }, savedUserMessageId: null, crisisBlock: null, now: 1000 });
+    assert.equal(turn.messages[0]?.id, "msg-1000");
+    assert.equal(turn.goalCheckFor, null);
+  });
+
+  it("keeps the saved id on a reply that came back empty, so Try again still finds it", () => {
+    const turn = finishedTurn({
+      result: { completed: true, content: "", events: [], assistantMessageId: "saved-3" },
+      savedUserMessageId: "u1", crisisBlock: null, now: 1000,
+    });
+    assert.equal(turn.messages[0]?.id, "saved-3");
+    assert.equal(turn.failedTurn?.messageId, "saved-3");
   });
 });
