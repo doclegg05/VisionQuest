@@ -29,6 +29,8 @@ export const DASHBOARD_FIXTURES: QueryFixtures = {
   },
   // Layout and page.
   "goal.count": 2,
+  // The next step's grouped goal read, answering the same 2 planning goals.
+  "goal.groupBy": [{ level: "monthly", status: "active", _count: { _all: 2 } }],
   "progression.findUnique": { state: progressionState },
   "orientationProgress.count": 3,
   "securityQuestionAnswer.findMany": SECURITY_QUESTIONS.map((question) => ({ questionKey: question.key })),

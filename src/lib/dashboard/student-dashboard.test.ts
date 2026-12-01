@@ -148,7 +148,7 @@ describe("the polls read slow signals kept by the page, live ones every time", (
   it("never keeps slow signals with no student rows, which is what a read without RLS context sees", async () => {
     counter.useFixtures({
       ...DASHBOARD_FIXTURES,
-      "goal.count": 0, "goal.findFirst": null, "certification.count": 0, "certification.findMany": [], "portfolioItem.count": 0,
+      "goal.count": 0, "goal.groupBy": [], "goal.findFirst": null, "certification.count": 0, "certification.findMany": [], "portfolioItem.count": 0,
       "resumeData.findUnique": null, "publicCredentialPage.findUnique": null, "careerDiscovery.findUnique": null, "message.count": 0,
       "studentClassEnrollment.findFirst": null, "formSubmission.findFirst": null,
     });
