@@ -258,4 +258,35 @@ describe("POST /api/internal/goal-stale-detection", () => {
     assert.equal(body.data.skippedStudents, 1);
     assert.deepEqual(alertUpsert.mock.calls.map((call: any) => call.arguments[0].where.alertKey), ["goal_stale:goal-3"]);
   });
+
+  it("stops taking students after one fails, and answers only when nothing is still writing", async () => {
+    const students = ["student-1", "student-2", "student-3", "student-4", "student-5", "student-6"];
+    goalFindMany.mock.mockImplementation(async () =>
+      students.map((studentId, i) => ({
+        id: `goal-${i + 1}`,
+        studentId,
+        level: "weekly",
+        status: "active",
+        updatedAt: daysAgo(2),
+        lastReviewedAt: daysAgo(10),
+      })),
+    );
+    alertFindMany.mock.mockImplementation(async () => []);
+    executeRaw.mock.mockImplementation(async (...args: any[]) => {
+      if (lockedStudent({ arguments: args }) === "student-1") throw new Error("connection reset");
+      return 1;
+    });
+
+    const res = await POST(request("Bearer test-cron-secret"));
+    const writtenAtResponse = alertUpsert.mock.calls.map((call: any) => call.arguments[0].where.alertKey);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    assert.equal(res.status, 500);
+    assert.deepEqual(
+      alertUpsert.mock.calls.map((call: any) => call.arguments[0].where.alertKey),
+      writtenAtResponse,
+      "a worker went on writing after the run had failed",
+    );
+    assert.deepEqual(writtenAtResponse.sort(), ["goal_stale:goal-2", "goal_stale:goal-3", "goal_stale:goal-4"]);
+  });
 });
