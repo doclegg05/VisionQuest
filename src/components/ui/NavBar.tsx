@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
-import { currentNavHref, isMoreSheetCurrent, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
+import { currentNavHref, isMoreSheetCurrent, moreButtonLabel, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
 import {
   Users,
   Buildings,
@@ -201,7 +201,9 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   const isActive = (href: string): boolean => currentHref === href;
 
   // One rule for every role: the phone More button is current when the open page is in its sheet.
-  const isMoreActive = isMoreSheetCurrent(pathname, layout, extraNavHrefs);
+  const isMoreActive = isMoreSheetCurrent(pathname, layout, extraNavHrefs, settingsHref);
+  // A button cannot be aria-current, so its name says which sheet page is open.
+  const moreLabel = moreButtonLabel(pathname, layout, extraNavHrefs, settingsHref);
   const renderMoreLabel = (idleTone?: string) => {
     const tone = isMoreActive ? "text-success" : idleTone;
     return (
@@ -288,7 +290,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
           {/* Student sheet uses a focus-trapped dialog with automatic focus restoration. */}
           {role === "student" ? <Dialog.Root>
-            <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label="More navigation options">{renderMoreLabel()}</button></Dialog.Trigger>
+            <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label={moreLabel}>{renderMoreLabel("text-[var(--ink-muted)]")}</button></Dialog.Trigger>
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
               <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
@@ -302,7 +304,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             className="flex flex-col items-center gap-0.5 px-3 py-2.5"
             aria-expanded={moreOpen}
             aria-haspopup="dialog"
-            aria-label="More navigation options"
+            aria-label={moreLabel}
           >
             {renderMoreLabel("text-[var(--ink-muted)]")}
           </button>}

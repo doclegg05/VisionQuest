@@ -60,8 +60,55 @@ export function navHrefsFor(layout: NavLayout, extraHrefs: readonly string[]): s
   );
 }
 
-/** True when the open page is one of the More sheet's links, so the phone More button is current. */
-export function isMoreSheetCurrent(pathname: string, layout: NavLayout, extraHrefs: readonly string[]): boolean {
+/**
+ * True when the open page is in the More sheet (one of its links, or the
+ * Settings link it draws), so the phone More button is current. Decided by
+ * openSheetPageLabel, the same answer the button's name is built from.
+ */
+export function isMoreSheetCurrent(
+  pathname: string,
+  layout: NavLayout,
+  extraHrefs: readonly string[],
+  settingsHref: string | null,
+): boolean {
+  return openSheetPageLabel(pathname, layout, extraHrefs, settingsHref) !== undefined;
+}
+
+/** The phone More button's accessible name when the open page is not in its sheet. */
+export const MORE_BUTTON_LABEL = "More navigation options";
+
+/** What the More sheet calls its Settings link. */
+const SETTINGS_LABEL = "Settings";
+
+/**
+ * The More button's accessible name. A button cannot be aria-current, so when
+ * the open page is one of the sheet's links, or the Settings link the sheet
+ * also draws (`settingsHref`, null when the role has none), the name says so.
+ * It always starts with MORE_BUTTON_LABEL.
+ */
+export function moreButtonLabel(
+  pathname: string,
+  layout: NavLayout,
+  extraHrefs: readonly string[],
+  settingsHref: string | null,
+): string {
+  const open = openSheetPageLabel(pathname, layout, extraHrefs, settingsHref);
+  return open === undefined ? MORE_BUTTON_LABEL : `${MORE_BUTTON_LABEL}, you are on ${open}`;
+}
+
+/**
+ * The one decision behind the More button's mark and name: the label of the
+ * open page when it is one of the More sheet's links, or the Settings link the
+ * sheet draws (`settingsHref`, null when the role has none); otherwise undefined.
+ */
+export function openSheetPageLabel(
+  pathname: string,
+  layout: NavLayout,
+  extraHrefs: readonly string[],
+  settingsHref: string | null,
+): string | undefined {
   const current = currentNavHref(pathname, navHrefsFor(layout, extraHrefs));
-  return current !== undefined && layout.moreSheet.some((item) => item.href === current);
+  if (current === undefined) return undefined;
+  if (current === settingsHref) return SETTINGS_LABEL;
+  return layout.moreSheet.find((item) => item.href === current)?.label;
 }

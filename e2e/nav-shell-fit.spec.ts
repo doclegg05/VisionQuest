@@ -490,9 +490,20 @@ for (const textScale of [100, 150]) {
 // On a sheet page the phone More button is the "you are here" tab, as it is for staff.
 test(`orientation unfinished, on Orientation at ${NARROWEST_PHONE}px: the More button is marked current`, async ({ page }) => {
   await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/orientation" });
-  const more = page.getByRole("button", { name: "More navigation options" });
+  // On a sheet page the name goes on to say which page is open, so match its start.
+  const more = page.getByRole("button", { name: /^More navigation options/ });
   await expect(more.locator("span")).toHaveClass(/text-success/);
   await expect(more.locator("div.rounded-full")).toHaveCount(1);
   await more.click();
   await expect(page.getByRole("dialog").getByRole("link", { name: "Orientation" })).toHaveAttribute("aria-current", "page");
+});
+
+// A button cannot be aria-current, so the More button's name says which sheet page is open.
+test(`orientation unfinished at ${NARROWEST_PHONE}px: the More button's name says Orientation on Orientation, and is plain on Home`, async ({ page }) => {
+  await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/orientation" });
+  const more = page.getByRole("button", { name: /^More navigation options/ });
+  await expect(more).toHaveAccessibleName(/, you are on Orientation$/);
+
+  await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/dashboard" });
+  await expect(page.getByRole("button", { name: /^More navigation options/ })).toHaveAccessibleName("More navigation options");
 });
