@@ -40,10 +40,32 @@ function variants(): Array<[string, unknown]> {
     ["unknown result", (b) => ({ ...b, data: { ...b.data, scheduledJobs: { state: "ok", jobs: [{ ...b.data.scheduledJobs.jobs[0], lastResult: "x" }] } } })],
     ["empty missing", (b) => ({ ...b, data: { ...b.data, settings: { missing: [] } } })],
     ["no jobs", (b) => ({ ...b, data: { ...b.data, scheduledJobs: { state: "unavailable", jobs: [] } } })],
+    ["13 jobs", (b) => ({ ...b, data: { ...b.data, scheduledJobs: { state: "ok", jobs: Array.from({ length: 13 }, () => b.data.scheduledJobs.jobs[0]) } } })],
+    ["12 distinct jobs", (b) => ({ ...b, data: { ...b.data, scheduledJobs: { state: "ok", jobs: OPS_CRON_JOBS.map((name) => ({ ...b.data.scheduledJobs.jobs[0], name })) } } })],
+    ["duplicate job", (b) => ({ ...b, data: { ...b.data, scheduledJobs: { state: "ok", jobs: [b.data.scheduledJobs.jobs[0], b.data.scheduledJobs.jobs[0]] } } })],
+    ["19 missing", (b) => ({ ...b, data: { ...b.data, settings: { missing: [...EXPECTED_SETTINGS, "SENTRY_DSN"] } } })],
+    ["all 18 missing", (b) => ({ ...b, data: { ...b.data, settings: { missing: [...EXPECTED_SETTINGS] } } })],
+    ["duplicate missing", (b) => ({ ...b, data: { ...b.data, settings: { missing: ["SENTRY_DSN", "SENTRY_DSN"] } } })],
+    ["huge count", (b) => ({ ...b, data: { ...b.data, queue: { ...b.data.queue, pending: 2 ** 60 } } })],
+    ["unsafe count", (b) => ({ ...b, data: { ...b.data, queue: { ...b.data.queue, pending: Number.MAX_SAFE_INTEGER + 1 } } })],
+    ["largest safe count", (b) => ({ ...b, data: { ...b.data, queue: { ...b.data.queue, pending: Number.MAX_SAFE_INTEGER } } })],
+    ["1e21 count", (b) => ({ ...b, data: { ...b.data, migrations: { ...b.data.migrations, applied: 1e21 } } })],
   ];
   for (const [label, change] of changes) out.push([label, change(check.GOOD_STATUS_BODY)]);
   return out;
 }
+
+it("both refuse the stricter cases: over-long arrays, duplicates and unsafe integers", () => {
+  const strict = new Map(variants());
+  for (const label of ["13 jobs", "duplicate job", "19 missing", "duplicate missing", "huge count", "unsafe count", "1e21 count"]) {
+    const body = strict.get(label);
+    assert.equal(check.validStatusBody(body), false, `check: ${label}`);
+    assert.equal(opsStatusBodySchema.safeParse(body).success, false, `schema: ${label}`);
+  }
+  for (const label of ["12 distinct jobs", "all 18 missing", "largest safe count"]) {
+    assert.equal(check.validStatusBody(strict.get(label)), true, `check: ${label}`);
+  }
+});
 
 it("the hand-written check and the schema give the same verdict on every variant", () => {
   const cases = variants();

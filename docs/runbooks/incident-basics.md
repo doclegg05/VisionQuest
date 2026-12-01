@@ -54,7 +54,10 @@ the first run:
 To read the status: `gh workflow run "Ops status" --repo doclegg05/VisionQuest`,
 then `gh run list --workflow "Ops status" --repo doclegg05/VisionQuest --limit 1`
 and `gh run view <run id> --log --repo doclegg05/VisionQuest`. The job stops at
-its second step if the environment allows more than `main`. A 401 means the
+its second step if it could not read the environment's rule (the message gives
+the HTTP status) or the rule allows more than `main`. That step only catches a
+wrong setup on `main`; the environment's `main`-only rule from step 1 is what
+keeps the token away from other branches. A 401 means the
 token is missing on Render, is not 64 hex characters, or the two copies differ.
 A 503 means the app's rate-limit store is down.
 

@@ -27,11 +27,17 @@ test('the guard refuses every other environment state, with a message', () => {
     'a wildcard': { ...MAIN_ONLY, policies: { total_count: 1, branch_policies: [{ name: 'ma*' }] } },
     'a tag rule': { ...MAIN_ONLY, policies: { total_count: 1, branch_policies: [{ name: 'main', type: 'tag' }] } },
     'no policies': { ...MAIN_ONLY, policies: { total_count: 0, branch_policies: [] } },
-    'unreadable': { environment: null, policies: null },
   };
   for (const [label, input] of Object.entries(cases)) {
-    assert.match(evaluatePolicy(input) ?? '', /ops-status/, label);
+    assert.match(evaluatePolicy(input) ?? '', /The ops-status environment's rule is wrong: /, label);
   }
+});
+
+test('the guard says when it could not read the rule, with the HTTP status, apart from a wrong rule', () => {
+  assert.match(evaluatePolicy({ ...MAIN_ONLY, readFailure: 'HTTP 403' }), /could not read the ops-status environment's rule \(HTTP 403\)/);
+  assert.match(evaluatePolicy({ environment: null, policies: null, readFailure: 'HTTP 404' }), /could not read .*\(HTTP 404\)/);
+  assert.match(evaluatePolicy({ environment: null, policies: null, readFailure: 'a network error' }), /could not read .*\(a network error\)/);
+  assert.doesNotMatch(evaluatePolicy({ environment: null, policies: null, readFailure: 'HTTP 403' }), /rule is wrong/);
 });
 
 test('the body check accepts the allowed shape and refuses anything else', () => {

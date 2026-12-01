@@ -45,6 +45,13 @@ test('its one job uses the ops-status environment, on main only, with read-only 
   assert.match(jobs.status, /^ {4}environment: ops-status$/m);
   assert.match(jobs.status, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
   assert.match(ops, /^permissions:\n {2}contents: read\n(?! {2})/m);
+  assert.match(jobs.status, /^ {4}permissions:\n {6}contents: read\n {6}actions: read\n(?! {6})/m, 'the job adds actions: read and nothing else');
+  assert.doesNotMatch(ops, /write/);
+});
+
+test('the comments do not claim the guard runs before the token reaches the runner', () => {
+  assert.doesNotMatch(ops, /before any step holds the token/);
+  assert.match(ops, /the environment's main-only rule is the control/);
 });
 
 test('the token arrives through env: from the environment secret, and never in a run: line', () => {

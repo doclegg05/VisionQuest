@@ -49,6 +49,7 @@ export const EXPECTED_SETTINGS = [
 export const MIGRATION_NAME_PATTERN = /^\d{14}_[a-z0-9_]{1,100}$/;
 
 const count = z.number().int().nonnegative();
+const distinct = (list: readonly unknown[]) => new Set(list).size === list.length;
 const readState = z.enum(["ok", "unavailable"]);
 const isoTime = z.iso.datetime();
 
@@ -72,11 +73,16 @@ export const opsStatusSchema = z.strictObject({
   commit: z.string().regex(/^[0-9a-f]{7}$/).nullable(),
   checkedAt: isoTime,
   migrations: migrationsSchema,
-  scheduledJobs: z.strictObject({ state: readState, jobs: z.array(jobSchema).max(OPS_CRON_JOBS.length) }),
+  scheduledJobs: z.strictObject({
+    state: readState,
+    jobs: z.array(jobSchema).max(OPS_CRON_JOBS.length).refine((jobs) => distinct(jobs.map((job) => job.name)), "duplicate job"),
+  }),
   queue: z.strictObject({ state: readState, pending: count.nullable(), processing: count.nullable() }),
   deadLetters: z.strictObject({ state: readState, failedJobs: count.nullable(), openFailedExtractions: count.nullable() }),
   sage: z.strictObject({ connected: z.boolean() }),
-  settings: z.strictObject({ missing: z.array(z.enum(EXPECTED_SETTINGS)).max(EXPECTED_SETTINGS.length) }),
+  settings: z.strictObject({
+    missing: z.array(z.enum(EXPECTED_SETTINGS)).max(EXPECTED_SETTINGS.length).refine(distinct, "duplicate setting"),
+  }),
 });
 
 export const opsStatusBodySchema = z.strictObject({

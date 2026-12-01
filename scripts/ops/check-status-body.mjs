@@ -44,7 +44,8 @@ export const GOOD_STATUS_BODY = Object.freeze({
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasExactly = (value, keys) =>
   isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-const isCount = (value) => Number.isInteger(value) && value >= 0;
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+const distinct = (list) => new Set(list).size === list.length;
 const isTime = (value) => typeof value === 'string' && ISO_TIME.test(value) && !Number.isNaN(Date.parse(value));
 const oneOf = (list) => (value) => list.includes(value);
 const nullable = (test) => (value) => value === null || test(value);
@@ -73,12 +74,12 @@ function validData(data) {
     && nullable((v) => typeof v === 'string' && /^[0-9a-f]{7}$/.test(v))(data.commit) && isTime(data.checkedAt)
     && validMigrations(data.migrations)
     && hasExactly(data.scheduledJobs, ['state', 'jobs']) && readState(data.scheduledJobs.state)
-    && Array.isArray(data.scheduledJobs.jobs) && data.scheduledJobs.jobs.length <= OPS_CRON_JOBS.length && data.scheduledJobs.jobs.every(validJob)
+    && Array.isArray(data.scheduledJobs.jobs) && data.scheduledJobs.jobs.length <= OPS_CRON_JOBS.length && data.scheduledJobs.jobs.every(validJob) && distinct(data.scheduledJobs.jobs.map((job) => job.name))
     && validCounts(data.queue, ['pending', 'processing'])
     && validCounts(data.deadLetters, ['failedJobs', 'openFailedExtractions'])
     && hasExactly(data.sage, ['connected']) && typeof data.sage.connected === 'boolean'
     && hasExactly(data.settings, ['missing']) && Array.isArray(data.settings.missing)
-    && data.settings.missing.length <= EXPECTED_SETTINGS.length && data.settings.missing.every(oneOf(EXPECTED_SETTINGS));
+    && data.settings.missing.length <= EXPECTED_SETTINGS.length && data.settings.missing.every(oneOf(EXPECTED_SETTINGS)) && distinct(data.settings.missing);
 }
 
 export function validStatusBody(body) {

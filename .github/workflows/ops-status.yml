@@ -10,10 +10,14 @@
 #
 # OPS_READ_TOKEN is a secret of the `ops-status` environment only, never a
 # repository secret. The owner sets that environment to "Selected branches"
-# with `main` alone (docs/runbooks/incident-basics.md, "Ops status"). The
-# second step checks that rule with the job's own read-only token and stops
-# the job before any step holds the token if it is missing or wider; the
-# job's `if:` is a second check. The token reaches its one step through env:,
+# with `main` alone (docs/runbooks/incident-basics.md, "Ops status"), and
+# the environment's main-only rule is the control: environment secrets reach
+# the runner when the job starts, and a run on another branch uses that
+# branch's copy of this file. The second step catches a wrong setup on main,
+# reading the rule with the job's own token (`actions: read`, which GitHub
+# lists for the environment endpoints), and stops the job, saying whether it
+# could not read the rule or the rule is wrong. The job's `if:` is one more
+# check. The token reaches its one step through env:,
 # never a run: line, and curl reads the header from stdin so the token is not
 # in its arguments. scripts/ci/__tests__/ops-status-workflow.test.mjs pins
 # all of this.
@@ -26,6 +30,9 @@ jobs:
   status:
     if: github.ref == 'refs/heads/main'
     environment: ops-status
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
