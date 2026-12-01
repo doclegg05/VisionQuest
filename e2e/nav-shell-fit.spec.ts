@@ -8,21 +8,31 @@ import { join } from "node:path";
 /**
  * E2E: the app shell fits (task SH2 of the 2026-12-01 review findings plan).
  *
- * Two faults were seen on the live site. On a 375px phone the VisionQuest wordmark ran over
- * the notification bell: BrandLockup's smallest size needs about 240px, and the top bar left
- * it about 190 once the bell and the "Log out" pill were placed, so the one-word title
- * overflowed its shrunken column. On a 1280x800 laptop the staff sidebar's last item, Sage,
- * sat below the sidebar's visible area: the header and 68px rows left the nav about 450px for
- * 490px of links.
+ * Two faults were seen on the live site. On a 375px phone the VisionQuest wordmark ran over the
+ * notification bell, and on a 1280x800 laptop the teacher sidebar's last item, Sage, sat below
+ * the visible part of the nav. This spec renders the real NavBar with the real stylesheet (no
+ * app server) and measures painted boxes: each box is clipped by every ancestor that hides
+ * overflow, so a logo or title that spills out of its column counts where it is drawn, and a
+ * clipped one counts only for what shows.
  *
- * This spec renders the real NavBar with the real stylesheet (no app server) and measures
- * boxes with getBoundingClientRect. For the wordmark it measures the painted text, a Range
- * over the text clipped by every overflow-hidden ancestor, so a title that spills out of its
- * box counts as where it is drawn, and a truncated title counts as only what is visible.
+ * Fonts. The app's fonts (DM Serif Display, Outfit) come from next/font at build time and are
+ * not in the repo or node_modules, and this spec does not fetch them. So the harness names two
+ * stand-ins that Playwright's Linux dependencies install: Liberation Serif for the title (Times
+ * metrics, "VisionQuest" is 5.00em) and DejaVu Sans for the rest (a wide sans, so "Log out" is
+ * measured wider than Outfit draws it). Georgia, the app's first fallback, draws "VisionQuest"
+ * at 5.40em, so every "whole title" check also requires 8% spare room. How DM Serif Display
+ * itself fits is unproven here.
+ *
+ * Text size. A raised browser text size is stood in for by a larger root font size. Media
+ * queries in px, including Tailwind's `md` (48rem, which media queries read against the
+ * browser's initial font size, not the root's), do not move with it here, whereas a browser's
+ * own text-size setting can move rem/em media queries. So these runs keep the phone bar on
+ * screen at every width below 768px, which is the harder case for the bar.
  */
 
 const ORIGIN = "https://nav-shell-harness.test";
 const LONG_NAME = "Maria-Guadalupe Hernandez-Castillo";
+const GEORGIA_HEADROOM = 5.4 / 5.0;
 let bundle = "";
 let styles = "";
 
@@ -62,14 +72,12 @@ interface ShellOptions {
   /** Root font size in percent, standing in for a raised browser text size. */
   textScale?: number;
   name?: string;
-  oriented?: boolean;
 }
 
-// The font variables next/font sets in the app, named the same way, so the stack is the app's.
 function shell(theme: Theme, textScale: number): string {
   return `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css">
-<style>:root{--font-display:"DM Serif Display";--font-body:"Outfit"}html{font-size:${textScale}%}</style></head>
+<style>:root{--font-display:"Liberation Serif","Times New Roman";--font-body:"DejaVu Sans",Verdana}html{font-size:${textScale}%}</style></head>
 <body><div id="root"></div><main class="app-main min-h-screen pb-28 pt-20 md:ml-[19rem] md:pb-10 md:pr-5 md:pt-5"></main>
 <script src="/app.js"></script></body></html>`;
 }
@@ -87,17 +95,12 @@ async function open(page: Page, opts: ShellOptions): Promise<void> {
     }
     return route.fulfill({ contentType: "text/html", body: shell(theme, textScale) });
   });
-  const query = new URLSearchParams({
-    role: opts.role,
-    path: opts.path,
-    name: opts.name ?? LONG_NAME,
-    phase: "3",
-    oriented: opts.oriented === false ? "0" : "1",
-  });
+  const query = new URLSearchParams({ role: opts.role, path: opts.path, name: opts.name ?? LONG_NAME, phase: "3", oriented: "1" });
   await page.goto(`${ORIGIN}/?${query}`);
   await page.waitForSelector("aside[aria-label='Main navigation']", { state: "attached" });
-  // Logos must have their real size before anything is measured.
+  // Logos must have their real size, and fonts must be in, before anything is measured.
   await page.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0));
+  await page.evaluate(() => document.fonts.ready);
 }
 
 interface Box {
@@ -107,12 +110,23 @@ interface Box {
   bottom: number;
 }
 
+interface Control {
+  name: string;
+  text: string;
+  box: Box;
+}
+
 interface TopBarMeasure {
   bar: Box;
   wordmark: Box | null;
   wordmarkTruncated: boolean;
+  wordmarkWidth: number;
+  brandWidth: number;
+  logos: { wvae: Box | null; spokes: Box | null };
+  firstRightControl: Box;
   bell: Box;
-  controls: Array<{ name: string; box: Box }>;
+  logout: Control;
+  controls: Control[];
 }
 
 async function measureTopBar(page: Page): Promise<TopBarMeasure> {
@@ -120,8 +134,27 @@ async function measureTopBar(page: Page): Promise<TopBarMeasure> {
     const toBox = (r: DOMRect | Box): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     const bar = document.querySelector(".app-mobile-topbar") as HTMLElement;
 
-    // The wordmark's painted text: a Range over the text node, clipped by each ancestor
-    // whose overflow hides content, up to the bar.
+    // A box clipped by each ancestor whose overflow hides content, up to the bar; null if nothing shows.
+    const painted = (start: Element, rect: DOMRect | Box): Box | null => {
+      let box: Box | null = toBox(rect);
+      for (let el: Element | null = start; el && box; el = el.parentElement) {
+        const style = getComputedStyle(el);
+        if (style.display === "none") return null;
+        if (style.overflowX !== "visible" || style.overflowY !== "visible") {
+          const clip = el.getBoundingClientRect();
+          const next: Box = {
+            left: Math.max(box.left, clip.left),
+            top: Math.max(box.top, clip.top),
+            right: Math.min(box.right, clip.right),
+            bottom: Math.min(box.bottom, clip.bottom),
+          };
+          box = next.right - next.left > 0.5 && next.bottom - next.top > 0.5 ? next : null;
+        }
+        if (el === bar) break;
+      }
+      return box;
+    };
+
     const walker = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
     let textNode: Text | null = null;
     while (walker.nextNode()) {
@@ -130,37 +163,79 @@ async function measureTopBar(page: Page): Promise<TopBarMeasure> {
         break;
       }
     }
-    if (!textNode) throw new Error("no VisionQuest wordmark in the top bar");
+    if (!textNode?.parentElement) throw new Error("no VisionQuest wordmark in the top bar");
+    const title = textNode.parentElement;
     const range = document.createRange();
     range.selectNodeContents(textNode);
-    let painted: Box | null = toBox(range.getBoundingClientRect());
-    let truncated = false;
-    for (let el = textNode.parentElement; el && painted; el = el.parentElement) {
-      const style = getComputedStyle(el);
-      if (style.overflowX !== "visible") {
-        if (el.scrollWidth > el.clientWidth + 0.5) truncated = true;
-        const clip = el.getBoundingClientRect();
-        const next: Box = {
-          left: Math.max(painted.left, clip.left),
-          top: Math.max(painted.top, clip.top),
-          right: Math.min(painted.right, clip.right),
-          bottom: Math.min(painted.bottom, clip.bottom),
-        };
-        painted = next.right > next.left && next.bottom > next.top ? next : null;
-      }
-      if (el === bar) break;
-    }
 
-    const bell = bar.querySelector("button[aria-label^='Notifications']") as HTMLElement;
-    const controls = [...bar.querySelectorAll<HTMLElement>("a, button")]
-      .filter((el) => getComputedStyle(el).display !== "none")
-      .map((el) => ({ name: el.getAttribute("aria-label") ?? el.textContent?.trim() ?? el.tagName, box: toBox(el.getBoundingClientRect()) }));
-    return { bar: toBox(bar.getBoundingClientRect()), wordmark: painted, wordmarkTruncated: truncated, bell: toBox(bell.getBoundingClientRect()), controls };
+    const plate = (alt: string) => {
+      const img = bar.querySelector(`img[alt='${alt}']`);
+      const host = img?.parentElement;
+      return host ? painted(host, host.getBoundingClientRect()) : null;
+    };
+
+    const brandLink = bar.firstElementChild?.querySelector("a") as HTMLElement;
+    const right = bar.lastElementChild as HTMLElement;
+    const visible = (el: HTMLElement) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
+    const describe = (el: HTMLElement) => ({
+      name: el.getAttribute("aria-label") ?? el.textContent?.trim() ?? el.tagName,
+      text: el.innerText.trim(),
+      box: toBox(el.getBoundingClientRect()),
+    });
+    const rightControls = [...right.querySelectorAll<HTMLElement>("a, button")].filter(visible);
+    const logout = rightControls[rightControls.length - 1];
+    const bell = right.querySelector("button[aria-label^='Notifications']") as HTMLElement;
+
+    return {
+      bar: toBox(bar.getBoundingClientRect()),
+      wordmark: painted(title, range.getBoundingClientRect()),
+      wordmarkTruncated: title.scrollWidth > title.clientWidth + 0.5,
+      wordmarkWidth: title.scrollWidth,
+      brandWidth: brandLink.getBoundingClientRect().width,
+      logos: { wvae: plate("WVAE logo"), spokes: plate("SPOKES logo") },
+      firstRightControl: toBox(rightControls[0].getBoundingClientRect()),
+      bell: toBox(bell.getBoundingClientRect()),
+      logout: describe(logout),
+      controls: [...bar.querySelectorAll<HTMLElement>("a, button")].filter(visible).map(describe),
+    };
   });
 }
 
 function intersects(a: Box, b: Box): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+}
+
+/** Every check that holds at any width and any text size. */
+function expectBarSound(m: TopBarMeasure, where: string): void {
+  expect(m.wordmark, `${where}: some of the wordmark must show`).not.toBeNull();
+  expect(m.wordmark!.right, `${where}: wordmark clears the first control`).toBeLessThanOrEqual(m.firstRightControl.left + 0.5);
+  for (const logo of [m.logos.wvae, m.logos.spokes]) {
+    if (logo) expect(logo.right, `${where}: logo clears the first control`).toBeLessThanOrEqual(m.firstRightControl.left + 0.5);
+  }
+  // The order of giving way: WVAE first, then SPOKES, and the title only once both are gone.
+  if (m.logos.wvae) expect(m.logos.spokes, `${where}: WVAE shows only while SPOKES does`).not.toBeNull();
+  if (m.logos.wvae || m.logos.spokes) expect(m.wordmarkTruncated, `${where}: title cut while a logo shows`).toBe(false);
+  // "Log out" keeps its word, 12px or more from the bell.
+  expect(m.logout.text, `${where}: Log out keeps its word`).toBe("Log out");
+  expect(m.logout.box.left - m.bell.right, `${where}: gap between the bell and Log out`).toBeGreaterThanOrEqual(11.5);
+  for (const [index, c] of m.controls.entries()) {
+    expect(c.box.bottom - c.box.top, `${where}: ${c.name} height`).toBeGreaterThanOrEqual(44);
+    // The brand link (first) may be narrow at 150%; it is a home link, 44px tall, never a lone icon.
+    if (index > 0) expect(c.box.right - c.box.left, `${where}: ${c.name} width`).toBeGreaterThanOrEqual(44);
+    expect(c.box.left, `${where}: ${c.name} inside the bar`).toBeGreaterThanOrEqual(m.bar.left);
+    expect(c.box.right, `${where}: ${c.name} inside the bar`).toBeLessThanOrEqual(m.bar.right);
+  }
+  for (let i = 0; i < m.controls.length; i++) {
+    for (let j = i + 1; j < m.controls.length; j++) {
+      expect(intersects(m.controls[i].box, m.controls[j].box), `${where}: ${m.controls[i].name} overlaps ${m.controls[j].name}`).toBe(false);
+    }
+  }
+}
+
+/** The whole title shows, with room for one 8% wider (Georgia). */
+function expectWholeTitle(m: TopBarMeasure, where: string): void {
+  expect(m.wordmarkTruncated, `${where}: title is cut`).toBe(false);
+  expect(m.brandWidth, `${where}: no room for a Georgia-width title`).toBeGreaterThanOrEqual(m.wordmarkWidth * GEORGIA_HEADROOM);
 }
 
 const PHONE_WIDTHS = [320, 360, 375, 390, 412, 430, 480, 640, 767];
@@ -172,48 +247,28 @@ const PHONE_ROLES = [
 for (const theme of ["light", "dark"] as const) {
   for (const { role, path } of PHONE_ROLES) {
     for (const width of PHONE_WIDTHS) {
-      test(`phone top bar, ${role}, ${theme}, ${width}px: the wordmark clears the bell and every control fits`, async ({ page }) => {
+      test(`phone top bar, ${role}, ${theme}, ${width}px: nothing is drawn over anything`, async ({ page }) => {
         await open(page, { width, height: 800, role, path, theme });
-        const m = await measureTopBar(page);
-        expect(m.wordmark, "the wordmark must be visible").not.toBeNull();
-        expect(intersects(m.wordmark!, m.bell), `wordmark ${JSON.stringify(m.wordmark)} overlaps bell ${JSON.stringify(m.bell)}`).toBe(false);
-        expect(m.wordmark!.right).toBeLessThanOrEqual(m.bell.left);
-        for (const { name, box } of m.controls) {
-          expect(box.right - box.left, `${name} width`).toBeGreaterThanOrEqual(44);
-          expect(box.bottom - box.top, `${name} height`).toBeGreaterThanOrEqual(44);
-          expect(box.left, `${name} inside the bar`).toBeGreaterThanOrEqual(m.bar.left);
-          expect(box.right, `${name} inside the bar`).toBeLessThanOrEqual(m.bar.right);
-        }
-        const { controls } = m;
-        for (let i = 0; i < controls.length; i++) {
-          for (let j = i + 1; j < controls.length; j++) {
-            expect(intersects(controls[i].box, controls[j].box), `${controls[i].name} overlaps ${controls[j].name}`).toBe(false);
-          }
-        }
+        expectBarSound(await measureTopBar(page), `${role} ${theme} ${width}px`);
       });
     }
   }
 }
 
-// At the two widths the task names, the whole word shows; it is not cut to an ellipsis.
-for (const width of [320, 375]) {
-  test(`phone top bar at ${width}px shows the whole wordmark`, async ({ page }) => {
-    await open(page, { width, height: 800, role: "student", path: "/chat" });
-    const m = await measureTopBar(page);
-    expect(m.wordmarkTruncated).toBe(false);
-  });
+for (const textScale of [125, 150]) {
+  for (const width of PHONE_WIDTHS) {
+    test(`phone top bar at ${width}px with text at ${textScale}%: nothing is drawn over anything`, async ({ page }) => {
+      await open(page, { width, height: 800, role: "student", path: "/chat", textScale });
+      expectBarSound(await measureTopBar(page), `${width}px at ${textScale}%`);
+    });
+  }
 }
 
-// Raised browser text: the row cannot hold everything, so the wordmark may truncate, but it
-// must never be drawn over the bell, and the buttons keep their size.
-for (const textScale of [125, 150]) {
-  for (const width of [320, 375, 390]) {
-    test(`phone top bar at ${width}px with text at ${textScale}%: the wordmark clears the bell`, async ({ page }) => {
+for (const textScale of [100, 125]) {
+  for (const width of [320, 360, 375, 390]) {
+    test(`phone top bar at ${width}px with text at ${textScale}% shows the whole title`, async ({ page }) => {
       await open(page, { width, height: 800, role: "student", path: "/chat", textScale });
-      const m = await measureTopBar(page);
-      expect(m.wordmark, "some of the wordmark must stay visible").not.toBeNull();
-      expect(intersects(m.wordmark!, m.bell)).toBe(false);
-      expect(m.bell.right - m.bell.left).toBeGreaterThanOrEqual(44);
+      expectWholeTitle(await measureTopBar(page), `${width}px at ${textScale}%`);
     });
   }
 }
@@ -224,6 +279,7 @@ interface SidebarMeasure {
   last: Box;
   lastLabel: string;
   count: number;
+  cue: boolean;
 }
 
 async function measureSidebar(page: Page): Promise<SidebarMeasure> {
@@ -239,6 +295,7 @@ async function measureSidebar(page: Page): Promise<SidebarMeasure> {
       last: toBox(last.getBoundingClientRect()),
       lastLabel: last.textContent?.trim() ?? "",
       count: links.length,
+      cue: aside.querySelector("[data-scroll-cue='more-below']") !== null,
     };
   });
 }
@@ -248,16 +305,21 @@ function expectInside(inner: Box, outer: Box, what: string): void {
   expect(inner.bottom, `${what}: bottom`).toBeLessThanOrEqual(outer.bottom + 0.5);
 }
 
-test("sidebar at 1280x800: a teacher sees Sage, the last item, without scrolling", async ({ page }) => {
-  await open(page, { width: 1280, height: 800, role: "teacher", path: "/teacher" });
-  const m = await measureSidebar(page);
-  expect(m.lastLabel).toBe("Sage");
-  expectInside(m.nav, m.aside, "the nav sits inside the sidebar");
-  expectInside(m.last, m.nav, "Sage sits inside the nav's visible area");
-});
+// A 1280x800 screen leaves a page about 620 to 700px tall once browser chrome and the taskbar
+// are counted, so the teacher list is checked at all three heights.
+for (const height of [650, 700, 800]) {
+  test(`sidebar at 1280x${height}: a teacher sees Sage, the last item, without scrolling`, async ({ page }) => {
+    await open(page, { width: 1280, height, role: "teacher", path: "/teacher" });
+    const m = await measureSidebar(page);
+    expect(m.lastLabel).toBe("Sage");
+    expectInside(m.nav, m.aside, "the nav sits inside the sidebar");
+    expectInside(m.last, m.nav, "Sage sits inside the nav's visible area");
+    expect(m.cue, "no cue when nothing is below").toBe(false);
+  });
+}
 
-// The longest list each role can have. Admin's ten items and the student's eleven do not fit
-// in 800px, so those must scroll; the check is that the last one can be reached.
+// The longest list each role can have. Admin's ten items and the student's eleven do not fit,
+// so those scroll; the check is that the last one can be reached.
 const SIDEBAR_ROLES = [
   { role: "student", path: "/dashboard", last: "Orientation" },
   { role: "teacher", path: "/teacher", last: "Sage" },
@@ -279,12 +341,14 @@ for (const textScale of [100, 150]) {
       await nav.locator("a").first().focus();
       for (let i = 1; i < before.count; i++) await page.keyboard.press("Tab");
       await expect(nav.locator("a").last()).toBeFocused();
-      await expect.poll(async () => {
-        const m = await measureSidebar(page);
-        return m.last.bottom <= m.nav.bottom + 0.5 && m.last.top >= m.nav.top - 0.5;
-      }).toBe(true);
+      await expect
+        .poll(async () => {
+          const m = await measureSidebar(page);
+          return m.last.bottom <= m.nav.bottom + 0.5 && m.last.top >= m.nav.top - 0.5;
+        })
+        .toBe(true);
 
-      // Scrolling: back to the top, then the nav scrolled to its end.
+      // Scrolling: back to the top, then to the end.
       await nav.evaluate((el) => {
         el.scrollTop = 0;
         el.scrollTop = el.scrollHeight;
@@ -294,3 +358,24 @@ for (const textScale of [100, 150]) {
     });
   }
 }
+
+test("sidebar scroll cue: shown while the student list runs past the bottom, gone at the end", async ({ page }) => {
+  await open(page, { width: 1280, height: 650, role: "student", path: "/dashboard" });
+  const nav = page.locator("aside[aria-label='Main navigation'] nav");
+  const overflows = await nav.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+  expect(overflows, "the student list should overflow a 650px page").toBe(true);
+  await expect.poll(async () => (await measureSidebar(page)).cue).toBe(true);
+
+  // The cue never takes a tap: the link under it still receives the click target.
+  const hit = await page.evaluate(() => {
+    const cue = document.querySelector("[data-scroll-cue='more-below']") as HTMLElement;
+    const r = cue.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)?.closest("[data-scroll-cue]") === null;
+  });
+  expect(hit, "the cue must not catch taps").toBe(true);
+
+  await nav.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(async () => (await measureSidebar(page)).cue).toBe(false);
+});

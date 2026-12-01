@@ -29,3 +29,22 @@ describe("BrandLockup logo size bounds", () => {
     });
   }
 });
+
+describe("BrandLockup bar size (the phone top bar)", () => {
+  const html = renderToString(<BrandLockup size="bar" href="/dashboard" title="VisionQuest" subtitle="Portal" />);
+
+  it("bounds both logos to 20px tall", () => {
+    assert.ok(imgTag(html, "SPOKES logo").includes("h-5"), "SPOKES logo lacks h-5");
+    assert.ok(imgTag(html, "WVAE logo").includes("h-5"), "WVAE logo lacks h-5");
+  });
+
+  it("lists WVAE last, so it is the first logo to wrap out of the one-row box", () => {
+    assert.ok(html.indexOf('alt="SPOKES logo"') < html.indexOf('alt="WVAE logo"'));
+    assert.match(html, /flex-row-reverse flex-wrap/);
+  });
+
+  it("keeps the title whole and lets only the logo box give way", () => {
+    assert.match(html, /max-w-fit flex-1/);
+    assert.match(html, /truncate font-display/);
+  });
+});
