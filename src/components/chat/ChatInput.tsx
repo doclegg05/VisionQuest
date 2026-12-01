@@ -6,6 +6,7 @@ import { Command, PaperPlaneTilt, Plus, Stop } from "@phosphor-icons/react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import { AiCanBeWrongLine } from "./AiCanBeWrongLine";
 import { CommandPalette } from "./CommandPalette";
+import { fillMessageBox } from "./fill-message-box";
 import { useDemoAccount } from "@/components/demo/DemoAccountContext";
 import { DemoPrivacyNotice } from "@/components/demo/DemoPrivacyNotice";
 import { chatRoleCanAttachFiles, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
@@ -78,6 +79,8 @@ export function StopButton({ onStop, armed = false }: { onStop: () => void; arme
 /** What the chat may do with the message box. */
 export interface MessageBoxHandle {
   focus(): void;
+  /** Puts text in the box for the user to finish; it is not sent. */
+  fill(text: string): void;
 }
 
 interface ChatInputProps {
@@ -106,8 +109,6 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<{ id: string; filename: string }[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Hands the same box to the chat, which focuses it after Try again.
-  useImperativeHandle(messageBoxRef, () => ({ focus: () => textareaRef.current?.focus() }), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevDisabledRef = useRef(disabled);
   const commandListboxId = useId();
@@ -220,18 +221,21 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
 
   const handleSelectCommand = useCallback(
     (command: { prefill: string }) => {
-      setMessage(command.prefill);
       setPaletteOpen(false);
-      // Keep focus in textarea and place caret at end
-      const el = textareaRef.current;
-      if (el) {
-        requestAnimationFrame(() => {
-          el.focus();
-          el.setSelectionRange(command.prefill.length, command.prefill.length);
-        });
-      }
+      fillMessageBox(textareaRef.current, command.prefill, setMessage);
     },
     [],
+  );
+
+  // Hands the same box to the chat, which focuses it after Try again and
+  // fills it from a starter chip the way a slash command does.
+  useImperativeHandle(
+    messageBoxRef,
+    () => ({
+      focus: () => textareaRef.current?.focus(),
+      fill: (text: string) => handleSelectCommand({ prefill: text }),
+    }),
+    [handleSelectCommand],
   );
 
   const handleCommandButton = useCallback(() => {
