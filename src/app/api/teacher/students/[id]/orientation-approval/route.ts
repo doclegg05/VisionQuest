@@ -1,5 +1,5 @@
 /**
- * POST — an instructor approves a student's orientation (FS10).
+ * POST: an instructor approves a student's orientation (FS10).
  *
  * withTeacherAuth admits teachers and admins only, so a coordinator cannot
  * call it. In order:
