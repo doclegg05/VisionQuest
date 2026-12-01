@@ -43,10 +43,12 @@ function securityDefinerFunctions(sql: string): Map<string, number> {
   return lastDefinition;
 }
 
+/** The revoke must name the function's own schema; only visionquest may be left implicit. */
 function lastPublicRevoke(sql: string, name: string): number {
-  const bare = name.split(".").pop() ?? name;
+  const [schema, bare] = name.split(".");
+  const qualifier = schema === "visionquest" ? `(?:"?visionquest"?\\.)?` : `"?${schema}"?\\.`;
   const revoke = new RegExp(
-    `REVOKE\\s+(?:ALL(?:\\s+PRIVILEGES)?|EXECUTE)\\s+ON\\s+FUNCTION\\s+(?:"?visionquest"?\\.)?"?${bare}"?\\s*\\([^)]*\\)\\s+FROM\\s+PUBLIC`,
+    `REVOKE\\s+(?:ALL(?:\\s+PRIVILEGES)?|EXECUTE)\\s+ON\\s+FUNCTION\\s+${qualifier}"?${bare}"?\\s*\\([^)]*\\)\\s+FROM\\s+PUBLIC`,
     "gi",
   );
   let last = -1;
@@ -61,6 +63,7 @@ describe("SECURITY DEFINER grants", () => {
   it("finds the scope helpers, so the parser means something", () => {
     assert.ok(functions.has("visionquest.managed_student_ids"));
     assert.ok(functions.has("visionquest.is_tree_reader"));
+    assert.ok(functions.has("monitoring.cron_health"), "MON2's summary function, outside the visionquest schema");
   });
 
   it("every SECURITY DEFINER function revokes PUBLIC after its last definition", () => {
