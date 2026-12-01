@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useId } from "react";
+import Link from "next/link";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { getOrientationStepDetail } from "@/lib/orientation-step-resources";
 import {
@@ -275,6 +276,51 @@ interface CompletedForm {
   type: "signed" | "acknowledged" | "read";
 }
 
+interface WizardAwaitingInstructorProps {
+  /** The steps the student sent that the instructor still has to check. */
+  pendingItems: readonly Pick<OrientationItem, "id" | "label">[];
+}
+
+/**
+ * The last screen when the student has done every step they can and only the
+ * instructor's checks are left (FS7). It says what happens next and offers
+ * one way home; before FS7 it ended on "Almost there!" with no way out.
+ */
+export function WizardAwaitingInstructor({ pendingItems }: WizardAwaitingInstructorProps) {
+  const count = pendingItems.length;
+  return (
+    <div className="mx-auto max-w-xl py-10 text-center">
+      <div className="mb-4 text-5xl" aria-hidden="true">⏳</div>
+      <h2 className="font-display text-2xl text-[var(--ink-strong)]">
+        You did your part
+      </h2>
+      <p className="mt-3 text-base text-[var(--ink-muted)]">
+        {`Your instructor needs to check ${count} ${count === 1 ? "step" : "steps"}. When they do, your orientation is done.`}
+      </p>
+      <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-left">
+        <p className="mb-2 text-xs font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+          Waiting on your instructor
+        </p>
+        <ul className="space-y-1.5">
+          {pendingItems.map((item) => (
+            <li key={item.id} className="flex items-center gap-2 text-sm text-[var(--ink-strong)]">
+              <span aria-hidden="true">✓</span>
+              <span className="truncate">{item.label}</span>
+              <span className="ml-auto shrink-0 text-xs text-[var(--ink-muted)]">sent</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="mt-4 text-sm text-[var(--ink-muted)]">
+        You do not need to wait here. You can come back to this page from the menu.
+      </p>
+      <Link href="/dashboard" className="primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm">
+        Go to Home
+      </Link>
+    </div>
+  );
+}
+
 export default function OrientationWizard() {
   const { checkProgression } = useProgression();
   const [items, setItems] = useState<OrientationItem[]>([]);
@@ -297,7 +343,7 @@ export default function OrientationWizard() {
   // seeded from the server, grown as the student marks honor-system steps.
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   // Non-null once every remaining step is finished but N items still await
-  // instructor verification — renders the "Almost there" end state.
+  // instructor verification — renders WizardAwaitingInstructor.
   const [awaitingCount, setAwaitingCount] = useState<number | null>(null);
   // Transient "✓ sent" notice shown after an honor-system step is marked.
   const [justSentTitle, setJustSentTitle] = useState<string | null>(null);
@@ -495,7 +541,7 @@ export default function OrientationWizard() {
     if (currentStep + 1 >= steps.length) {
       if (pendingCount > 0) {
         // Every remaining item is waiting on instructor verification — show
-        // the "Almost there" end state instead of the completion celebration.
+        // the waiting-on-your-instructor screen instead of the completion celebration.
         setAwaitingCount(pendingCount);
       } else {
         // All done — fire completion
@@ -572,38 +618,9 @@ export default function OrientationWizard() {
 
   if (awaitingCount !== null) {
     return (
-      <div className="mx-auto max-w-xl text-center py-10">
-        <div className="text-5xl mb-4">⏳</div>
-        <h2 className="font-display text-2xl text-[var(--ink-strong)]">
-          Almost there!
-        </h2>
-        <p className="mt-3 text-sm text-[var(--ink-muted)]">
-          You&apos;ve done your part. Your instructor is checking{" "}
-          <span className="font-semibold text-[var(--ink-strong)]">
-            {awaitingCount} {awaitingCount === 1 ? "step" : "steps"}
-          </span>
-          . You&apos;ll be marked Onboarded as soon as they confirm.
-        </p>
-        <div className="mt-6 rounded-2xl border border-warning bg-warning-soft p-4 text-left">
-          <p className="text-xs font-bold uppercase tracking-widest text-warning mb-2">
-            Waiting on your instructor
-          </p>
-          <div className="space-y-1.5">
-            {items
-              .filter((item) => pendingIds.has(item.id))
-              .map((item) => (
-                <p key={item.id} className="flex items-center gap-2 text-sm text-warning">
-                  <span aria-hidden>✓</span>
-                  <span className="truncate">{item.label}</span>
-                  <span className="ml-auto shrink-0 text-xs text-warning">sent</span>
-                </p>
-              ))}
-          </div>
-        </div>
-        <p className="mt-4 text-xs text-[var(--ink-faint)]">
-          No need to wait here. Keep exploring VisionQuest and check back later.
-        </p>
-      </div>
+      <WizardAwaitingInstructor
+        pendingItems={items.filter((item) => pendingIds.has(item.id))}
+      />
     );
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ConsentSection } from "@/components/settings/ConsentSection";
 
 interface CompletedForm {
@@ -13,8 +13,6 @@ interface WizardCompletionProps {
 }
 
 export default function WizardCompletion({ completedForms }: WizardCompletionProps) {
-  const router = useRouter();
-
   return (
     <div className="mx-auto max-w-xl text-center">
       <div className="text-5xl mb-4">🎉</div>
@@ -40,8 +38,8 @@ export default function WizardCompletion({ completedForms }: WizardCompletionPro
         </div>
       </div>
 
-      <p className="mt-4 text-xs text-[var(--ink-faint)]">
-        This page will be removed from your menu.
+      <p className="mt-4 text-xs text-[var(--ink-muted)]">
+        You can still open this page from your menu to see your documents.
       </p>
 
       <div className="mt-6 text-left">
@@ -51,13 +49,9 @@ export default function WizardCompletion({ completedForms }: WizardCompletionPro
         <ConsentSection />
       </div>
 
-      <button
-        type="button"
-        onClick={() => router.push("/dashboard")}
-        className="primary-button mt-6 px-8 py-3 text-sm"
-      >
-        Go to Dashboard →
-      </button>
+      <Link href="/dashboard" className="primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm">
+        Go to Home
+      </Link>
     </div>
   );
 }
