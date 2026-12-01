@@ -29,6 +29,8 @@ VisionQuest stores personal data about adults in a public-assistance workforce p
 
 The orientation approval (FS10) is part of the student record: one `OrientationApproval` row per student (who approved, when, and whether it came from an instructor, the backfill, a seed or demo creation), mirrored in `Student.orientationApprovedAt`. It is kept and removed with the `Student` row, and deleting the student deletes it. The audit row the approve action writes holds ids and the approver's role only. It is a staff audit log, so it is kept for the audit-log period and outlives the approval.
 
+A staff account that approved students cannot be erased while those approvals exist, because each instructor approval must name its approver; removing such an account needs a decision about its approvals first.
+
 "Program exit" = the student's `offboardedAt` timestamp (set by the offboarding flow below). These durations are also recorded machine-readably in `config/retention-policy.json`, which `scripts/retention-purge.mjs` reads and a unit test (`src/lib/retention-purge.test.ts`) checks against this table so the two cannot silently drift apart.
 
 ### Why the four Match & Connect rows are modelled on `AuditLog`, not on "12 months after exit"

@@ -5,6 +5,7 @@
     {
       "key": "accountProfile",
       "label": "Account & profile (name, email, credentials, MFA, orientation approval)",
+      "note": "A staff account that approved students cannot be erased while those approvals exist, because each instructor approval must name its approver; removing such an account needs a decision about its approvals first.",
       "amount": 12,
       "unit": "months",
       "anchor": "after program exit",
