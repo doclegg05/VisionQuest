@@ -1,0 +1,79 @@
+// Pure parts of scripts/fs10-preflight.mjs: the count queries, which ones
+// need the FS10 table, and the output formatter. No database import here.
+
+import { isSelectOnly } from "./org-tree-preflight.mjs";
+
+export { isSelectOnly };
+
+const S = '"visionquest"';
+
+// Progression.state is JSON stored as text, written by JSON.stringify. A
+// read-only transaction cannot create the safe parser the backfill uses, so
+// the preflight matches the key in the text instead. For state the app wrote,
+// this finds the same students the backfill marks.
+const MARKED_COMPLETE = `EXISTS (SELECT 1 FROM ${S}."Progression" p WHERE p."studentId" = s."id" AND p."state" ~ '"orientationComplete"[[:space:]]*:[[:space:]]*true')`;
+
+const STUDENT = `s."role" = 'student'`;
+const ACTIVE_REAL = `${STUDENT} AND s."isActive" = true AND s."demoAccount" IS NULL`;
+
+// $1 is the text[] of required items an instructor must verify.
+const EVERY_INSTRUCTOR_ITEM_VERIFIED = `NOT EXISTS (SELECT 1 FROM unnest($1::text[]) AS item(id) WHERE NOT EXISTS (SELECT 1 FROM ${S}."OrientationProgress" op WHERE op."studentId" = s."id" AND op."itemId" = item.id AND op."verificationStatus" = 'verified'))`;
+
+/** Present only once migration 20261202120000 has run. */
+export const APPROVAL_TABLE_PRESENT_SQL = `SELECT (to_regclass('${S}."OrientationApproval"') IS NOT NULL) AS present`;
+
+/** Required checklist items, so the script can tell which need an instructor. Program content, no student data. */
+export const REQUIRED_ITEMS_SQL = `SELECT "id", "label" FROM ${S}."OrientationItem" WHERE "required" = true`;
+
+// Each query returns exactly one integer column named "n". SELECT only.
+// `needsApprovalTable` marks a count that reads the FS10 table or column;
+// `usesInstructorItems` marks one that takes the item ids as $1.
+export const PREFLIGHT_COUNTS = [
+  {
+    label: "students marked orientation complete",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${MARKED_COMPLETE}`,
+  },
+  {
+    label: "of those, students with every instructor-verified item verified",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND ${MARKED_COMPLETE} AND ${EVERY_INSTRUCTOR_ITEM_VERIFIED}`,
+    usesInstructorItems: true,
+  },
+  {
+    label: "active students not marked complete (locked when the gate ships)",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${ACTIVE_REAL} AND NOT ${MARKED_COMPLETE}`,
+  },
+  {
+    label: "demo students",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${STUDENT} AND s."demoAccount" = 'student'`,
+  },
+  {
+    label: "active students with no instructor",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${ACTIVE_REAL} AND NOT EXISTS (SELECT 1 FROM ${S}."StudentClassEnrollment" e JOIN ${S}."SpokesClassInstructor" ci ON ci."classId" = e."classId" WHERE e."studentId" = s."id" AND e."status" = 'active' AND e."archivedAt" IS NULL)`,
+  },
+  {
+    label: "student rows with the mirror set and no approval row (must be 0)",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE s."orientationApprovedAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${S}."OrientationApproval" a WHERE a."studentId" = s."id")`,
+    needsApprovalTable: true,
+  },
+];
+
+/** The ids of the required items an instructor must verify, by the app's own rule. */
+export function instructorItemIds(items, isVerificationRequired) {
+  return items.filter((item) => isVerificationRequired(item.label)).map((item) => item.id);
+}
+
+export const NOT_MIGRATED = "not available: migration 20261202120000_add_orientation_approval is not applied";
+
+/**
+ * Prints a label and a whole number per line, or the not-migrated sentence
+ * for a count that needs the FS10 table. Anything else is refused.
+ */
+export function formatCounts(rows) {
+  return rows
+    .map(({ label, n }) => {
+      if (n === null) return `${label}: ${NOT_MIGRATED}`;
+      if (!Number.isInteger(n) || n < 0) throw new Error(`Count for "${label}" is not a whole number`);
+      return `${label}: ${n}`;
+    })
+    .join("\n");
+}
