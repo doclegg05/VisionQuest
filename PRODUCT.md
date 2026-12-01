@@ -10,6 +10,6 @@ VisionQuest serves West Virginia SPOKES adults receiving TANF/SNAP support and t
 
 Make the existing student home dashboard-first: a canonical next action, recorded outcome summaries, durable personal and assigned tasks, appointments, alerts, and clear access to Sage. Learning, Ready-to-Work, employment, and education are distinct outcomes. Task completion, visits, XP, and AI suggestions are not verified program completion. Unknown provenance and unavailable data must remain explicit.
 
-Preserve the brand and `.impeccable.md`: Sora/Manrope, calm operational layout, neutral token-based surfaces, restrained green actions, accessible light/dark themes, plain language, keyboard access, and usable mobile controls. No additional design interview is needed.
+Preserve the brand and `.impeccable.md`: DM Serif Display and Outfit, calm operational layout, neutral token-based surfaces, restrained green actions, accessible light/dark themes, plain language, keyboard access, and usable mobile controls. No additional design interview is needed.
 
 SSE expansion, Credly integration, React Compiler and `use cache` are deferred. Education remains in existing planning workflows rather than a new parallel record system.
