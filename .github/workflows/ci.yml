@@ -238,7 +238,7 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
 
       - name: Run RLS integration tests
-        run: node scripts/ci/check-db-suite.mjs --min 308 -- npm run test:rls
+        run: node scripts/ci/check-db-suite.mjs --min 327 -- npm run test:rls
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
