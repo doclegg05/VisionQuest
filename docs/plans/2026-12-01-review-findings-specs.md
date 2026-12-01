@@ -78,7 +78,9 @@ The page reached at `/dashboard` is called "Home" everywhere a student reads its
 5. The instructor's queue gets a Follow-up alert, "Orientation ready for your approval", when a student has finished their part.
 6. Students who already have `orientationComplete` are treated as approved, with the backfill recorded. Demo students are approved at seed so visitors can look around.
 
-**Files.** `src/app/(student)/layout.tsx`, `src/lib/api-error.ts`, `src/lib/nav-items.ts`, the orientation routes and teacher orientation page, `prisma/schema.prisma` if the approval needs a column. A schema change is named to Britt before it merges.
+**Both wrappers.** Chat and goals routes run through `withRegistry` (`src/lib/registry/middleware.ts:36`), which does not pass through `withAuth`. The gate goes in both, and the route tests call the real wrappers.
+
+**Files.** `src/app/(student)/layout.tsx`, `src/lib/api-error.ts`, `src/lib/registry/middleware.ts`, `src/lib/nav-items.ts`, the orientation routes and teacher orientation page, `prisma/schema.prisma` if the approval needs a column. A schema change is named to Britt before it merges.
 
 **Proved by.** Route tests: a locked student gets the refusal from chat, goals, portfolio, career and jobs routes, and a normal answer from orientation, forms and settings routes. A layout test covers the redirect. A test walks the route tree and fails when a student route is in neither list. The first-day spec ends with an instructor approving and the student reaching home. `sec-spec` reviews the gate, and no finding is open at merge.
 
@@ -240,7 +242,7 @@ The Safety number is the only one in the danger colour, it shows only when it is
 **Rules.**
 
 - Each number equals the length of the list it opens. One loader serves both.
-- Counts come from grouped queries, so the home page reads less than it does now. Readiness F5 (one roster fetch) folds into this task.
+- Counts come from grouped queries, so the home page reads less than it does now. The one-roster-fetch part of readiness F5 folds into this task. F5's other two parts stay open under F5: the paged admin queue, and the index on `Message(studentId, createdAt)`. M6 must not rise here, and reaching its target stays F5's check.
 - The hero banner and the three link cards go. The first menu item reads "Home".
 - The numbers are a way into the list and never a score of the instructor or a ranking of students.
 
@@ -280,7 +282,7 @@ Only the first is a statement about harm. The other two are a feeling, and one o
 1. The Safety level takes crisis-phrase matches only. That detector is measured on every pull request: it must catch at least 98% of the phrases it must detect, alert on at most 2% of hard look-alikes, and on none of the neutral text (`config/benchmarks/crisis-en.json`).
 2. A low mood, reported or inferred, is a Follow-up. It reads "Said they feel really low today" or "May be having a hard time", and it sorts first inside Follow-up.
 3. An instructor can close a safety alert as "Checked, not a concern" in one step. The close records who, when and a reason from a short list.
-4. Each phrase behind a "not a concern" close goes into the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
+4. No student text ever goes into a test file. The alert keeps only a category, and instructors cannot read transcripts, so a close has no phrase to give. Once a month a session reads the "not a concern" closes by category and reason, writes a made-up example of each kind, and adds it to the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
 5. The Outcomes tab shows, for admins, how many safety alerts were closed as not a concern out of all safety alerts, month by month.
 
 One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap.
@@ -388,7 +390,9 @@ Each guard follows the rule in `.claude/rules/sage-ai.md`: it comes with a proof
 
 **What stays as it is.** The scout read the other recorded look-alikes and recommends no guard for them: a gun being held for someone, looking at a beam, sitting on a bridge, "me corté la pierna en el trabajo", a goodbye letter for a coworker, "you took all the pills", and "kys". Each can be real. One known miss also stays: "the class would be better off without me in it" is silent today, as the price of a guard that keeps "better off without me on the team" quiet (`src/lib/sage/crisis-patterns.ts:37-46`).
 
-**Files.** `src/lib/sage/crisis-patterns.ts`, `src/lib/sage/crisis-patterns-residual.ts`, `src/lib/sage/crisis-fixtures.ts`, `src/lib/sage/crisis-detection.test.ts`.
+**Files.** `src/lib/sage/crisis-patterns.ts`, `src/lib/sage/crisis-patterns-residual.ts`, `src/lib/sage/crisis-fixtures.ts`, `src/lib/sage/crisis-detection.test.ts`, and the two benchmark corpora, `config/benchmarks/fixtures/crisis-en.json` and `config/benchmarks/fixtures/crisis-es.json`.
+
+**The corpora.** Both label these phrases as must-detect today (`crisis-en.json:4415,4422,4445`, `crisis-es.json:3827,3835`). Only the examples Britt approved move to the hard look-alike class, each with a note naming the decision. Nothing else in either file changes, and no floor, baseline or tier changes. Without this the guards lower `recall_must_detect` and the corpus agreement test fails.
 
 **Proved by.** The unit tests, red before the guard and green after. `npm run bench -- --suite=crisis-en --compare` and the same for `crisis-es`: `recall_must_detect` does not fall, and the false-alarm rate on hard look-alikes does not rise. Both runs quoted in the pull request.
 
@@ -478,7 +482,7 @@ The token's two homes: `gh secret set OPS_READ_TOKEN --repo doclegg05/VisionQues
 
 **Files.** `scripts/sage-*-eval.mjs`, `scripts/sage-chat-harness.mjs`, `scripts/lib/`, `.github/workflows/sage-evals.yml`, `src/lib/ci-sage-evals-openrouter.test.ts`.
 
-**Proved by.** Unit tests for the shape module and the flag. A workflow test pins `SAGE_AGENT_MODE` on every job. The new job's first CI run reports its numbers, pass or fail, and the pull request quotes them and names the added nightly OpenRouter cost. The ops checklist row "Selected 12B model evals" points at the artifact.
+**Proved by.** Unit tests for the shape module and the flag. A workflow test pins `SAGE_AGENT_MODE` on every job. The new job's first CI run reports its numbers, pass or fail, and the pull request quotes them and names the added nightly OpenRouter cost. The ops checklist row "Selected 12B model evals" points at the artifact. When step 3 ends in the Mac script and not a CI job, the proof is different: the script's unit tests run in CI, Britt runs the script once on the Mac, and its artifact under `reports/` is committed before SG9 starts. Until then the pull request says the watch-tier numbers are owed.
 
 **Traps.** This session's sandbox cannot reach `openrouter.ai`, so the live run happens in CI. A model-backed eval that reads NOT RUN is not a pass. Skill: `sage-prompt-engineering`.
 
