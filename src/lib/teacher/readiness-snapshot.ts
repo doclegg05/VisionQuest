@@ -62,7 +62,6 @@ export function buildReadinessSnapshot(
     input.portfolioItemCount,
   );
 
-  state.orientationComplete = orientationComplete;
   state.certificationsEarned = resolvedCertificationsEarned;
   state.portfolioItemCount = resolvedPortfolioItemCount;
   state.bhagCompleted = input.bhagCompleted;

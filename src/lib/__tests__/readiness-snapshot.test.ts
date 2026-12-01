@@ -26,7 +26,9 @@ test("buildReadinessSnapshot reconciles DB-backed progress with stale progressio
 
   assert.equal(snapshot.orientationProgress.completed, 4);
   assert.equal(snapshot.orientationProgress.total, 4);
-  assert.equal(snapshot.state.orientationComplete, true);
+  // FS10: every item done is not "complete" until an instructor approves; only
+  // the stored flag (set at approval) counts.
+  assert.equal(snapshot.state.orientationComplete, false);
   assert.equal(snapshot.state.resumeCreated, true);
   assert.equal(snapshot.state.portfolioShared, true);
   assert.equal(snapshot.state.certificationsEarned, 3);
@@ -35,7 +37,7 @@ test("buildReadinessSnapshot reconciles DB-backed progress with stale progressio
 
   const expected = computeReadinessScore(
     {
-      orientationComplete: true,
+      orientationComplete: false,
       orientationProgress: { completed: 4, total: 4 },
       completedGoalLevels: ["weekly"],
       bhagCompleted: true,
@@ -50,6 +52,20 @@ test("buildReadinessSnapshot reconciles DB-backed progress with stale progressio
 
   assert.equal(snapshot.readiness.score, expected.score);
   assert.deepEqual(snapshot.readiness.breakdown, expected.breakdown);
+});
+
+test("buildReadinessSnapshot counts orientation complete once it is approved (FS10)", () => {
+  const approved = buildReadinessSnapshot({
+    progressionState: JSON.stringify({ completedGoalLevels: [], orientationComplete: true }),
+    orientationCompletedCount: 2,
+    orientationTotalCount: 4,
+    bhagCompleted: false,
+    certificationsEarned: 0,
+    portfolioItemCount: 0,
+    hasResume: false,
+    portfolioShared: false,
+  });
+  assert.equal(approved.state.orientationComplete, true);
 });
 
 test("buildReadinessSnapshot preserves higher progression counts when DB counts lag", () => {
