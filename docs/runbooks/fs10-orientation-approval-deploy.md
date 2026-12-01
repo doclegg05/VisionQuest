@@ -27,6 +27,7 @@ It only reads, in one read-only transaction, and prints counts. It never prints 
 | of those, students with every instructor-verified item verified | How many of those an instructor actually checked step by step. The rest were marked complete before instructor checks existed. |
 | expected demo rows | Demo students. Each gets a `demo` approval. |
 | active students not marked complete | Students who will be locked out of everything but orientation once the gate ships, until an instructor approves them. |
+| of those, students with every required step done | The students who will show up as "Orientation ready for your approval" on the first morning. Until an instructor approves them, they no longer count as orientation complete in reports. |
 | active students with no instructor | Students no instructor is assigned to. Their "ready for approval" alert goes to every active teacher instead. |
 | approval rows from the backfill, for demo students, from instructors, from seeds | Before the migrations these say "not available". After them, the backfill and demo lines should match the two expected lines above. |
 | student rows with the mirror set and no approval row | Must be 0 after the migrations. Anything else means the approval and the `Student` column disagree: stop and look. |

@@ -15,7 +15,7 @@ import {
 } from "./lib/fs10-preflight.mjs";
 
 test("every preflight statement is a single SELECT", () => {
-  assert.equal(PREFLIGHT_COUNTS.length, 10);
+  assert.equal(PREFLIGHT_COUNTS.length, 11);
   for (const sql of [APPROVAL_TABLE_PRESENT_SQL, REQUIRED_ITEMS_SQL, OWNER_CHECK_SQL, ...PREFLIGHT_COUNTS.map((c) => c.sql)]) {
     assert.ok(isSelectOnly(sql), sql);
   }
@@ -92,6 +92,13 @@ test("formatOwnerCheck prints yes or no and refuses anything else", () => {
   );
   assert.throws(() => formatOwnerCheck({ owner_is_runner: "t", runner_can_assign: true }));
   assert.throws(() => formatOwnerCheck(undefined));
+});
+
+test("counts the not-complete students who will be ready for approval on the first morning", () => {
+  const ready = PREFLIGHT_COUNTS.find((c) => /ready for approval on the first morning/.test(c.label));
+  assert.ok(ready);
+  assert.match(ready.sql, /NOT EXISTS \(SELECT 1 FROM "visionquest"\."OrientationItem" i WHERE i\."required" = true AND NOT EXISTS/);
+  assert.equal(Boolean(ready.needsApprovalTable), false);
 });
 
 test("the output says the marked-complete counts can run slightly high", () => {

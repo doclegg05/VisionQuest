@@ -22,6 +22,10 @@ const ACTIVE_REAL = `${STUDENT} AND s."isActive" = true AND s."demoAccount" IS N
 // $1 is the text[] of required items an instructor must verify.
 const EVERY_INSTRUCTOR_ITEM_VERIFIED = `NOT EXISTS (SELECT 1 FROM unnest($1::text[]) AS item(id) WHERE NOT EXISTS (SELECT 1 FROM ${S}."OrientationProgress" op WHERE op."studentId" = s."id" AND op."itemId" = item.id AND op."verificationStatus" = 'verified'))`;
 
+// Every required checklist item has a completed row for the student: the
+// approval rule (src/lib/orientation-approval-rule.ts).
+const EVERY_REQUIRED_ITEM_DONE = `NOT EXISTS (SELECT 1 FROM ${S}."OrientationItem" i WHERE i."required" = true AND NOT EXISTS (SELECT 1 FROM ${S}."OrientationProgress" op WHERE op."studentId" = s."id" AND op."itemId" = i."id" AND op."completed" = true))`;
+
 /** Present only once migration 20261202120000 has run. */
 export const APPROVAL_TABLE_PRESENT_SQL = `SELECT (to_regclass('${S}."OrientationApproval"') IS NOT NULL) AS present`;
 
@@ -64,6 +68,11 @@ export const PREFLIGHT_COUNTS = [
   {
     label: "active students not marked complete (locked when the gate ships)",
     sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${ACTIVE_REAL} AND NOT ${MARKED_COMPLETE}`,
+  },
+  {
+    label:
+      "of those, students with every required step done (ready for approval on the first morning; until approved they no longer count as complete in reports)",
+    sql: `SELECT count(*)::int AS n FROM ${S}."Student" s WHERE ${ACTIVE_REAL} AND NOT ${MARKED_COMPLETE} AND ${EVERY_REQUIRED_ITEM_DONE}`,
   },
   {
     label: "active students with no instructor",
