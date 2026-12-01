@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type RefObject } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle, Clock, NotePencil } from "@phosphor-icons/react";
 import { apiFetch } from "@/lib/api";
+import { isNearBottom } from "./log-scroll";
 import { goalCountsTowardPlan } from "@/lib/goals";
 import {
   GOAL_SECTION_LINKS,
@@ -56,9 +57,6 @@ const CARD_CLASSES = {
   waiting: "ml-11 mt-3 flex flex-col gap-3 rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-sage-mark-bg)] px-4 py-3 sm:flex-row sm:items-center",
   confirmed: "ml-11 mt-3 flex flex-col gap-3 rounded-2xl border border-[var(--chat-panel-border)] px-4 py-3 sm:flex-row sm:items-center",
 } as const;
-
-/** How close to the end of the conversation still counts as reading the newest message. */
-const BOTTOM_SLACK_PX = 48;
 
 /**
  * A goal's card kind. "Waiting" while proposed. "Confirmed" only once an
@@ -211,10 +209,8 @@ export async function withGoalsHeadStart<H>(
   return { history: loaded, late: true };
 }
 
-/** Whether the conversation is scrolled to its end, give or take a little. */
-export function isNearBottom(log: { scrollHeight: number; scrollTop: number; clientHeight: number }): boolean {
-  return log.scrollHeight - log.scrollTop - log.clientHeight <= BOTTOM_SLACK_PX;
-}
+/** Whether the conversation is scrolled to its end, give or take 48px; shared with the chat's own follow. */
+export { isNearBottom } from "./log-scroll";
 
 /**
  * Brings a card that lands after its reply into view only when the student was

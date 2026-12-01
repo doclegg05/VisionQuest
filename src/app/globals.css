@@ -558,6 +558,78 @@ select.theme-input::placeholder {
   isolation: isolate;
 }
 
+/*
+ * Chat pages on a phone (SH3). Below md, where the shell shows the phone tab bar, a page that
+ * holds ChatPageFrame's data-chat-page marker becomes a column exactly one dynamic viewport
+ * tall, and the chat grows into what is left of it (ChatPageFrame.tsx). The page then never
+ * scrolls while the browser toolbar shows or hides; when the content needs more room than that,
+ * <main> scrolls instead of cutting anything off. body and .app-frame drop their 100vh floor
+ * here, since 100vh is the tall viewport and would make the page scroll by the toolbar's height.
+ *
+ * These rules are unlayered on purpose: `.app-main` here must beat the layouts' `min-h-screen`
+ * utility, which lives in Tailwind's utilities layer, and any unlayered rule beats a layered one.
+ * Moving `.app-main` or this block into a layer would bring the 100vh floor back.
+ *
+ * The instructor demo guide would take most of a phone screen above the chat, so it gives way to
+ * its one-line form (data-demo-note in the teacher layout) there; the full guide shows on every
+ * other page.
+ *
+ * A browser without :has() (Firefox before 121, Chrome before 105) keeps the normal scrolling
+ * page, and the conversation gets a fixed minimum so it is never squeezed to its padding.
+ */
+@media (width < 48rem) {
+  @supports selector(:has(*)) {
+    body:has([data-chat-page]),
+    .app-frame:has([data-chat-page]) {
+      min-height: 100dvh;
+    }
+
+    /*
+     * Anything scrolled into view lands between the fixed bars, not under them. r is the root font size.
+     * Top bar: top-3 + py-3 + a 2.75rem row (bell h-11, Log out min-h-11) + 2px border = 5r + 2px
+     * (82px at 100%, 122px at 150%); padding 5.5rem + 2px leaves 0.5r (90px, 134px).
+     * Tab bar: pt-1.5 + pb-2 + 1px border + its row, the taller of a tab (py-2.5, 22px icon, gap,
+     * 1.083r label: 2.458r + 22px) and the Sage column (2.958r) = 3.333r + 23px (76.3px, 103px).
+     * The raised Sage circle reaches 4.458r up (71.3px, 107px). Padding is the larger of the two,
+     * rounded up, plus 0.75r: max(3.35rem + 23px, 4.5rem) + 0.75rem (88.6px at 100%, 126px at 150%),
+     * plus the safe area the tab bar adds under itself.
+     */
+    .app-main:has([data-chat-page]) {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-height: 100dvh;
+      scroll-padding-top: calc(5.5rem + 2px);
+      scroll-padding-bottom: calc(max(3.35rem + 23px, 4.5rem) + 0.75rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .app-main:has([data-chat-page]) > [data-demo-guide] {
+      display: none;
+    }
+
+    .app-main:has([data-chat-page]) > [data-demo-note] {
+      display: block;
+    }
+  }
+
+  @supports not selector(:has(*)) {
+    [data-chat-page] [role="log"] {
+      min-height: 20rem;
+    }
+
+    /*
+     * Here the document scrolls, and without :has() it cannot be told it holds a chat page, so the
+     * scroll padding above cannot be scoped to one. The same clearance goes on what gets scrolled
+     * into view instead: the message box area and its textarea, on chat pages only.
+     */
+    [data-chat-page] .chat-composer-area,
+    [data-chat-page] .chat-composer-area textarea {
+      scroll-margin-top: calc(5.5rem + 2px);
+      scroll-margin-bottom: calc(max(3.35rem + 23px, 4.5rem) + 0.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+}
+
 .app-frame::before {
   content: "";
   position: fixed;
