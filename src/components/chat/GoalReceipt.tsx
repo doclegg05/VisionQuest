@@ -96,7 +96,7 @@ interface GoalReceiptProps {
  */
 export function GoalReceipt({ section }: GoalReceiptProps) {
   return (
-    <div className="ml-11 mt-3 flex flex-col gap-3 rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-sidebar-bg)] px-4 py-3 sm:flex-row sm:items-center">
+    <div className="ml-11 mt-3 flex flex-col gap-3 rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-sage-mark-bg)] px-4 py-3 sm:flex-row sm:items-center">
       <p className="flex min-w-0 flex-1 items-start gap-2 text-sm leading-6 text-[var(--ink-strong)]">
         <NotePencil size={20} weight="bold" aria-hidden="true" className="mt-0.5 shrink-0" />
         <span>{GOAL_RECEIPT_TEXT}</span>

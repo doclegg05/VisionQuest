@@ -48,11 +48,16 @@ describe("the goal receipt card", () => {
   for (const theme of ["light", "dark"] as const) {
     it(`keeps its text and link border readable in ${theme}`, () => {
       const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
-      const ground = cssTokenValue(css, "--chat-sidebar-bg", theme);
+      const area = cssTokenValue(css, "--chat-area-bg", theme);
+      const tint = cssTokenValue(css, "--chat-sage-mark-bg", theme);
       const ink = cssTokenValue(css, "--ink-strong", theme);
-      assert.ok(ground && ink, "tokens are defined");
-      const text = contrastRatio(composite(parseColor(ink!), parseColor(ground!)), ground!);
-      assert.ok(text >= 4.5, `${theme} text: ${text.toFixed(2)}:1`);
+      assert.ok(area && tint && ink, "tokens are defined");
+      assert.match(renderToString(<GoalReceipt section="roadmap" />), /bg-\[var\(--chat-sage-mark-bg\)\]/);
+      // The card's tint over the chat background, so it reads as a card in both themes.
+      const card = composite(parseColor(tint!), parseColor(area!));
+      const text = contrastRatio(composite(parseColor(ink!), parseColor(card)), card);
+      assert.ok(text >= 4.5, `${theme} text and link border: ${text.toFixed(2)}:1`);
+      assert.ok(contrastRatio(card, area!) > 1, `${theme}: the card differs from the chat background`);
     });
   }
 });
