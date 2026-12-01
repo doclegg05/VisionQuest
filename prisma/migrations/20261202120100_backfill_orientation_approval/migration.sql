@@ -8,12 +8,17 @@
 --     The time is the earliest orientation_complete event, or now (UTC).
 --
 --   * Every demo student given a `demo` row is also marked complete in its
---     saved progression state (orientationComplete = true, the milestone an
---     approval saves), so demo students are approved and complete together.
---     State that does not parse, or is not a JSON object, is left alone, and
---     so is a student with no progression row: the preflight count "approval
---     rows whose student is not marked complete" reports them. The row's
---     version moves on, so an app writer holding the old one retries.
+--     saved progression state (orientationComplete = true), so demo students
+--     are approved and complete together. State that does not parse, or is
+--     not a JSON object, is one the app already reads as a fresh state, so it
+--     is replaced with a fresh complete one; a demo student with no
+--     progression row gets one, already complete. The preflight count
+--     "approval rows whose student is not marked complete" is then 0. A
+--     changed row's version moves on, so an app writer holding the old one
+--     retries; a new row starts at 0.
+--     For demo students this sets only the flag: no points, no Onboarded
+--     achievement and no orientation_complete event. That is acceptable for
+--     fictional accounts.
 --
 -- Demo rows go first so a demo student marked complete is recorded as demo.
 -- Both inserts skip students who already have a row, and the update skips
@@ -52,6 +57,23 @@ WHERE a."studentId" = p."studentId"
   AND a."source" = 'demo'
   AND jsonb_typeof(pg_temp.fs10_state_jsonb(p."state")) = 'object'
   AND (pg_temp.fs10_state_jsonb(p."state") -> 'orientationComplete') IS DISTINCT FROM 'true'::jsonb;
+
+-- Demo students whose saved state does not parse or is not an object: the app
+-- already reads that as a fresh state, so replace it with a fresh complete one.
+UPDATE "visionquest"."Progression" p
+SET "state" = '{"orientationComplete":true}',
+    "version" = p."version" + 1
+FROM "visionquest"."OrientationApproval" a
+WHERE a."studentId" = p."studentId"
+  AND a."source" = 'demo'
+  AND jsonb_typeof(pg_temp.fs10_state_jsonb(p."state")) IS DISTINCT FROM 'object';
+
+-- Demo students with no progression row get one, already complete.
+INSERT INTO "visionquest"."Progression" ("id", "studentId", "state", "version")
+SELECT 'pg_' || replace(gen_random_uuid()::text, '-', ''), a."studentId", '{"orientationComplete":true}', 0
+FROM "visionquest"."OrientationApproval" a
+WHERE a."source" = 'demo'
+ON CONFLICT ("studentId") DO NOTHING;
 
 INSERT INTO "visionquest"."OrientationApproval" ("id", "studentId", "approvedById", "source", "approvedAt")
 SELECT

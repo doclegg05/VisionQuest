@@ -3,7 +3,7 @@
 FS10 adds the record of an instructor approving a student's orientation. The deploy runs two database migrations:
 
 - `20261202120000_add_orientation_approval` adds the `OrientationApproval` table, a new column on `Student`, and the triggers and policies that guard them.
-- `20261202120100_backfill_orientation_approval` gives every student already marked complete a `backfill` approval, and every existing demo student a `demo` approval. It also marks each of those demo students complete in their saved progress, so they are approved and complete together.
+- `20261202120100_backfill_orientation_approval` gives every student already marked complete a `backfill` approval, and every existing demo student a `demo` approval. It also marks each of those demo students complete in their saved progress, so they are approved and complete together. A demo student whose saved progress could not be read, or who had none, gets fresh progress that says complete. For demo students only the completion flag is set: no points, no Onboarded badge. They are fictional accounts.
 
 Render runs both when the new build starts (`npm run prisma:migrate:deploy` in `render.yaml`).
 
@@ -25,7 +25,7 @@ The script reads one file: `.env.local` at the root of the checkout it runs from
 ADMIN_DATABASE_URL=
 ```
 
-If the same file also has a `DIRECT_URL=` line, the script runs its migration-owner check through that connection as well, and prints those two lines under their own label. Render migrates with `DIRECT_URL`, so put the `DIRECT_URL` value Render uses there.
+If the same file also has a `DIRECT_URL=` line, the script runs its migration-owner check through that connection as well, and prints those two lines under their own label. Render migrates with `DIRECT_URL`, so put the `DIRECT_URL` value Render uses there. The `DIRECT_URL` lines describe Render only when the `DIRECT_URL=` line in the checkout's `.env.local` is Render's own value; otherwise treat those lines as unknown.
 
 It only reads, in read-only transactions, and prints counts. It never prints a name, an email, an id or a connection string. What each line means:
 
@@ -38,7 +38,7 @@ It only reads, in read-only transactions, and prints counts. It never prints a n
 | of those, students with every required step done | The students who will show up as "Orientation ready for your approval" on the first morning. Until an instructor approves them, they no longer count as orientation complete in reports. |
 | active students with no instructor | Students no instructor is assigned to. Their "ready for approval" alert goes to every active teacher instead. |
 | approval rows from the backfill, for demo students, from instructors, from seeds | Before the migrations these say "not available". After them, the backfill and demo lines should match the two expected lines above. |
-| approval rows whose student is not marked complete | Must be 0 after the migrations. A demo student whose saved progress could not be read, or who has none, is counted here: an approval without the milestone shows "Orientation approval did not finish" to instructors. Stop and look. |
+| approval rows whose student is not marked complete | Must be 0 after the migrations. Anything else means an approval without the milestone, which shows "Orientation approval did not finish" to instructors. Stop and look. |
 | student rows with the mirror set and no approval row | Must be 0 after the migrations. Anything else means the approval and the `Student` column disagree: stop and look. |
 | migration owner, through ADMIN_DATABASE_URL | The connection the counts used. |
 | migration owner, through DIRECT_URL | The connection the deploy migrates with. At least one of these two lines must say yes, or the first migration fails when it sets its function's owner. If it says "not checked", add the `DIRECT_URL=` line to `.env.local` and run the preflight again. |

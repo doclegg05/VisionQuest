@@ -555,8 +555,17 @@ if (!SHOULD_RUN) {
           orderBy: { studentId: "asc" },
           select: { studentId: true, state: true, version: true },
         });
+      // The preflight's count, whole database: other suites' rows may share it.
       const notMarkedComplete = async (tx: Tx) =>
         (await tx.$queryRawUnsafe<Array<{ n: number }>>(NOT_MARKED_COMPLETE_SQL as string))[0].n;
+      // The same predicate over this file's own students only.
+      const notMarkedCompleteHere = async (tx: Tx) =>
+        (
+          await tx.$queryRawUnsafe<Array<{ n: number }>>(
+            `${NOT_MARKED_COMPLETE_SQL as string} AND a."studentId" = ANY($1::text[])`,
+            Object.values(ids),
+          )
+        )[0].n;
       await assert.rejects(
         db.$transaction(async (tx) => {
           const before = await progressions(tx);
@@ -582,13 +591,27 @@ if (!SHOULD_RUN) {
           const was = (key: string) => before.find((row) => row.studentId === ids[key]);
           assert.deepEqual(JSON.parse(state("demo")!.state), { orientationComplete: true, xp: 10 });
           assert.equal(state("demo")!.version, was("demo")!.version + 1);
-          for (const untouched of ["demoComplete", "demoBadJson", "demoArray", "complete", "notComplete", "stringTrue", "badJson", "teacher"]) {
+          for (const untouched of ["demoComplete", "complete", "notComplete", "stringTrue", "badJson", "teacher"]) {
             assert.deepEqual(state(untouched), was(untouched), `${untouched}'s progression changed`);
           }
 
-          // Left for the preflight to report: demo students whose state the
-          // backfill cannot mark (unparseable, not an object, or no row).
-          assert.equal(await notMarkedComplete(tx), notCompleteBefore + 3);
+          // A demo state the app reads as fresh (unparseable or not an
+          // object) is replaced with a fresh complete one, version moved on;
+          // a demo student with no row gets one at version 0.
+          for (const replaced of ["demoBadJson", "demoArray"]) {
+            assert.deepEqual(JSON.parse(state(replaced)!.state), { orientationComplete: true }, replaced);
+            assert.equal(state(replaced)!.version, was(replaced)!.version + 1, replaced);
+          }
+          assert.equal(was("demoNoProgression"), undefined);
+          assert.deepEqual(JSON.parse(state("demoNoProgression")!.state), { orientationComplete: true });
+          assert.equal(state("demoNoProgression")!.version, 0);
+
+          // Every approval this file's students got is on a student marked
+          // complete, so the preflight's "must be 0" holds for them. Other
+          // suites' rows can sit in the whole-database count, so it is held
+          // only to "no more than before".
+          assert.equal(await notMarkedCompleteHere(tx), 0);
+          assert.ok(await notMarkedComplete(tx) <= notCompleteBefore);
 
           const bySource = Object.fromEntries(first.map((row) => [row.studentId, row]));
           assert.deepEqual(

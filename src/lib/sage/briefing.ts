@@ -29,9 +29,6 @@ import type { AIProvider } from "@/lib/ai/types";
 import { logger } from "@/lib/logger";
 import { assembleStudentContextBundle } from "@/lib/sage/context-bundle";
 import { sanitizeForPrompt } from "@/lib/sage/system-prompts";
-
-/** FS10: the instructor's orientation approval alert, kept out of the student's briefing. */
-const BRIEFING_EXCLUDED_ALERT_TYPE = "orientation_ready_for_approval";
 import { logSageAction } from "@/lib/sage/audit";
 import { agentMode } from "@/lib/sage/agent/flags";
 import { runHeadlessReadonlyTurn } from "@/lib/sage/agent/headless";
@@ -42,6 +39,9 @@ import {
   type PanelSpec,
 } from "@/lib/sage/panel-spec";
 import { studentLogKey } from "@/lib/log-keys";
+
+/** FS10: the instructor's orientation approval alert, kept out of the student's briefing. */
+const BRIEFING_EXCLUDED_ALERT_TYPE = "orientation_ready_for_approval";
 
 export function isAutopilotEnabled(): boolean {
   return process.env.SAGE_AUTOPILOT_ENABLED === "true" && agentMode() !== "off";
