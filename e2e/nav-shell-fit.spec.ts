@@ -285,6 +285,39 @@ for (const [width, textScale] of WHOLE_TITLE_ROWS) {
   });
 }
 
+// One tap on the phone bar's Log out, with the request held open and then failed.
+test("phone top bar: Log out shows Logging out… in place, then a failure that Dismiss puts away", async ({ page }) => {
+  await open(page, { width: 375, height: 800, role: "student", path: "/chat" });
+  const bar = page.locator(".app-mobile-topbar");
+  const logout = bar.getByRole("button", { name: /^Log(ging)? out/ });
+  const before = await measureTopBar(page);
+
+  await logout.click();
+  await expect(logout).toHaveText("Logging out…");
+  await expect(logout).toBeDisabled();
+  const label = await logout.evaluate((el) => ({ fitsWide: el.scrollWidth <= el.clientWidth, fitsTall: el.scrollHeight <= el.clientHeight }));
+  expect(label, "Logging out… fits inside the pill").toEqual({ fitsWide: true, fitsTall: true });
+  const during = await measureTopBar(page);
+  expect(during.bar.right - during.bar.left, "the bar keeps its width").toBeCloseTo(before.bar.right - before.bar.left, 0);
+  expect(during.logout.box.right - during.logout.box.left, "the pill keeps its width").toBeCloseTo(before.logout.box.right - before.logout.box.left, 0);
+  expect(during.wordmark, "the title box does not move").toEqual(before.wordmark);
+
+  await page.evaluate(() => window.__logoutRequest?.answer(500));
+  const notice = page.getByRole("alert");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("We couldn't log you out. Please try again.");
+  await expect(logout).toHaveText("Log out");
+  const noticeBox = await notice.boundingBox();
+  const logoutBox = await logout.boundingBox();
+  expect(noticeBox && logoutBox, "both boxes measured").toBeTruthy();
+  expect(noticeBox!.y, "the notice sits below the bar").toBeGreaterThanOrEqual(during.bar.bottom);
+  expect(noticeBox!.y >= logoutBox!.y + logoutBox!.height || noticeBox!.y + noticeBox!.height <= logoutBox!.y, "the notice does not cover Log out").toBe(true);
+
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(logout).toBeFocused();
+});
+
 interface SidebarMeasure {
   aside: Box;
   nav: Box;

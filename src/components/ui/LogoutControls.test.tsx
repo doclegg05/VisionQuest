@@ -2,7 +2,16 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
 
-import { LOGOUT_ERROR_MESSAGE, logoutNoticeFor, runLogout, type LogoutFailure } from "./logout";
+import {
+  LOGOUT_ERROR_MESSAGE,
+  LOGOUT_TIMEOUT_MS,
+  dismissLogoutFailure,
+  failureAfterRoute,
+  logoutNoticeFor,
+  requestLogout,
+  runLogout,
+  type LogoutFailure,
+} from "./logout";
 import { LogoutButton, LogoutErrorNotice, SignedInAs } from "./LogoutControls";
 
 /**
@@ -105,6 +114,71 @@ describe("logoutNoticeFor", () => {
 
   it("shows nothing without a failure", () => {
     assert.equal(logoutNoticeFor(null, "page", "/goals"), null);
+  });
+});
+
+describe("failureAfterRoute", () => {
+  const failure: LogoutFailure = { message: LOGOUT_ERROR_MESSAGE, path: "/goals", place: "sheet" };
+
+  it("drops a failure for good once the route changes, so it does not come back", () => {
+    const away = failureAfterRoute({ failure, path: "/goals" }, "/learning");
+    const back = failureAfterRoute(away, "/goals");
+    assert.equal(away.failure, null, "cleared, not only hidden");
+    assert.equal(logoutNoticeFor(back.failure, "sheet", "/goals"), null, "returning to the page shows nothing");
+  });
+
+  it("keeps the failure while the route stays the same", () => {
+    const same = failureAfterRoute({ failure, path: "/goals" }, "/goals");
+    assert.equal(same.failure, failure);
+  });
+});
+
+describe("requestLogout", () => {
+  it("waits 10 seconds by default", () => {
+    assert.equal(LOGOUT_TIMEOUT_MS, 10_000);
+  });
+
+  it("sends the same request as before, with a signal that can end it", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    await requestLogout(async (url, init) => {
+      seen.push({ url: String(url), init });
+      return new Response(null, { status: 200 });
+    });
+    assert.equal(seen[0].url, "/api/auth/session");
+    assert.equal(seen[0].init?.method, "DELETE");
+    assert.ok(seen[0].init?.signal instanceof AbortSignal);
+  });
+
+  it("gives up on a hung request, so Logging out… does not stay up", { timeout: 2000 }, async () => {
+    // AbortSignal.timeout's timer is unref'd; hold a ref'd one so the test waits for it.
+    const keepAlive = setTimeout(() => {}, 2000);
+    try {
+      const hangingFetch = (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      const { calls, deps } = harness(() => requestLogout(hangingFetch, 20));
+      assert.equal(await runLogout(deps), "failed");
+      assert.equal(calls.errors.at(-1), LOGOUT_ERROR_MESSAGE);
+      assert.equal(calls.pending.at(-1), false);
+      assert.equal(deps.inFlight.current, false);
+    } finally {
+      clearTimeout(keepAlive);
+    }
+  });
+});
+
+describe("dismissLogoutFailure", () => {
+  it("clears the failure, then puts focus back on the Log out button that was tapped", () => {
+    const order: string[] = [];
+    dismissLogoutFailure(() => order.push("clear"), { focus: () => order.push("focus") });
+    assert.deepEqual(order, ["clear", "focus"]);
+  });
+
+  it("still clears when no button was recorded", () => {
+    const order: string[] = [];
+    dismissLogoutFailure(() => order.push("clear"), null);
+    assert.deepEqual(order, ["clear"]);
   });
 });
 
