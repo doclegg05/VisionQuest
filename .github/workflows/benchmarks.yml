@@ -455,17 +455,24 @@ jobs:
               );
             }
 
-  # MON1: a failed scheduled or dispatched run opens one `monitor-red` issue,
-  # or comments on the open one; a passing run closes it
-  # (scripts/ci/monitor-issue.mjs). A job of its own so it sees every other
-  # job's result, including the results-PR step in commit-results, and still
-  # runs after a timeout. Its issue is separate from the "Benchmark
-  # regression" issue above, which only covers floor breaches.
+  # MON1: a failed or cancelled scheduled or dispatched run on main opens one
+  # `monitor-red` issue, comments on the open one at most every
+  # MONITOR_COMMENT_MIN_HOURS, or reopens one closed in the last 7 days; a
+  # passing run closes it (scripts/ci/monitor-issue.mjs). A job of its own so
+  # it sees every other job's result, including the results-PR step in
+  # commit-results, keeps its issue apart from the "Benchmark regression" issue
+  # above (floor breaches only), and still runs after a timeout.
+  # continue-on-error: a broken monitor shows failed without changing the
+  # run's result. concurrency: two red runs cannot both open an issue.
   monitor:
     needs: [benchmarks, commit-results]
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    continue-on-error: true
+    concurrency:
+      group: monitor-${{ github.workflow }}
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -481,3 +488,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MONITOR_RESULTS: ${{ join(needs.*.result, ',') }}
+          MONITOR_COMMENT_MIN_HOURS: "6"
