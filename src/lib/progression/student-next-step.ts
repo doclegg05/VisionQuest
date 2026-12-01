@@ -10,6 +10,12 @@ import {
   fetchStudentReadinessData,
   type StudentReadinessData,
 } from "./fetch-readiness-data";
+import {
+  GOAL_SECTION_LINKS,
+  INSTRUCTOR_GOAL_REVIEW,
+  goalSectionForLevel,
+  type GoalSection,
+} from "./goal-review";
 
 export type PathStepKey =
   | "orientation"
@@ -26,8 +32,9 @@ export type PathStepStatus = "locked" | "available" | "active" | "complete" | "b
 /**
  * The Goals page section that holds a proposed goal: the Big Vision block for
  * a Big Vision (level "bhag"), the goal list ("My Goal Roadmap") for any other.
+ * Defined in ./goal-review, which the chat's goal receipt also reads.
  */
-export type GoalSection = "bigVision" | "roadmap";
+export type { GoalSection };
 
 export interface PathStep {
   key: PathStepKey;
@@ -120,19 +127,6 @@ export interface StudentNextStepSignals {
  * instructor for a manual review.
  */
 export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
-
-/**
- * What the instructor does with a goal Sage wrote down. One constant, so the
- * card title and the Goal step text always use the same verb (the owner may
- * change "check" to "look over" later).
- */
-const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
-
-/** Each section's anchor on the Goals page (ids in GoalsPageClient). */
-const GOAL_SECTION_LINKS: Record<GoalSection, string> = {
-  bigVision: "/goals#big-vision",
-  roadmap: "/goals#goal-roadmap",
-};
 
 interface WaitingCopy {
   title: string;
@@ -426,9 +420,6 @@ export interface GoalCounts {
   proposedGoalSection: GoalSection | null;
 }
 
-/** The Big Vision's level (GOAL_LEVELS in src/lib/goals.ts). */
-const BIG_VISION_LEVEL = "bhag";
-
 const PLANNING_STATUS_SET: ReadonlySet<string> = new Set(GOAL_PLANNING_STATUSES);
 
 /**
@@ -442,7 +433,7 @@ export function goalCountsFromGroups(rows: readonly GoalGroupRow[]): GoalCounts 
     const n = row._count._all;
     if (row.status === "proposed") {
       const section: GoalSection =
-        row.level === BIG_VISION_LEVEL || counts.proposedGoalSection === "bigVision" ? "bigVision" : "roadmap";
+        goalSectionForLevel(row.level) === "bigVision" || counts.proposedGoalSection === "bigVision" ? "bigVision" : "roadmap";
       return { ...counts, proposedGoalCount: counts.proposedGoalCount + n, proposedGoalSection: section };
     }
     if (!PLANNING_STATUS_SET.has(row.status)) return counts;
