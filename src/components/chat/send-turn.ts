@@ -23,6 +23,28 @@ interface TurnResult {
   failedTurn: FailedTurn | null;
 }
 
+interface FinishedTurnInput extends Omit<TurnResultInput, "id"> {
+  /** The clock, for the local id a reply gets when the stream named no saved one. */
+  now: number;
+}
+
+interface FinishedTurn extends TurnResult {
+  /** The saved reply id to check goals against (FS4), or null: no check without one. */
+  goalCheckFor: string | null;
+}
+
+/**
+ * A finished stream's reply under the id the server saved it with, which a
+ * goal's sourceMessageId names, and the id the goal check asks about. Without
+ * a saved id the reply gets a local one and no check runs, since no goal can
+ * name a reply that was never saved under that id.
+ */
+export function finishedTurn({ result, now, ...rest }: FinishedTurnInput): FinishedTurn {
+  const savedId = result.assistantMessageId ?? null;
+  const shown = turnResultMessages({ result, id: savedId ?? `msg-${now}`, ...rest });
+  return { ...shown, goalCheckFor: savedId };
+}
+
 /** The reply a stream leaves, with Try again when it ended early or empty. */
 export function turnResultMessages({ result, id, savedUserMessageId, crisisBlock }: TurnResultInput): TurnResult {
   const outcome = resolveStreamOutcome(result.completed, result.content);

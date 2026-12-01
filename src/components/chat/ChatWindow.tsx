@@ -13,6 +13,10 @@ import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
 import BrandLockup from "@/components/ui/BrandLockup";
 import { StarterChips } from "./StarterChips";
+import {
+  GoalReceipt, createReceiptReadGuard, loadGoalsForReceipts, receiptForMessage, showsGoalReceipts,
+  startReceiptRead, useScrollToNewReceipts, withGoalsHeadStart, type GoalReceipts,
+} from "./GoalReceipt";
 import type { ChatRole } from "@/lib/chat/commands";
 import { prepareRetry } from "@/lib/chat/send-outcome";
 import { readChatStream, formatToolName, type AgentEventItem } from "./chat-stream";
@@ -20,11 +24,11 @@ import { FailedReplyActions, PROGRAM_SETUP_HREF } from "./FailedReplyActions";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { STAGE_OPENERS } from "@/lib/chat/stage-openers";
 import { determineStage } from "@/lib/sage/stage";
-import { startGoalPolling } from "./goal-polling";
+import { startGoalChecks } from "./goal-polling";
 import { runExclusive, shouldFocusRetry, type ChatMessage, type FailedTurn } from "./failed-turn";
 import { useSendAbort } from "./send-abort";
-import { fetchGoalCount, postChatMessage, startOptimisticGreeting } from "./send-request";
-import { messagesAfterSendError, turnResultMessages } from "./send-turn";
+import { postChatMessage, startOptimisticGreeting } from "./send-request";
+import { finishedTurn, messagesAfterSendError } from "./send-turn";
 import { createTurnRecorder, type SentSoFar } from "./turn-recorder";
 import { logBusy, showsCannedOpener, startSlowReplyTimer, startStalledReplyTimer } from "./wait-and-stop";
 
@@ -191,7 +195,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const [streamingEvents, setStreamingEvents] = useState<AgentEventItem[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
-  const [goalToast, setGoalToast] = useState<string | null>(null);
+  /** FS4: each goal card, by the saved reply it follows; set only through a guarded read. */
+  const [goalReceipts, setGoalReceipts] = useState<GoalReceipts>({});
+  const receiptGuardRef = useRef(createReceiptReadGuard());
+  /** FS4: begins one goals read; the guard drops it if a newer read or another conversation wins. */
+  const beginGoalsRead = useCallback(() => startReceiptRead(receiptGuardRef.current, setGoalReceipts), []);
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
   const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
   /**
@@ -201,6 +209,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
    */
   const [optimisticGreeting, setOptimisticGreeting] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const cancelGoalPollRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(false);
   const greetingGenerationRef = useRef(0);
@@ -231,12 +240,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     };
   }, []);
 
-  useEffect(() => {
-    if (!goalToast) return;
-    const timer = setTimeout(() => setGoalToast(null), 4000);
-    return () => clearTimeout(timer);
-  }, [goalToast]);
-
   // The wait words at five seconds, then at two minutes that Stop works (E7); per send.
   useEffect(() => {
     if (!waitingForWord) return;
@@ -259,7 +262,14 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
 
   const loadConversationById = useCallback(async (id: string) => {
     try {
-      const res = await apiFetch(`/api/chat/history?conversationId=${id}`);
+      // FS4: goals in time render with the history, so they are not read out again; late ones follow.
+      receiptGuardRef.current.changeView();
+      const applyGoals = beginGoalsRead();
+      const goals = showsGoalReceipts(role) ? loadGoalsForReceipts() : Promise.resolve([]);
+      const loaded = await withGoalsHeadStart(
+        apiFetch(`/api/chat/history?conversationId=${id}`), goals, applyGoals,
+      );
+      const res = loaded.history;
       if (res.ok) {
         const data = await res.json();
         setConversationId(id);
@@ -270,17 +280,19 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             content: m.content,
           }))
         );
+        if (!loaded.late) applyGoals(loaded.goals);
         setFailedTurn(null);
       }
     } catch (err) {
       console.error("Failed to load conversation:", err instanceof Error ? err.message : "Unknown error");
     }
     setShowSidebar(false);
-  }, []);
+  }, [role, beginGoalsRead]);
 
   useEffect(() => {
     scrollToBottom();
   }, [messages, streamingContent, streamingEvents, scrollToBottom]);
+  useScrollToNewReceipts(logRef, goalReceipts, scrollToBottom);
 
   useEffect(() => {
     async function loadActiveConversation() {
@@ -342,6 +354,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, []);
 
   const startNewChat = () => {
+    receiptGuardRef.current.changeView();
     greetingGenerationRef.current++;
     setConversationId(null);
     setMessages([]);
@@ -352,21 +365,13 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     setShowSidebar(false);
   };
 
-  const pollForGoals = useCallback((prevGoalCount: number) => {
+  /** FS4: after a reply, rebuild every goal card from the student's goals, with the reload's rule. */
+  const checkGoalsAfterReply = useCallback((replyId: string | null) => {
     cancelGoalPollRef.current?.();
     // A chat response may finish after navigation has already unmounted us.
-    if (!mountedRef.current) return;
-    cancelGoalPollRef.current = startGoalPolling(prevGoalCount, (level) => {
-      const levelLabels: Record<string, string> = {
-        bhag: "Big Hairy Audacious Goal",
-        monthly: "Monthly Goal",
-        weekly: "Weekly Goal",
-        daily: "Daily Goal",
-        task: "Action Task",
-      };
-      setGoalToast(`${levelLabels[level] || level} captured!`);
-    });
-  }, []);
+    if (!mountedRef.current || !replyId || !showsGoalReceipts(role)) return;
+    cancelGoalPollRef.current = startGoalChecks(replyId, beginGoalsRead);
+  }, [role, beginGoalsRead]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
@@ -447,7 +452,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const handleSend = useCallback(
     async (text: string, attachmentIds?: string[], retry?: { retryOf: string | null }) => {
       beginTurnDisplay(text, Boolean(retry));
-      const prevGoalCountPromise = fetchGoalCount();
       const noteConversation = makeConversationNoter();
       // Outside the try, so the catch knows what streamed in before a Stop or failure.
       const turn = createTurnRecorder({
@@ -469,8 +473,9 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
         });
         const result = await readChatStream(res, turn.handlers);
         const { savedUserMessageId, crisisBlock } = turn.sent();
-        showTurnResult(turnResultMessages({ result, id: `msg-${Date.now()}`, savedUserMessageId, crisisBlock }));
-        pollForGoals(await prevGoalCountPromise);
+        const finished = finishedTurn({ result, savedUserMessageId, crisisBlock, now: Date.now() });
+        showTurnResult(finished);
+        checkGoalsAfterReply(finished.goalCheckFor);
         setTimeout(() => checkProgression(), 2000); // XP, achievement and level changes
       } catch (err) {
         showSendFailure(err, turn.sent(), text, noteConversation);
@@ -481,7 +486,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     },
     [
       conversationId,
-      pollForGoals,
+      checkGoalsAfterReply,
       checkProgression,
       searchParams,
       defaultStage,
@@ -582,7 +587,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </Link>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
+        <div ref={logRef} className="flex-1 overflow-y-auto px-4 py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
           <div className="mx-auto max-w-3xl space-y-5">
             {messages.length === 0 && !isLoading && (
               <div className="mt-16 text-center text-[var(--ink-muted)]">
@@ -613,6 +618,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                   textId={failedTurn?.messageId === msg.id ? `failed-text-${msg.id}` : undefined}
                 />
                 {msg.events?.length ? <AgentEventList events={msg.events} /> : null}
+                <GoalReceipt receipt={receiptForMessage(goalReceipts, msg)} />
                 {failedTurn?.messageId === msg.id && (
                   <FailedReplyActions
                     retryRef={retryButtonRef}
@@ -649,15 +655,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             <div ref={messagesEndRef} />
           </div>
         </div>
-
-        {goalToast && (
-          <div className="absolute left-1/2 top-4 z-50 -translate-x-1/2" role="alert">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--toast-celebration-border)] bg-[var(--toast-celebration-bg)] px-4 py-2 text-sm font-semibold text-[var(--toast-celebration-text)] shadow-sm">
-              <CheckCircle size={16} weight="bold" aria-hidden="true" />
-              <span>{goalToast} · +50 XP</span>
-            </div>
-          </div>
-        )}
 
         <ChatInput
           onSend={handleSend}
