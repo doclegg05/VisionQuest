@@ -129,6 +129,16 @@ describe("the tour on screen", () => {
     assert.equal(buttonNamed(html, "Start orientation"), undefined);
   });
 
+  it("says on every stop where to find the tour again", () => {
+    for (let index = 0; index < COUNT; index += 1) {
+      assert.ok(renderPanel(index).includes("You can see this tour again on the Help page."), `stop ${index + 1}`);
+    }
+  });
+
+  it("hides the visible count from screen readers, since the heading carries it", () => {
+    assert.match(renderPanel(0), new RegExp(`<p aria-hidden="true"[^>]*>Step 1 of ${COUNT}</p>`));
+  });
+
   it("greets the student by name", () => {
     const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
     assert.ok(html.includes("Ana"));
@@ -192,6 +202,7 @@ describe("a failed save names the control that started it", () => {
     const skip = buttonNamed(html, "Skip the tour");
     assert.ok(skip, "Skip is offered again");
     assert.doesNotMatch(skip.attrs, /\sdisabled=""/);
+    assert.doesNotMatch(skip.attrs, /aria-disabled="true"/);
   });
 
   it("after Start orientation, the alert says to tap Start orientation again", () => {
@@ -200,38 +211,64 @@ describe("a failed save names the control that started it", () => {
     const start = buttonNamed(html, "Start orientation");
     assert.ok(start, "the student can try again");
     assert.doesNotMatch(start.attrs, /\sdisabled=""/);
+    assert.doesNotMatch(start.attrs, /aria-disabled="true"/);
   });
 });
 
 describe("while the save is in flight", () => {
-  it("Skip the tour itself reads Saving..., and Next waits", () => {
+  it("Skip the tour itself reads Saving... and keeps focus, and Next waits", () => {
     const html = renderPanel(0, { status: "saving", source: "leave" });
     const skip = buttonNamed(html, "Saving...");
     assert.ok(skip, "the control that started the save says so");
-    assert.match(skip.attrs, /\sdisabled=""/);
+    // aria-disabled, not disabled: a disabled button drops keyboard focus to
+    // the page body, so after a failure a keyboard user would start again
+    // from the top.
+    assert.match(skip.attrs, /aria-disabled="true"/);
+    assert.doesNotMatch(skip.attrs, /\sdisabled=""/);
     assert.match(skip.attrs, /aria-busy="true"/);
     assert.match(buttonNamed(html, "Next")?.attrs ?? "", /\sdisabled=""/);
   });
 
-  it("the closing button reads Saving... and is disabled", () => {
+  it("the closing button reads Saving... and keeps focus", () => {
     const html = renderPanel(LAST, { status: "saving", source: "finish" });
     const start = buttonNamed(html, "Saving...");
     assert.ok(start);
-    assert.match(start.attrs, /\sdisabled=""/);
+    assert.match(start.attrs, /aria-disabled="true"/);
+    assert.doesNotMatch(start.attrs, /\sdisabled=""/);
     assert.match(start.attrs, /aria-busy="true"/);
+  });
+
+  it("a replay's ways out are never disabled, since a replay saves nothing", () => {
+    for (const html of [renderPanel(0, { mode: "again" }), renderPanel(LAST, { mode: "again" })]) {
+      for (const name of ["Close the tour", "Done"]) {
+        const button = buttonNamed(html, name);
+        if (!button) continue;
+        assert.doesNotMatch(button.attrs, /\sdisabled=""|aria-disabled="true"/);
+      }
+    }
+  });
+
+  it("once saved, the control that started it reads Opening orientation...", () => {
+    assert.ok(buttonNamed(renderPanel(LAST, { status: "saved", source: "finish" }), "Opening orientation..."));
+    const fromSkip = renderPanel(1, { status: "saved", source: "leave" });
+    assert.ok(buttonNamed(fromSkip, "Opening orientation..."));
+    assert.equal(buttonNamed(fromSkip, "Saving..."), undefined);
   });
 
   it("keeps the main button at full colour, so Saving... stays readable", () => {
     for (const html of [renderPanel(LAST, { status: "saving", source: "finish" }), renderPanel(0)]) {
       for (const button of buttons(html).filter((b) => b.attrs.includes("primary-button"))) {
-        assert.doesNotMatch(button.attrs, /disabled:opacity/, `"${button.text}" fades when disabled`);
-        assert.match(button.attrs, /disabled:cursor-wait/);
+        assert.doesNotMatch(button.attrs, /opacity/, `"${button.text}" fades while busy`);
+        assert.match(button.attrs, /cursor-wait/);
       }
     }
   });
 
   it("still fades Back while saving", () => {
-    assert.match(buttonNamed(renderPanel(LAST), "Back")?.attrs ?? "", /disabled:opacity-60/);
+    const back = buttonNamed(renderPanel(LAST, { status: "saving", source: "finish" }), "Back");
+    assert.ok(back);
+    assert.match(back.attrs, /\sdisabled=""/);
+    assert.match(back.attrs, /disabled:opacity-60/);
   });
 });
 
@@ -245,9 +282,9 @@ describe("the polite live region", () => {
     assert.equal(liveText(renderPanel(LAST)), "");
   });
 
-  it("says Saving..., then that the save worked", () => {
-    assert.equal(liveText(renderPanel(LAST, { status: "saving", source: "finish" })), "Saving...");
-    assert.equal(liveText(renderPanel(LAST, { status: "saved", source: "finish" })), "Saved. Opening orientation.");
+  it("stays quiet while saving, since the focused button says Saving..., then says Opening orientation... once", () => {
+    assert.equal(liveText(renderPanel(LAST, { status: "saving", source: "finish" })), "");
+    assert.equal(liveText(renderPanel(LAST, { status: "saved", source: "finish" })), "Opening orientation...");
   });
 
   it("leaves a failure to the alert, so it is read once", () => {
@@ -285,6 +322,22 @@ describe("the progress bar and layout", () => {
     assert.match(root, /sm:min-h-\[80vh\]/);
   });
 
+  it("holds the text block's height with a spacing-scale step on phones", () => {
+    assert.match(renderPanel(0), /class="min-h-74 sm:min-h-0"/);
+  });
+
+  it("keeps Back beside the main button on a phone, and lets the main button wrap above it", () => {
+    const html = renderPanel(1);
+    const row = html.match(/<div class="([^"]*)"><button type="button"[^>]*>(?:(?!<\/button>)[\s\S])*Back/)?.[1] ?? "";
+    assert.match(row, /\bflex-wrap-reverse\b/);
+    assert.doesNotMatch(row, /flex-col/);
+    assert.match(buttonNamed(html, "Back")?.attrs ?? "", /\bshrink-0\b/);
+    // flex-auto, not flex-1: with a zero basis the button would never wrap off
+    // Back's line; it would squeeze its own label instead.
+    assert.match(buttonNamed(html, "Next")?.attrs ?? "", /\bflex-auto\b/);
+    assert.doesNotMatch(buttonNamed(html, "Next")?.attrs ?? "", /\bflex-1\b/);
+  });
+
   it("gives Back the main button's corner, not a pill", () => {
     const back = buttonNamed(renderPanel(1), "Back");
     assert.ok(back);
@@ -299,7 +352,7 @@ describe("the rendered buttons reach the finisher", () => {
     const tree = TourControls({
       index: LAST,
       isLast: true,
-      saving: false,
+      busy: false,
       finishLabel: "Start orientation",
       onNext: noop,
       onBack: noop,
@@ -309,13 +362,57 @@ describe("the rendered buttons reach the finisher", () => {
     assert.deepEqual(calls, ["finish"]);
   });
 
+  it("the closing button ignores a tap while the save is in flight", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourControls({
+      index: LAST,
+      isLast: true,
+      busy: true,
+      finishLabel: "Saving...",
+      onNext: noop,
+      onBack: noop,
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Saving...").props.onClick();
+    assert.deepEqual(calls, []);
+  });
+
+  it("Skip the tour ignores a tap while the save is in flight", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourHeader({
+      stops: TOUR_STOPS,
+      index: 0,
+      busy: true,
+      leaveLabel: "Saving...",
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Saving...").props.onClick();
+    assert.deepEqual(calls, []);
+  });
+
+  it("TourStopPanel hands the same onFinish to the header and the controls", () => {
+    const onFinish = (_source: TourEndSource) => {};
+    const tree = TourStopPanel({
+      stops: TOUR_STOPS,
+      index: 1,
+      status: "idle",
+      onNext: noop,
+      onBack: noop,
+      onFinish,
+    });
+    const header = elements(tree).find((element) => element.type === TourHeader);
+    const controls = elements(tree).find((element) => element.type === TourControls);
+    assert.ok(header && controls);
+    assert.equal(header.props.onFinish, onFinish);
+    assert.equal(controls.props.onFinish, onFinish);
+  });
+
   it("Skip the tour sends leave", () => {
     const calls: TourEndSource[] = [];
     const tree = TourHeader({
       stops: TOUR_STOPS,
       index: 0,
-      saving: false,
-      savingFrom: null,
+      busy: false,
       leaveLabel: "Skip the tour",
       onFinish: (source) => calls.push(source),
     });
@@ -328,7 +425,7 @@ describe("the rendered buttons reach the finisher", () => {
     const tree = TourControls({
       index: 2,
       isLast: false,
-      saving: false,
+      busy: false,
       finishLabel: "Start orientation",
       onNext: () => calls.push("next"),
       onBack: () => calls.push("back"),

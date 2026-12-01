@@ -139,7 +139,8 @@ const TOUR_ENDING_LABELS: Record<TourMode, Record<TourEndSource, string>> = {
 };
 
 const SAVING_LABEL = "Saving...";
-const SAVED_ANNOUNCEMENT = "Saved. Opening orientation.";
+const OPENING_LABEL = "Opening orientation...";
+const HELP_LINE = "You can see this tour again on the Help page.";
 
 export interface TourEndDeps {
   save: () => Promise<boolean>;
@@ -178,11 +179,25 @@ export function createTourEnd(mode: TourMode, deps: TourEndDeps): (source: TourE
 // The main button keeps its full colour while it saves: faded, its white
 // "Saving..." label drops to about 2.2:1. The label and the wait cursor say
 // it is busy. Back fades, because it is not what the student is waiting on.
+// On a phone the main button fills what Back leaves of the row. flex-auto,
+// not flex-1: a zero basis would never wrap the button off Back's line, and
+// would squeeze its label instead.
 const MAIN_BUTTON =
-  "primary-button inline-flex min-h-11 w-full items-center justify-center gap-2 px-6 text-sm disabled:cursor-wait sm:w-auto";
+  "primary-button inline-flex min-h-11 min-w-0 flex-auto items-center justify-center gap-2 px-4 text-center text-sm disabled:cursor-wait aria-disabled:cursor-wait sm:flex-none sm:px-6";
 
 const QUIET_BUTTON =
-  "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-raised)] px-5 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-interactive)] disabled:cursor-wait disabled:opacity-60 sm:w-auto";
+  "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-raised)] px-3 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-interactive)] disabled:cursor-wait disabled:opacity-60 sm:px-5";
+
+/**
+ * The words the control that started a save shows while it runs, or null.
+ * The focused control carries the state, so the live region says nothing
+ * until the save has worked.
+ */
+function busyLabel(status: TourStatus): string | null {
+  if (status === "saving") return SAVING_LABEL;
+  if (status === "saved") return OPENING_LABEL;
+  return null;
+}
 
 function stepLabel(index: number, count: number): string {
   return `Step ${index + 1} of ${count}`;
@@ -191,9 +206,9 @@ function stepLabel(index: number, count: number): string {
 export interface TourHeaderProps {
   stops: readonly TourStop[];
   index: number;
-  saving: boolean;
-  /** The control whose save is in flight, if any. */
-  savingFrom: TourEndSource | null;
+  /** A save is in flight or has worked: the way out ignores taps. */
+  busy: boolean;
+  /** What the way out reads now, "Saving..." included. */
   leaveLabel: string;
   onFinish: (source: TourEndSource) => void;
 }
@@ -202,21 +217,28 @@ export interface TourHeaderProps {
  * The count, the small way out (on every stop but the last) and the progress
  * bar. Uses no hooks, so tests call it directly and fire its button.
  */
-export function TourHeader({ stops, index, saving, savingFrom, leaveLabel, onFinish }: TourHeaderProps) {
+export function TourHeader({ stops, index, busy, leaveLabel, onFinish }: TourHeaderProps) {
   const isLast = index === stops.length - 1;
   return (
     <>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold text-[var(--ink-muted)]">{stepLabel(index, stops.length)}</p>
+        {/* The heading carries the same words for screen readers. */}
+        <p aria-hidden="true" className="text-sm font-semibold text-[var(--ink-muted)]">
+          {stepLabel(index, stops.length)}
+        </p>
         {!isLast && (
+          // aria-disabled, not disabled: a disabled button drops keyboard
+          // focus to the page body. The handler ignores taps while busy.
           <button
             type="button"
-            onClick={() => onFinish("leave")}
-            disabled={saving}
-            aria-busy={(saving && savingFrom === "leave") || undefined}
-            className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[var(--ink-muted)] underline-offset-4 hover:text-[var(--ink-strong)] hover:underline disabled:cursor-wait"
+            onClick={() => {
+              if (!busy) onFinish("leave");
+            }}
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[var(--ink-muted)] underline-offset-4 hover:text-[var(--ink-strong)] hover:underline aria-disabled:cursor-wait"
           >
-            {saving && savingFrom === "leave" ? SAVING_LABEL : leaveLabel}
+            {leaveLabel}
           </button>
         )}
       </div>
@@ -264,7 +286,7 @@ function TourStopBody({ stop, index, count }: TourStopBodyProps) {
   }, [index]);
 
   return (
-    <div className="min-h-[18.5rem] sm:min-h-0">
+    <div className="min-h-74 sm:min-h-0">
       <span
         aria-hidden="true"
         className="mt-4 grid h-10 w-10 place-items-center rounded-[var(--radius-md)] bg-[var(--accent-strong)] text-[var(--on-accent)] sm:mt-6 sm:h-14 sm:w-14"
@@ -291,12 +313,13 @@ interface TourStatusLinesProps {
 }
 
 /**
- * One polite live region ("Saving...", then "Saved. ..."), and the alert after
- * a failed save, which names the control to tap again. A failure is left to
- * the alert alone so it is read once.
+ * One polite live region, and the alert after a failed save, which names the
+ * control to tap again. While saving, the focused control's own label says
+ * "Saving...", so the region speaks only once the save has worked. A failure
+ * is left to the alert alone so it is read once.
  */
 function TourStatusLines({ status, failedLabel }: TourStatusLinesProps) {
-  const announcement = status === "saving" ? SAVING_LABEL : status === "saved" ? SAVED_ANNOUNCEMENT : "";
+  const announcement = status === "saved" ? OPENING_LABEL : "";
   return (
     <>
       <p aria-live="polite" className="sr-only">{announcement}</p>
@@ -316,7 +339,9 @@ function TourStatusLines({ status, failedLabel }: TourStatusLinesProps) {
 export interface TourControlsProps {
   index: number;
   isLast: boolean;
-  saving: boolean;
+  /** A save is in flight or has worked: Next and Back wait, the closing button ignores taps. */
+  busy: boolean;
+  /** What the closing button reads now, "Saving..." included. */
   finishLabel: string;
   onNext: () => void;
   onBack: () => void;
@@ -327,13 +352,15 @@ export interface TourControlsProps {
  * Back, and Next or the one closing button. Uses no hooks, so tests call it
  * directly and fire its buttons.
  */
-export function TourControls({ index, isLast, saving, finishLabel, onNext, onBack, onFinish }: TourControlsProps) {
+export function TourControls({ index, isLast, busy, finishLabel, onNext, onBack, onFinish }: TourControlsProps) {
   return (
-    // On a phone the main button sits on top, full width, with Back under
-    // it; side by side they would not fit at 375px.
-    <div className="mt-5 flex flex-col-reverse gap-3 sm:mt-8 sm:flex-row sm:items-center sm:justify-between">
+    // Back and the main button share one row on a phone: Back at its natural
+    // width, the main button filling the rest. When the row is too narrow
+    // (320px, or larger text), flex-wrap-reverse puts the main button on its
+    // own line ABOVE Back, so it stays the one nearest the content.
+    <div className="mt-5 flex flex-wrap-reverse items-center gap-3 sm:mt-8 sm:flex-nowrap sm:justify-between">
       {index > 0 ? (
-        <button type="button" onClick={onBack} disabled={saving} className={QUIET_BUTTON}>
+        <button type="button" onClick={onBack} disabled={busy} className={QUIET_BUTTON}>
           <ArrowLeft aria-hidden="true" size={18} weight="bold" />
           Back
         </button>
@@ -341,18 +368,22 @@ export function TourControls({ index, isLast, saving, finishLabel, onNext, onBac
         <span aria-hidden="true" className="hidden sm:block" />
       )}
       {isLast ? (
+        // aria-disabled, not disabled: a disabled button drops keyboard focus
+        // to the page body. The handler ignores taps while busy.
         <button
           type="button"
-          onClick={() => onFinish("finish")}
-          disabled={saving}
-          aria-busy={saving || undefined}
+          onClick={() => {
+            if (!busy) onFinish("finish");
+          }}
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
           className={MAIN_BUTTON}
         >
-          {saving ? SAVING_LABEL : finishLabel}
-          <ArrowRight aria-hidden="true" size={18} weight="bold" />
+          {finishLabel}
+          <ArrowRight aria-hidden="true" size={18} weight="bold" className="shrink-0" />
         </button>
       ) : (
-        <button type="button" onClick={onNext} disabled={saving} className={MAIN_BUTTON}>
+        <button type="button" onClick={onNext} disabled={busy} className={MAIN_BUTTON}>
           Next
           <ArrowRight aria-hidden="true" size={18} weight="bold" />
         </button>
@@ -393,23 +424,27 @@ export function TourStopPanel({
   const stop = stops[index];
   if (!stop) return null;
 
-  const busy = status === "saving" || status === "saved";
+  const working = busyLabel(status);
   const labels = TOUR_ENDING_LABELS[mode];
+  const labelFor = (end: TourEndSource) => (working && source === end ? working : labels[end]);
   return (
-    <section aria-labelledby="tour-stop-heading" className="surface-section mt-2 p-5 sm:mt-4 sm:p-8">
-      <TourHeader stops={stops} index={index} saving={busy} savingFrom={busy ? source : null} leaveLabel={labels.leave} onFinish={onFinish} />
-      <TourStopBody stop={stop} index={index} count={stops.length} />
-      <TourStatusLines status={status} failedLabel={source ? labels[source] : null} />
-      <TourControls
-        index={index}
-        isLast={index === stops.length - 1}
-        saving={busy}
-        finishLabel={labels.finish}
-        onNext={onNext}
-        onBack={onBack}
-        onFinish={onFinish}
-      />
-    </section>
+    <>
+      <section aria-labelledby="tour-stop-heading" className="surface-section mt-2 p-5 sm:mt-4 sm:p-8">
+        <TourHeader stops={stops} index={index} busy={working !== null} leaveLabel={labelFor("leave")} onFinish={onFinish} />
+        <TourStopBody stop={stop} index={index} count={stops.length} />
+        <TourStatusLines status={status} failedLabel={source ? labels[source] : null} />
+        <TourControls
+          index={index}
+          isLast={index === stops.length - 1}
+          busy={working !== null}
+          finishLabel={labelFor("finish")}
+          onNext={onNext}
+          onBack={onBack}
+          onFinish={onFinish}
+        />
+      </section>
+      <p className="mt-3 text-sm text-[var(--ink-muted)]">{HELP_LINE}</p>
+    </>
   );
 }
 
