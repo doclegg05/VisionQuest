@@ -210,7 +210,8 @@ export function buildTeacherInterventionNotifications({
     if (alert.type === "orientation_ready_for_approval") {
       specs.push({
         type: "teacher_nudge.orientation_approval",
-        title: "Orientation ready for your approval",
+        // The alert's own title: ready to approve, or did not finish.
+        title: alert.title,
         // No login id: the notification's link already goes to the student.
         body: `${studentName}: ${alert.summary}`,
         cooldownHours: 12,
@@ -298,7 +299,15 @@ export function teacherInterventionHref(type: string, studentRecordId: string) {
   }
 }
 
-export function teacherDashboardAlertAction(alertType: string, studentRecordId: string): InterventionAction {
+/**
+ * @param sourceType the alert's source; "orientation_approval" marks an
+ *   approval that is saved but did not finish (advising-alerts.ts).
+ */
+export function teacherDashboardAlertAction(
+  alertType: string,
+  studentRecordId: string,
+  sourceType: string | null = null,
+): InterventionAction {
   switch (alertType) {
     // Match & Connect Phase 5. All four are about a CONNECTION — an employer
     // who has gone quiet, an interview, a placement — and the console is where
@@ -354,7 +363,7 @@ export function teacherDashboardAlertAction(alertType: string, studentRecordId: 
     case "orientation_ready_for_approval":
       return {
         href: `/teacher/students/${studentRecordId}#orientation-review`,
-        label: "Review and approve",
+        label: sourceType === "orientation_approval" ? "Finish the approval" : "Review and approve",
       };
     case "goal_needs_resource":
       return {

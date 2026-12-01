@@ -320,7 +320,7 @@ export function buildInterventionQueueEntry(input: {
   const openAlerts = [...student.alerts].sort(compareQueueAlerts).map(serializeQueueAlert);
   const primaryAlert = openAlerts[0] ?? null;
   const quickAction = primaryAlert ? teacherDashboardAlertQuickAction(primaryAlert.type) : null;
-  const alertAction = primaryAlert ? teacherDashboardAlertAction(primaryAlert.type, student.id) : null;
+  const alertAction = primaryAlert ? teacherDashboardAlertAction(primaryAlert.type, student.id, primaryAlert.sourceType) : null;
   const fallback = primaryAlert ? null : fallbackAction(student.id, signals);
 
   return {

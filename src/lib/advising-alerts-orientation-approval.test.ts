@@ -75,9 +75,42 @@ describe("orientation_ready_for_approval", () => {
     assert.equal(alert.sourceId, "student-1");
   });
 
-  it("is gone once the student is approved", () => {
-    const alerts = alertsFor({ orientationChecklist: checklist("done", "done"), orientationApprovedAt: daysAgo(0) });
+  it("is not raised once the milestone is saved, even with no approval row", () => {
+    // Before FS10 the milestone was the only record; the backfill gives those
+    // students a row, and the alert must not fire in between.
+    assert.equal(readyAlert(alertsFor({ orientationChecklist: checklist("done", "done"), orientationComplete: true })), undefined);
+  });
+
+  it("is gone once the approval's milestone is saved", () => {
+    const alerts = alertsFor({
+      orientationChecklist: checklist("done", "done"),
+      orientationApprovedAt: daysAgo(0),
+      orientationComplete: true,
+    });
     assert.equal(readyAlert(alerts), undefined);
+  });
+
+  // An approval whose milestone did not save stays in the queue under the
+  // same alert, reworded, until someone presses Finish the approval.
+  it("asks to finish an approval that is saved but did not finish", () => {
+    const alert = readyAlert(
+      alertsFor({ orientationChecklist: checklist("done", "done"), orientationApprovedAt: daysAgo(0), orientationComplete: false }),
+    );
+    assert.ok(alert);
+    assert.equal(alert.title, "Orientation approval did not finish");
+    assert.equal(alert.summary, "The approval is saved but did not finish. Open orientation and press Finish the approval.");
+    assert.equal(alert.alertKey, "orientation_ready_for_approval:student-1", "the same alert, so the row is reworded in place");
+    assert.equal(alert.sourceType, "orientation_approval");
+    assert.equal(alert.sourceId, "student-1");
+  });
+
+  // The route finishes an existing approval whatever the items say, so a
+  // required step added after the approval does not hide the unfinished one.
+  it("asks to finish an unfinished approval even when a required step was added since", () => {
+    const alert = readyAlert(
+      alertsFor({ orientationChecklist: checklist("done", "open"), orientationApprovedAt: daysAgo(0), orientationComplete: false }),
+    );
+    assert.equal(alert?.title, "Orientation approval did not finish");
   });
 
   it("is not raised while a required item is not done", () => {
@@ -142,6 +175,7 @@ describe("orientation_overdue", () => {
 
   it("does not fire once approved, even before the milestone flag is saved", () => {
     const alerts = alertsFor({ orientationChecklist: checklist("done", "done"), enrolledDaysAgo: 20, orientationApprovedAt: daysAgo(1) });
-    assert.equal(types(alerts).some((type) => type.startsWith("orientation_")), false);
+    // Only the request to finish the approval remains.
+    assert.deepEqual(types(alerts).filter((type) => type.startsWith("orientation_")), ["orientation_ready_for_approval"]);
   });
 });

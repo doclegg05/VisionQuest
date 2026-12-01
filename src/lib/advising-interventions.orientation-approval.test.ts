@@ -103,6 +103,27 @@ describe("orientation_ready_for_approval reaches an instructor", () => {
     assert.ok(call.arguments[1].body.startsWith("Jane Doe: "), call.arguments[1].body);
   });
 
+  it("titles the reminder for an unfinished approval with the alert's own title", async () => {
+    const unfinished: AlertDescriptor = {
+      ...READY,
+      title: "Orientation approval did not finish",
+      summary: "The approval is saved but did not finish. Open orientation and press Finish the approval.",
+      sourceType: "orientation_approval",
+    };
+    await syncInterventionNotifications({
+      studentId: "student-1",
+      studentName: "Jane Doe",
+      studentLabel: "S-001",
+      studentEmail: null,
+      alerts: [unfinished],
+      evidenceEntries: [],
+      reviewQueue: [],
+    });
+    const [call] = sentTo("teacher-1");
+    assert.equal(call.arguments[1].title, "Orientation approval did not finish");
+    assert.equal(call.arguments[1].body, "Jane Doe: The approval is saved but did not finish. Open orientation and press Finish the approval.");
+  });
+
   it("never tells the student", async () => {
     await run();
     assert.equal(sentTo("student-1").length, 0);

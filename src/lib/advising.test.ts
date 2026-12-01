@@ -171,6 +171,7 @@ test("buildStudentAlertDescriptors escalates inactivity stages at 30, 60, and 90
     appointments: [],
     signals: {
       orientationStarted: false,
+      orientationComplete: false,
       orientationApprovedAt: null,
       studentId: "student-30",
       studentCreatedAt: new Date("2026-01-01T12:00:00.000Z"),
@@ -187,6 +188,7 @@ test("buildStudentAlertDescriptors escalates inactivity stages at 30, 60, and 90
     appointments: [],
     signals: {
       orientationStarted: false,
+      orientationComplete: false,
       orientationApprovedAt: null,
       studentId: "student-60",
       studentCreatedAt: new Date("2026-01-01T12:00:00.000Z"),
@@ -203,6 +205,7 @@ test("buildStudentAlertDescriptors escalates inactivity stages at 30, 60, and 90
     appointments: [],
     signals: {
       orientationStarted: false,
+      orientationComplete: false,
       orientationApprovedAt: null,
       studentId: "student-90",
       studentCreatedAt: new Date("2025-12-01T12:00:00.000Z"),
@@ -405,6 +408,7 @@ test("buildStudentAlertDescriptors adds orientation follow-up alerts from shared
     appointments: [],
     signals: {
       orientationStarted: false,
+      orientationComplete: false,
       orientationApprovedAt: null,
       studentId: "student-3",
       studentCreatedAt: new Date("2026-03-01T12:00:00.000Z"),

@@ -50,9 +50,11 @@ describe("SYNC_ALERT_TYPES", () => {
     // `type: string` is the AlertDescriptor field; the inactivity stage type
     // comes from INACTIVITY_ALERT_TYPES.
     assert.deepEqual(others, ["string", "inactivityStage.type"]);
-    // The one alert pushed whole is the shared goal_stale rule.
+    // Two alerts are pushed whole: the shared goal_stale rule, and FS10's
+    // orientation approval alert, whose type is a literal in this same file
+    // (orientationApprovalAlert), so the set check below reads it.
     const pushedWhole = [...source("advising-alerts.ts").matchAll(/alerts\.push\((\w+)\)/g)].map((m) => m[1]);
-    assert.deepEqual(pushedWhole, ["staleAlert"]);
+    assert.deepEqual(pushedWhole, ["staleAlert", "readyAlert"]);
     assert.deepEqual(typeExpressions("stale-goal-rules.ts").literals, ["goal_stale", "goal_stale"]);
   });
 

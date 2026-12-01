@@ -30,6 +30,16 @@ test("shows under Orientation with its own title and a link to the orientation r
   assert.equal(group?.urgent, false);
 });
 
+test("links an unfinished approval to Finish the approval", () => {
+  const unfinished: QueueAlert = {
+    ...alert("r2", "orientation_ready_for_approval", "Orientation approval did not finish"),
+    sourceType: "orientation_approval",
+  };
+  const [group] = groupQueueIssues([unfinished], STUDENT);
+  assert.equal(group?.label, "Orientation approval did not finish");
+  assert.deepEqual(group?.link, { href: `/teacher/students/${STUDENT}#orientation-review`, label: "Finish the approval" });
+});
+
 test("sorts above the step checks that lead to it, at the same severity", () => {
   const record = (queueAlert: QueueAlert) => ({ ...queueAlert, detectedAt: new Date(queueAlert.detectedAt) });
   const verification = record(alert("v1", "orientation_verification_pending", "Orientation steps need your verification"));

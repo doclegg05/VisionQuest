@@ -51,7 +51,13 @@ export interface AlertInputs {
       confirmedAt?: Date | null;
     }[];
     lastConversationAt?: Date | null;
-    orientationComplete?: boolean;
+    /**
+     * The progression's orientation milestone, saved when an approval
+     * finishes. Required: the ready-for-approval alert is gated on it, so a
+     * caller that left it out would raise that alert for every finished
+     * student.
+     */
+    orientationComplete: boolean;
     /**
      * The student has any orientation progress: a step completed or sent for
      * a check. Required, so no caller can leave it out by accident.
@@ -88,6 +94,44 @@ function latestDate(...values: Array<Date | null | undefined>) {
     if (!latest || value.getTime() > latest.getTime()) return value;
     return latest;
   }, null);
+}
+
+/**
+ * FS10: the instructor's one orientation-approval alert, gated on the
+ * milestone (the progression's orientationComplete, saved when an approval
+ * finishes). Gone once it is saved.
+ *   - No approval yet and every required step complete: ready to approve.
+ *     With no required items at all this still fires, on purpose: under the
+ *     orientation lock every student waits for an approval, and nobody would
+ *     be told otherwise.
+ *   - An approval saved but not finished: the same alert, reworded, asking
+ *     for Finish the approval. It fires whatever the steps say, because the
+ *     route finishes an existing approval whatever they say; sourceType
+ *     "orientation_approval" gives it the Finish action in the queue.
+ */
+function orientationApprovalAlert(
+  studentId: string,
+  milestoneSaved: boolean,
+  approvedAt: Date | null,
+  checklist: { completedRequired: number; totalRequired: number },
+): AlertDescriptor | null {
+  if (milestoneSaved) return null;
+  const base = { alertKey: `orientation_ready_for_approval:${studentId}`, type: "orientation_ready_for_approval", severity: "medium", sourceId: studentId };
+  if (approvedAt) {
+    return {
+      ...base,
+      title: "Orientation approval did not finish",
+      summary: "The approval is saved but did not finish. Open orientation and press Finish the approval.",
+      sourceType: "orientation_approval",
+    };
+  }
+  if (checklist.completedRequired < checklist.totalRequired) return null;
+  return {
+    ...base,
+    title: "Orientation ready for your approval",
+    summary: "Every required orientation step is done. Approve orientation to open the rest of VisionQuest.",
+    sourceType: "student",
+  };
 }
 
 export function buildStudentAlertDescriptors({
@@ -442,26 +486,13 @@ export function buildStudentAlertDescriptors({
       });
     }
 
-    // FS10: every required step is complete and nobody has approved
-    // orientation yet. Approval is what opens the rest of VisionQuest to the
-    // student, so this is the instructor's to do. Gone once approved.
-    // With no required items at all this still fires, on purpose: under the
-    // orientation lock every student waits for an approval, and nobody would
-    // be told otherwise.
-    if (
-      !signals.orientationApprovedAt &&
-      orientationStatus.orientationChecklist.completedRequired >= orientationStatus.orientationChecklist.totalRequired
-    ) {
-      alerts.push({
-        alertKey: `orientation_ready_for_approval:${signals.studentId}`,
-        type: "orientation_ready_for_approval",
-        severity: "medium",
-        title: "Orientation ready for your approval",
-        summary: "Every required orientation step is done. Approve orientation to open the rest of VisionQuest.",
-        sourceType: "student",
-        sourceId: signals.studentId,
-      });
-    }
+    const readyAlert = orientationApprovalAlert(
+      signals.studentId,
+      signals.orientationComplete,
+      signals.orientationApprovedAt,
+      orientationStatus.orientationChecklist,
+    );
+    if (readyAlert) alerts.push(readyAlert);
 
     if (
       orientationStatus.orientationChecklist.incompleteRequired.length > 0 &&

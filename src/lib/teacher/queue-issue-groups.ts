@@ -130,7 +130,7 @@ function buildGroup(key: string, top: QueueAlert, alerts: QueueAlert[], studentR
     alerts,
     link: isReview
       ? teacherDashboardReviewAction(top.type, studentRecordId)
-      : teacherDashboardAlertAction(top.type, studentRecordId),
+      : teacherDashboardAlertAction(top.type, studentRecordId, top.sourceType),
     quickAction: quickActionFor(top, isReview),
     nextStep: stage?.nextStep ?? null,
   };
