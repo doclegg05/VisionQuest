@@ -20,9 +20,10 @@ export interface PathToEmploymentProps {
    */
   variant?: "full" | "compact";
   /**
-   * The Goal step waits on the instructor (StudentNextStepResult). The card
-   * reads as waiting, not as a task. When absent, the current step's own flag
-   * decides, so a caller that passes only the steps still gets it.
+   * The current step waits on the instructor (StudentNextStepResult): the
+   * Orientation step or the Goal step. The card reads as waiting, not as a
+   * task. When absent, the current step's own flag decides, so a caller that
+   * passes only the steps still gets it.
    */
   waitingOnInstructor?: boolean;
 }
