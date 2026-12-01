@@ -313,16 +313,14 @@ interface TourStatusLinesProps {
 }
 
 /**
- * One polite live region, and the alert after a failed save, which names the
- * control to tap again. While saving, the focused control's own label says
- * "Saving...", so the region speaks only once the save has worked. A failure
- * is left to the alert alone so it is read once.
+ * The alert after a failed save, which names the control to tap again. There
+ * is no live region: the pressed control keeps focus, and its own label says
+ * "Saving..." and then "Opening orientation...", so a second voice would
+ * read the same words twice.
  */
 function TourStatusLines({ status, failedLabel }: TourStatusLinesProps) {
-  const announcement = status === "saved" ? OPENING_LABEL : "";
   return (
     <>
-      <p aria-live="polite" className="sr-only">{announcement}</p>
       {status === "failed" && failedLabel && (
         <p
           role="alert"
@@ -443,7 +441,8 @@ export function TourStopPanel({
           onFinish={onFinish}
         />
       </section>
-      <p className="mt-3 text-sm text-[var(--ink-muted)]">{HELP_LINE}</p>
+      {/* A replay was opened from Help, so it does not point back there. */}
+      {mode === "first" && <p className="mt-3 text-sm text-[var(--ink-muted)]">{HELP_LINE}</p>}
     </>
   );
 }

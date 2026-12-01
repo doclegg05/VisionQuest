@@ -40,7 +40,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: "career",
     route: "/career",
     heading: "Find your career path",
-    body: "Sage, the coach in VisionQuest, asks what you like and what you are good at. After orientation, once you have a goal, the Career page shows jobs and career paths that fit you.",
+    body: "Sage, the coach in VisionQuest, asks what you like and what you are good at. When orientation is done and you have a goal, the Career page shows jobs that fit you.",
     icon: Compass,
   },
   {
@@ -68,7 +68,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: "jobs",
     route: "/career",
     heading: "Get ready for work",
-    body: "Earn your Ready to Work certificate to show you are ready for a job. After orientation, once you have a goal, find jobs on the Career page and track them.",
+    body: "Earn your Ready to Work certificate to show you are ready for a job. When orientation is done and you have a goal, find jobs on the Career page.",
     icon: Handshake,
   },
 ];

@@ -83,7 +83,11 @@ describe("TOUR_STOPS", () => {
     for (const stop of TOUR_STOPS) {
       for (const item of later) {
         if (!stop.body.includes(`${item.label} page`)) continue;
-        assert.match(stop.body, /after orientation/i, `${stop.id} names the ${item.label} page with no "after orientation"`);
+        assert.match(
+          stop.body,
+          /after orientation|when orientation is done/i,
+          `${stop.id} names the ${item.label} page without saying it opens after orientation`,
+        );
       }
     }
   });

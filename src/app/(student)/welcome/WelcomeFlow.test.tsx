@@ -129,9 +129,15 @@ describe("the tour on screen", () => {
     assert.equal(buttonNamed(html, "Start orientation"), undefined);
   });
 
-  it("says on every stop where to find the tour again", () => {
+  it("says on every stop of a first run where to find the tour again", () => {
     for (let index = 0; index < COUNT; index += 1) {
       assert.ok(renderPanel(index).includes("You can see this tour again on the Help page."), `stop ${index + 1}`);
+    }
+  });
+
+  it("leaves the Help line out of a replay, which the student just opened from Help", () => {
+    for (let index = 0; index < COUNT; index += 1) {
+      assert.ok(!renderPanel(index, { mode: "again" }).includes("on the Help page"), `stop ${index + 1}`);
     }
   });
 
@@ -272,23 +278,19 @@ describe("while the save is in flight", () => {
   });
 });
 
-describe("the polite live region", () => {
-  function liveText(html: string): string | undefined {
-    return html.match(/<p[^>]*aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)?.[1];
-  }
-
-  it("is on every stop and empty when nothing is happening", () => {
-    assert.equal(liveText(renderPanel(0)), "");
-    assert.equal(liveText(renderPanel(LAST)), "");
+describe("one voice for the save", () => {
+  it("has no live region: the focused control's own label says Saving... and Opening orientation...", () => {
+    for (const status of ["idle", "saving", "saved", "failed"] as const) {
+      for (const html of [renderPanel(0, { status, source: "leave" }), renderPanel(LAST, { status, source: "finish" })]) {
+        assert.doesNotMatch(html, /aria-live=/, `a live region is rendered while ${status}`);
+      }
+    }
+    assert.ok(buttonNamed(renderPanel(LAST, { status: "saved", source: "finish" }), "Opening orientation..."));
   });
 
-  it("stays quiet while saving, since the focused button says Saving..., then says Opening orientation... once", () => {
-    assert.equal(liveText(renderPanel(LAST, { status: "saving", source: "finish" })), "");
-    assert.equal(liveText(renderPanel(LAST, { status: "saved", source: "finish" })), "Opening orientation...");
-  });
-
-  it("leaves a failure to the alert, so it is read once", () => {
-    assert.equal(liveText(renderPanel(LAST, { status: "failed", source: "finish" })), "");
+  it("still reads a failure through the alert alone", () => {
+    const html = renderPanel(LAST, { status: "failed", source: "finish" });
+    assert.equal(html.match(/role="alert"/g)?.length, 1);
   });
 });
 
