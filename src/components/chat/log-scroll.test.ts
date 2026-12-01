@@ -23,7 +23,7 @@ function fakeLog({ scrollHeight = 900, clientHeight = 300, scrollTop = 0 } = {})
     scrollTo(options: ScrollToOptions) {
       calls.push(`log ${options.top} ${options.behavior}`);
       // A jump lands at once; a smooth scroll starts later and only moves down (see the last arrival test).
-      if (options.behavior !== "smooth") log.scrollTop = Math.max(0, log.scrollHeight - log.clientHeight);
+      if (options.behavior !== "smooth") log.scrollTop = Math.min(options.top ?? 0, Math.max(0, log.scrollHeight - log.clientHeight));
     },
     nextElementSibling: {
       scrollIntoView: (options?: ScrollIntoViewOptions) => calls.push(`box ${options?.block} ${options?.behavior}`),
@@ -37,10 +37,22 @@ function scroller(log: FakeLog, { messages = true, reduced = false } = {}) {
 }
 
 describe("createLogScroller: chat opening", () => {
-  it("leaves an empty conversation at its top, so the starter chips show, and brings the box on screen", () => {
+  it("puts an empty conversation at its top, so the starter chips show, and brings the box on screen", () => {
     const log = fakeLog();
     scroller(log, { messages: false }).follow();
-    assert.deepEqual(log.calls, ["box nearest instant"]);
+    assert.deepEqual(log.calls, ["log 0 instant", "box nearest instant"]);
+  });
+
+  it("goes back to the top for a new chat after a long conversation", () => {
+    const log = fakeLog();
+    let messages = true;
+    const s = createLogScroller({ getLog: () => log, hasMessages: () => messages, reducedMotion: () => false });
+    s.follow(); // the long conversation, at its end
+    messages = false; // New chat clears it
+    s.jumpNext();
+    s.follow();
+    assert.deepEqual(log.calls.slice(2), ["log 0 instant", "box nearest instant"]);
+    assert.equal(log.scrollTop, 0);
   });
 
   it("jumps a conversation with messages to its end, then brings the box on screen", () => {
@@ -80,6 +92,31 @@ describe("createLogScroller: a reply arriving", () => {
     log.scrollHeight = 950;
     s.follow();
     assert.deepEqual(log.calls, []);
+  });
+
+  it("stops following after even a small nudge up", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow(); // at the end: 600
+    log.scrollTop = 580; // 20px up, inside the 48px slack
+    s.noteScroll();
+    log.calls.length = 0;
+    log.scrollHeight = 950;
+    s.follow();
+    assert.deepEqual(log.calls, []);
+  });
+
+  it("keeps following when the log only moved up because its content got shorter", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow(); // at the end: 600
+    log.scrollHeight = 850; // content shrank; the browser clamps the position to the new end
+    log.scrollTop = 550;
+    s.noteScroll();
+    log.calls.length = 0;
+    log.scrollHeight = 950;
+    s.follow();
+    assert.deepEqual(log.calls, ["log 950 smooth"]);
   });
 
   it("follows again once the reader is back near the end", () => {

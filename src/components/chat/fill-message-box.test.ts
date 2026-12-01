@@ -1,7 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { fillMessageBox } from "./fill-message-box";
+import { fillMessageBox, textAfterClosingCommands } from "./fill-message-box";
 
 // One way to put text in the message box, used by slash commands and starter
 // chips (FS5): the text replaces what is there, focus moves to the box, the
@@ -44,5 +44,20 @@ describe("fillMessageBox", () => {
     const set: string[] = [];
     fillMessageBox(null, "/goals ", (text) => set.push(text));
     assert.deepEqual(set, ["/goals "]);
+  });
+});
+
+// SH3: closing the command list without choosing (Close, or Escape) must not
+// leave a lone "/" to be sent as a message. Anything else typed stays.
+describe("textAfterClosingCommands", () => {
+  it("clears a box that holds only the slash", () => {
+    assert.equal(textAfterClosingCommands("/"), "");
+    assert.equal(textAfterClosingCommands(" / "), "");
+  });
+
+  it("keeps anything else", () => {
+    assert.equal(textAfterClosingCommands("/goal"), "/goal");
+    assert.equal(textAfterClosingCommands("Help me / plan"), "Help me / plan");
+    assert.equal(textAfterClosingCommands(""), "");
   });
 });
