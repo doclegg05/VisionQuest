@@ -151,6 +151,9 @@ mock.module("@/lib/progression/fetch-readiness-data", {
         breakdown: { orientation: { label: "Orientation", score: 4, max: 10 } },
       },
       orientationProgress: { completed: 1, total: 5 },
+      // The real result carries the progression state; the alert signals read
+      // its orientationComplete (FS10: the approval flag).
+      state: { orientationComplete: false },
     }),
   },
 });
