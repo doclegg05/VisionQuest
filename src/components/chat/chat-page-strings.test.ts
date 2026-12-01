@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { ACHIEVEMENT_DEFS, getAchievementsWithDefs, parseState } from "@/lib/progression/engine";
@@ -8,9 +8,26 @@ import { ACHIEVEMENT_DEFS, getAchievementsWithDefs, parseState } from "@/lib/pro
 // FS4: "Big Hairy Audacious Goal" is jargon. No string the chat page can show
 // a student may say it. The page shows what its own files import, and the
 // achievement popup shows text /api/progression reads from ACHIEVEMENT_DEFS.
+//
+// What this cannot see: text built on the server and sent at run time other
+// than the achievements (route error messages, notifications, anything read
+// from the database, such as a goal's own words), and Sage's own replies, which
+// the model writes. Sage's instructions (coaching-arcs.ts, goal-extractor.ts)
+// are not shown to students and belong to another task.
 
 const ROOT = process.cwd();
 const JARGON = /hairy\s+audacious/i;
+
+/** Whole folders whose strings the chat page can render, read file by file whatever imports them. */
+const CHAT_PAGE_FOLDERS = ["src/components/chat", "src/components/progression", "src/lib/chat"];
+
+/** Every source file under a folder, at any depth, tests left out. */
+function sourceFilesUnder(folder: string): string[] {
+  return readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name))
+    .map((name) => join(folder, name))
+    .sort();
+}
 
 /** What a student sees on /chat: the page, its error page, the student layout and the popup provider. */
 const CHAT_PAGE_ENTRIES = [
@@ -64,6 +81,15 @@ describe('the chat page never says "Big Hairy Audacious Goal"', () => {
 
   it("in any file the page imports", () => {
     const hits = reached.filter((file) => JARGON.test(readFileSync(join(ROOT, file), "utf8")));
+    assert.deepEqual(hits, []);
+  });
+
+  it("in any file of the chat, the progression overlays or src/lib/chat, at any depth", () => {
+    const files = CHAT_PAGE_FOLDERS.flatMap(sourceFilesUnder);
+    for (const file of ["src/components/chat/GoalReceipt.tsx", "src/components/progression/ProgressionProvider.tsx", "src/lib/chat/sse.ts"]) {
+      assert.ok(files.includes(file), `${file} is scanned (${files.length} files)`);
+    }
+    const hits = files.filter((file) => JARGON.test(readFileSync(join(ROOT, file), "utf8")));
     assert.deepEqual(hits, []);
   });
 

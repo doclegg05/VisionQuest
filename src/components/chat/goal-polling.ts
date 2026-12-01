@@ -1,52 +1,49 @@
 import { apiFetch } from "@/lib/api";
 
-interface PolledGoal {
-  level: string;
-  sourceMessageId?: string | null;
+/** Checks after a reply: five, three seconds apart, so about 15 seconds in all. */
+const CHECK_INTERVAL_MS = 3000;
+const MAX_CHECKS = 5;
+
+/** Whether the list holds a goal that names the reply as its source. */
+function namesReply(goals: readonly unknown[], replyId: string): boolean {
+  return goals.some(
+    (goal) => typeof goal === "object" && goal !== null && "sourceMessageId" in goal && goal.sourceMessageId === replyId,
+  );
 }
 
 /**
- * The levels of every goal the newest goal's reply wrote, read from the one
- * response already fetched. A goal that names no reply stands alone.
+ * After a reply, reads the student's goals every few seconds and hands each
+ * list over, so the chat can rebuild every receipt with the reload's rule.
+ * Stops once a goal names the reply, or after the last check. Serial, so slow
+ * responses cannot overlap or outlive their owner.
  */
-function levelsFromNewestReply(goals: readonly PolledGoal[]): string[] {
-  const newest = goals[goals.length - 1];
-  const reply = newest.sourceMessageId;
-  if (!reply) return [newest.level];
-  return goals.filter((goal) => goal.sourceMessageId === reply).map((goal) => goal.level);
-}
-
-/** Poll serially so slow responses cannot overlap or outlive their owner. */
-export function startGoalPolling(
-  previousCount: number,
-  onCaptured: (levels: string[]) => void,
-): () => void {
+export function startGoalChecks(replyId: string, onGoals: (goals: readonly unknown[]) => void): () => void {
   const controller = new AbortController();
-  let attempts = 0;
+  let checks = 0;
   let timer: ReturnType<typeof setTimeout>;
 
-  async function poll() {
-    attempts++;
+  async function check() {
+    checks++;
     try {
       const response = await apiFetch("/api/goals", { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (response.ok) {
         const data = await response.json();
         if (controller.signal.aborted) return;
-        if (Array.isArray(data.goals) && data.goals.length > previousCount) {
-          onCaptured(levelsFromNewestReply(data.goals));
-          return;
+        if (Array.isArray(data.goals)) {
+          onGoals(data.goals);
+          if (namesReply(data.goals, replyId)) return;
         }
       }
     } catch {
-      // Goal extraction is best-effort; retry within the bounded budget.
+      // Goal extraction is best-effort; the next check, or the next reply's, reads again.
     }
-    if (!controller.signal.aborted && attempts < 5) {
-      timer = setTimeout(poll, 3000);
+    if (!controller.signal.aborted && checks < MAX_CHECKS) {
+      timer = setTimeout(check, CHECK_INTERVAL_MS);
     }
   }
 
-  timer = setTimeout(poll, 3000);
+  timer = setTimeout(check, CHECK_INTERVAL_MS);
   return () => {
     controller.abort();
     clearTimeout(timer);

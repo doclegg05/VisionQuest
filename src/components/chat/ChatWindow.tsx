@@ -13,7 +13,15 @@ import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
 import BrandLockup from "@/components/ui/BrandLockup";
 import { StarterChips } from "./StarterChips";
-import { GoalReceipt, useGoalReceipts } from "./GoalReceipt";
+import {
+  GoalReceipt,
+  loadGoalsForReceipts,
+  receiptForMessage,
+  receiptsFromGoals,
+  showsGoalReceipts,
+  useScrollToNewReceipts,
+  type GoalReceipts,
+} from "./GoalReceipt";
 import type { ChatRole } from "@/lib/chat/commands";
 import { prepareRetry } from "@/lib/chat/send-outcome";
 import { readChatStream, formatToolName, type AgentEventItem } from "./chat-stream";
@@ -21,10 +29,10 @@ import { FailedReplyActions, PROGRAM_SETUP_HREF } from "./FailedReplyActions";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { STAGE_OPENERS } from "@/lib/chat/stage-openers";
 import { determineStage } from "@/lib/sage/stage";
-import { startGoalPolling } from "./goal-polling";
+import { startGoalChecks } from "./goal-polling";
 import { runExclusive, shouldFocusRetry, type ChatMessage, type FailedTurn } from "./failed-turn";
 import { useSendAbort } from "./send-abort";
-import { fetchGoalCount, postChatMessage, startOptimisticGreeting } from "./send-request";
+import { postChatMessage, startOptimisticGreeting } from "./send-request";
 import { messagesAfterSendError, turnResultMessages } from "./send-turn";
 import { createTurnRecorder, type SentSoFar } from "./turn-recorder";
 import { logBusy, showsCannedOpener, startSlowReplyTimer, startStalledReplyTimer } from "./wait-and-stop";
@@ -192,7 +200,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const [streamingEvents, setStreamingEvents] = useState<AgentEventItem[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
-  const { receipts: goalReceipts, noteLive: noteGoalReceipt, restore: restoreGoalReceipts } = useGoalReceipts();
+  /** FS4: each goal card, by the saved reply it follows; set only through receiptsFromGoals. */
+  const [goalReceipts, setGoalReceipts] = useState<GoalReceipts>({});
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
   const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
   /**
@@ -202,6 +211,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
    */
   const [optimisticGreeting, setOptimisticGreeting] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const cancelGoalPollRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(false);
   const greetingGenerationRef = useRef(0);
@@ -254,7 +264,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
 
   const loadConversationById = useCallback(async (id: string) => {
     try {
-      const res = await apiFetch(`/api/chat/history?conversationId=${id}`);
+      // FS4: the goals come with the history, so the cards render with it and are not read out again.
+      const [res, goals] = await Promise.all([
+        apiFetch(`/api/chat/history?conversationId=${id}`),
+        showsGoalReceipts(role) ? loadGoalsForReceipts() : Promise.resolve([]),
+      ]);
       if (res.ok) {
         const data = await res.json();
         setConversationId(id);
@@ -265,19 +279,19 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             content: m.content,
           }))
         );
+        setGoalReceipts(receiptsFromGoals(goals));
         setFailedTurn(null);
-        // FS4: a goal Sage wrote down in this chat keeps its receipt after a reload.
-        if (role === "student") void restoreGoalReceipts(data.messages.map((m: { id: string }) => m.id));
       }
     } catch (err) {
       console.error("Failed to load conversation:", err instanceof Error ? err.message : "Unknown error");
     }
     setShowSidebar(false);
-  }, [role, restoreGoalReceipts]);
+  }, [role]);
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, streamingContent, streamingEvents, goalReceipts, scrollToBottom]);
+  }, [messages, streamingContent, streamingEvents, scrollToBottom]);
+  useScrollToNewReceipts(logRef, goalReceipts, scrollToBottom);
 
   useEffect(() => {
     async function loadActiveConversation() {
@@ -349,13 +363,13 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     setShowSidebar(false);
   };
 
-  /** FS4: a goal Sage writes down leaves a lasting receipt under the reply it followed. */
-  const pollForGoals = useCallback((prevGoalCount: number, replyId: string | null) => {
+  /** FS4: after a reply, rebuild every goal card from the student's goals, with the reload's rule. */
+  const checkGoalsAfterReply = useCallback((replyId: string | undefined) => {
     cancelGoalPollRef.current?.();
     // A chat response may finish after navigation has already unmounted us.
-    if (!mountedRef.current || !replyId) return;
-    cancelGoalPollRef.current = startGoalPolling(prevGoalCount, (levels) => noteGoalReceipt(replyId, levels));
-  }, [noteGoalReceipt]);
+    if (!mountedRef.current || !replyId || !showsGoalReceipts(role)) return;
+    cancelGoalPollRef.current = startGoalChecks(replyId, (goals) => setGoalReceipts(receiptsFromGoals(goals)));
+  }, [role]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
@@ -407,11 +421,10 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     clearOptimisticGreeting();
   }, [clearOptimisticGreeting]);
 
-  /** A finished turn's bubbles, and its Try again when the reply came back empty or cut off. Returns the reply's id. */
+  /** A finished turn's bubbles, and its Try again when the reply came back empty or cut off. */
   const showTurnResult = useCallback((shown: { messages: ChatMessage[]; failedTurn: FailedTurn | null }) => {
     setMessages((prev) => [...prev, ...shown.messages]);
     if (shown.failedTurn) setFailedTurn(shown.failedTurn);
-    return shown.messages[0]?.id ?? null;
   }, []);
 
   /**
@@ -437,7 +450,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const handleSend = useCallback(
     async (text: string, attachmentIds?: string[], retry?: { retryOf: string | null }) => {
       beginTurnDisplay(text, Boolean(retry));
-      const prevGoalCountPromise = fetchGoalCount();
       const noteConversation = makeConversationNoter();
       // Outside the try, so the catch knows what streamed in before a Stop or failure.
       const turn = createTurnRecorder({
@@ -459,8 +471,9 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
         });
         const result = await readChatStream(res, turn.handlers);
         const { savedUserMessageId, crisisBlock } = turn.sent();
-        const replyId = showTurnResult(turnResultMessages({ result, id: `msg-${Date.now()}`, savedUserMessageId, crisisBlock }));
-        pollForGoals(await prevGoalCountPromise, replyId);
+        // The reply keeps the id it was saved under, which a goal's sourceMessageId names (FS4).
+        showTurnResult(turnResultMessages({ result, id: result.assistantMessageId ?? `msg-${Date.now()}`, savedUserMessageId, crisisBlock }));
+        checkGoalsAfterReply(result.assistantMessageId);
         setTimeout(() => checkProgression(), 2000); // XP, achievement and level changes
       } catch (err) {
         showSendFailure(err, turn.sent(), text, noteConversation);
@@ -471,7 +484,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     },
     [
       conversationId,
-      pollForGoals,
+      checkGoalsAfterReply,
       checkProgression,
       searchParams,
       defaultStage,
@@ -572,7 +585,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </Link>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
+        <div ref={logRef} className="flex-1 overflow-y-auto px-4 py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
           <div className="mx-auto max-w-3xl space-y-5">
             {messages.length === 0 && !isLoading && (
               <div className="mt-16 text-center text-[var(--ink-muted)]">
@@ -603,7 +616,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                   textId={failedTurn?.messageId === msg.id ? `failed-text-${msg.id}` : undefined}
                 />
                 {msg.events?.length ? <AgentEventList events={msg.events} /> : null}
-                {goalReceipts[msg.id] && <GoalReceipt section={goalReceipts[msg.id]} />}
+                <GoalReceipt receipt={receiptForMessage(goalReceipts, msg)} />
                 {failedTurn?.messageId === msg.id && (
                   <FailedReplyActions
                     retryRef={retryButtonRef}

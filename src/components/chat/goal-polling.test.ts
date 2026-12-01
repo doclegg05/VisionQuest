@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it, mock } from "node:test";
-import { startGoalPolling } from "./goal-polling";
+import { startGoalChecks } from "./goal-polling";
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 let cancel: (() => void) | undefined;
@@ -9,7 +9,7 @@ afterEach(() => { cancel?.(); cancel = undefined; mock.restoreAll(); mock.timers
 
 it("cancels a scheduled poll before it makes any request", async () => {
   const fetch = mock.method(globalThis, "fetch", async () => { throw new Error("unexpected fetch"); });
-  cancel = startGoalPolling(0, () => assert.fail("unexpected capture"));
+  cancel = startGoalChecks("reply-1", () => assert.fail("unexpected capture"));
   cancel();
   mock.timers.tick(30_000);
   await flush();
@@ -24,7 +24,7 @@ it("never overlaps slow requests and aborts an in-flight request on cleanup", as
     return new Promise<Response>((done) => { resolve = done; });
   });
   const captured = mock.fn();
-  cancel = startGoalPolling(0, captured);
+  cancel = startGoalChecks("reply-1", captured);
   mock.timers.tick(3000);
   mock.timers.tick(30_000);
   assert.equal(fetch.mock.callCount(), 1);
@@ -44,7 +44,7 @@ it("ignores a response body that finishes after cancellation", async () => {
     json: () => new Promise((done) => { resolve = done; }),
   } as Response));
   const captured = mock.fn();
-  cancel = startGoalPolling(0, captured);
+  cancel = startGoalChecks("reply-1", captured);
   mock.timers.tick(3000);
   await flush();
   cancel();
@@ -53,9 +53,9 @@ it("ignores a response body that finishes after cancellation", async () => {
   assert.equal(captured.mock.callCount(), 0);
 });
 
-it("stops after five unsuccessful attempts, including failed responses", async () => {
+it("stops after five checks when no goal names the reply, failed responses included", async () => {
   const fetch = mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
-  cancel = startGoalPolling(0, () => assert.fail("unexpected capture"));
+  cancel = startGoalChecks("reply-1", () => assert.fail("a failed response hands over nothing"));
   for (let i = 0; i < 8; i++) {
     mock.timers.tick(3000);
     await flush();
@@ -63,56 +63,41 @@ it("stops after five unsuccessful attempts, including failed responses", async (
   assert.equal(fetch.mock.callCount(), 5);
 });
 
-it("retries unchanged goals and network errors without exceeding the budget", async () => {
+it("hands over the goal list on every check, and network errors use up the same budget", async () => {
   let attempt = 0;
   const fetch = mock.method(globalThis, "fetch", async () => {
     if (++attempt % 2 === 0) throw new Error("offline");
-    return Response.json({ goals: [] });
+    return Response.json({ goals: [{ level: "weekly", sourceMessageId: "another-reply" }] });
   });
-  cancel = startGoalPolling(0, () => assert.fail("unexpected capture"));
+  const handed = mock.fn();
+  cancel = startGoalChecks("reply-1", handed);
   for (let i = 0; i < 8; i++) {
     mock.timers.tick(3000);
     await flush();
   }
   assert.equal(fetch.mock.callCount(), 5);
+  assert.equal(handed.mock.callCount(), 3, "checks 1, 3 and 5 answered");
+  assert.deepEqual(handed.mock.calls[0]?.arguments, [[{ level: "weekly", sourceMessageId: "another-reply" }]]);
 });
 
-it("reports the new goal once and stops polling", async () => {
-  const fetch = mock.method(globalThis, "fetch", async () => Response.json({ goals: [{ level: "weekly" }] }));
-  const captured = mock.fn();
-  cancel = startGoalPolling(0, captured);
+// FS4: the chat rebuilds every receipt from each list with the reload's rule,
+// so the loop only reads and hands over; it stops once a goal names the reply.
+it("stops after the check that finds a goal naming the reply", async () => {
+  const goals = [{ level: "bhag", sourceMessageId: "reply-1" }, { level: "monthly", sourceMessageId: "reply-1" }];
+  const fetch = mock.method(globalThis, "fetch", async () => Response.json({ goals }));
+  const handed = mock.fn();
+  cancel = startGoalChecks("reply-1", handed);
   mock.timers.tick(3000);
   await flush();
   mock.timers.tick(30_000);
   await flush();
   assert.equal(fetch.mock.callCount(), 1);
-  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [[["weekly"]]]);
+  assert.deepEqual(handed.mock.calls.map((call) => call.arguments), [[goals]]);
 });
 
-// FS4: the live receipt follows the same rule as a reload, so it needs every
-// goal the reply wrote, not only the newest one. Same single request.
-it("reports the level of every goal the newest goal's reply wrote", async () => {
-  const fetch = mock.method(globalThis, "fetch", async () => Response.json({ goals: [
-    { level: "daily", sourceMessageId: "earlier-reply" },
-    { level: "bhag", sourceMessageId: "reply-9" },
-    { level: "monthly", sourceMessageId: "reply-9" },
-  ] }));
-  const captured = mock.fn();
-  cancel = startGoalPolling(1, captured);
+it("hands over nothing when the body is not a goal list", async () => {
+  mock.method(globalThis, "fetch", async () => Response.json({ goals: "nope" }));
+  cancel = startGoalChecks("reply-1", () => assert.fail("not a list"));
   mock.timers.tick(3000);
   await flush();
-  assert.equal(fetch.mock.callCount(), 1);
-  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [[["bhag", "monthly"]]]);
-});
-
-it("reports only the newest goal when it names no reply", async () => {
-  mock.method(globalThis, "fetch", async () => Response.json({ goals: [
-    { level: "bhag", sourceMessageId: null },
-    { level: "weekly", sourceMessageId: null },
-  ] }));
-  const captured = mock.fn();
-  cancel = startGoalPolling(1, captured);
-  mock.timers.tick(3000);
-  await flush();
-  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [[["weekly"]]]);
 });
