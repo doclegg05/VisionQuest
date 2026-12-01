@@ -46,10 +46,15 @@ const STAFF_GOAL_WAITING_COPY: StaffCopy = {
   whyItMatters: "Until you confirm a goal, the student’s path stays at the Goal step.",
 };
 
-/** FS7: every orientation step is done or waiting on the instructor's check. */
+/**
+ * FS7: every orientation step is done or waiting on the instructor's check.
+ * The words match the Progress tab's Orientation section and its Confirm and
+ * Send back buttons (ProgressTab.tsx).
+ */
 const STAFF_ORIENTATION_WAITING_COPY: StaffCopy = {
   title: "This student’s orientation is waiting for you",
-  description: "They finished their part. Check the steps they marked done on Student Detail.",
+  description:
+    "They finished their part. Open Orientation on their Progress tab and confirm or send back each step they marked done.",
   whyItMatters: "Until you check those steps, the student’s path stays at the Orientation step.",
 };
 
@@ -63,12 +68,19 @@ function staffCopyFor(nextStep: NextStep): StaffCopy {
   return nextStep.currentStepKey === "orientation" ? STAFF_ORIENTATION_WAITING_COPY : STAFF_GOAL_WAITING_COPY;
 }
 
-function NextStepSection({ nextStep }: { nextStep: NextStep }) {
+/** Student Detail's orientation review: useAnchorTabSwitch opens the Progress tab for this anchor. */
+const orientationReviewHref = (studentId: string) => `/teacher/students/${studentId}#orientation-review`;
+
+function NextStepSection({ nextStep, studentId }: { nextStep: NextStep; studentId: string }) {
   const copy = staffCopyFor(nextStep);
+  const reviewOrientation = nextStep.waitingOnInstructor && nextStep.currentStepKey === "orientation";
   return <section className="surface-section p-5">
     <h2 className={sectionHeading}>{copy.title}</h2>
     <p className="mt-2">{copy.description}</p>
     <p className={mutedNote}>{copy.whyItMatters}</p>
+    {reviewOrientation && (
+      <Link className="mt-3 inline-flex min-h-11 items-center underline" href={orientationReviewHref(studentId)}>Check their steps</Link>
+    )}
   </section>;
 }
 
@@ -122,7 +134,7 @@ export default async function StudentDashboardPreview({ params }: { params: Prom
       <p className="mt-2 text-[var(--ink-muted)]">Read-only snapshot of student records, taken {fetchedAt} UTC. Manage assignments and reviews from Student Detail.</p>
       <Link className="mt-3 inline-flex min-h-11 items-center underline" href={`/teacher/students/${student.id}`}>Back to Student Detail</Link>
     </header>
-    <Region result={nextStep} what="The next step">{(v) => <NextStepSection nextStep={v} />}</Region>
+    <Region result={nextStep} what="The next step">{(v) => <NextStepSection nextStep={v} studentId={student.id} />}</Region>
     <Region result={overview} what="Outcomes">{(v) => <OutcomesList overview={v} />}</Region>
     <section><h2 className={sectionHeading}>Tasks</h2><Region result={tasks} what="Tasks">{(v) => <TasksList tasks={v} />}</Region></section>
     <section><h2 className={sectionHeading}>Current Task Activity</h2><Region result={activity} what="Task activity">{(v) => <ActivityList activity={v} />}</Region></section>

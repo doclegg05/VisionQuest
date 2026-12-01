@@ -77,6 +77,7 @@ describe("Staff dashboard preview", () => {
     };
     const html = await render();
     assert.match(html, /This student’s goal plan is waiting for you/);
+    assert.doesNotMatch(html, /orientation-review/);
     assert.match(html, /Sage wrote down what this student wants to work toward\. Look it over with them and confirm the goals that fit on Student Detail\./);
     assert.doesNotMatch(html, /Your instructor will check/);
     assert.doesNotMatch(html, /You don(?:'|&#x27;)t need to do anything/);
@@ -94,7 +95,9 @@ describe("Staff dashboard preview", () => {
     };
     const html = await render();
     assert.match(html, /This student’s orientation is waiting for you/);
-    assert.match(html, /They finished their part\. Check the steps they marked done on Student Detail\./);
+    assert.match(html, /They finished their part\. Open Orientation on their Progress tab and confirm or send back each step they marked done\./);
+    // useAnchorTabSwitch maps #orientation-review to the Progress tab.
+    assert.match(html, new RegExp(`href="/teacher/students/${STUDENT_ID}#orientation-review"[^>]*>Check their steps<`));
     assert.doesNotMatch(html, /goal plan/);
     assert.doesNotMatch(html, /Your instructor will check/);
     assert.doesNotMatch(html, /You did your part/);
