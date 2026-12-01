@@ -486,3 +486,13 @@ for (const textScale of [100, 150]) {
     expectInside(scrolled.last, scrolled.nav, "the last item after scrolling");
   });
 }
+
+// On a sheet page the phone More button is the "you are here" tab, as it is for staff.
+test(`orientation unfinished, on Orientation at ${NARROWEST_PHONE}px: the More button is marked current`, async ({ page }) => {
+  await open(page, { ...UNORIENTED, width: NARROWEST_PHONE, height: 800, path: "/orientation" });
+  const more = page.getByRole("button", { name: "More navigation options" });
+  await expect(more.locator("span")).toHaveClass(/text-success/);
+  await expect(more.locator("div.rounded-full")).toHaveCount(1);
+  await more.click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Orientation" })).toHaveAttribute("aria-current", "page");
+});

@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
-import { staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
+import { currentNavHref, isMoreSheetCurrent, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
 import {
   Users,
   Buildings,
@@ -193,29 +193,25 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
     };
   }, [profileOpen]);
 
-  // Longest-match-wins active detection — prevents `/teacher` from highlighting
-  // when the user is on `/teacher/classes`. The set of candidates is every href
-  // currently visible in the NavBar (primary + secondary + static links).
-  const allNavHrefs = Array.from(
-    new Set<string>([
-      ...primaryItems.map((i) => i.href),
-      ...secondaryItems.map((i) => i.href),
-      ...(settingsHref ? [settingsHref] : []),
-      "/chat",
-      "/teacher/chat",
-      "/admin/chat",
-    ]),
-  );
-  const isActive = (href: string): boolean => {
-    const matches = allNavHrefs.filter(
-      (h) => pathname === h || pathname.startsWith(h + "/"),
-    );
-    if (matches.length === 0) return false;
-    const longest = matches.reduce((a, b) => (a.length >= b.length ? a : b));
-    return longest === href;
-  };
+  // Longest-match-wins active detection (currentNavHref) — prevents `/teacher`
+  // from highlighting on `/teacher/classes`. Candidates are every href the
+  // NavBar draws: the layout's lists plus settings and the Sage links.
+  const extraNavHrefs = [...(settingsHref ? [settingsHref] : []), "/chat", "/teacher/chat", "/admin/chat"];
+  const currentHref = currentNavHref(pathname, navHrefsFor(layout, extraNavHrefs));
+  const isActive = (href: string): boolean => currentHref === href;
 
-  const isMoreActive = mobileMore.some((item) => isActive(item.href));
+  // One rule for every role: the phone More button is current when the open page is in its sheet.
+  const isMoreActive = isMoreSheetCurrent(pathname, layout, extraNavHrefs);
+  const renderMoreLabel = (idleTone?: string) => {
+    const tone = isMoreActive ? "text-success" : idleTone;
+    return (
+      <>
+        <DotsThreeOutline size={22} weight={isMoreActive ? "fill" : "regular"} className={tone} />
+        <span className={tone ? `text-xs font-medium ${tone}` : "text-xs font-medium"}>More</span>
+        {isMoreActive && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
+      </>
+    );
+  };
 
   // Phone bottom-bar tab (Home, Goals, Learning)
   const renderTab = (item: NavItem) => {
@@ -292,11 +288,11 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
           {/* Student sheet uses a focus-trapped dialog with automatic focus restoration. */}
           {role === "student" ? <Dialog.Root>
-            <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label="More navigation options"><DotsThreeOutline size={22} /><span className="text-xs font-medium">More</span></button></Dialog.Trigger>
+            <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label="More navigation options">{renderMoreLabel()}</button></Dialog.Trigger>
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
               <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
-              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={(event) => logoutState.logout("sheet", event.currentTarget)} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={(event) => logoutState.logout("sheet", event.currentTarget)} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
               <LogoutErrorNotice {...noticeProps("sheet")} />
             </Dialog.Content></Dialog.Portal>
           </Dialog.Root> : <button
@@ -308,9 +304,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             aria-haspopup="dialog"
             aria-label="More navigation options"
           >
-            <DotsThreeOutline size={22} weight={isMoreActive ? "fill" : "regular"} className={isMoreActive ? "text-success" : "text-[var(--ink-muted)]"} />
-            <span className={`text-xs font-medium ${isMoreActive ? "text-success" : "text-[var(--ink-muted)]"}`}>More</span>
-            {isMoreActive && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
+            {renderMoreLabel("text-[var(--ink-muted)]")}
           </button>}
         </div>
       </nav>

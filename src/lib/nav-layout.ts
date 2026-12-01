@@ -42,3 +42,26 @@ export function staffNavLayout(items: NavItem[]): NavLayout {
     moreSheet: items.slice(3),
   };
 }
+
+/**
+ * The menu href that marks the open page as current: the longest href that is
+ * the path itself or a parent of it, or undefined when no menu link matches.
+ */
+export function currentNavHref(pathname: string, hrefs: readonly string[]): string | undefined {
+  const matches = hrefs.filter((href) => pathname === href || pathname.startsWith(href + "/"));
+  if (matches.length === 0) return undefined;
+  return matches.reduce((a, b) => (a.length >= b.length ? a : b));
+}
+
+/** Every href NavBar can mark current: the layout's lists plus the links drawn outside them. */
+export function navHrefsFor(layout: NavLayout, extraHrefs: readonly string[]): string[] {
+  return Array.from(
+    new Set([...layout.sidebarMain.map((item) => item.href), ...layout.sidebarLower.map((item) => item.href), ...extraHrefs]),
+  );
+}
+
+/** True when the open page is one of the More sheet's links, so the phone More button is current. */
+export function isMoreSheetCurrent(pathname: string, layout: NavLayout, extraHrefs: readonly string[]): boolean {
+  const current = currentNavHref(pathname, navHrefsFor(layout, extraHrefs));
+  return current !== undefined && layout.moreSheet.some((item) => item.href === current);
+}

@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import type { NavItem, NavPhase } from "./nav-progression";
-import { staffNavLayout, studentNavLayout, type NavLayout } from "./nav-layout";
+import { currentNavHref, isMoreSheetCurrent, staffNavLayout, studentNavLayout, type NavLayout } from "./nav-layout";
 import { ADMIN_NAV_ITEMS, COORDINATOR_ITEMS, STAFF_ITEMS } from "../components/ui/NavBar";
 
 const hrefs = (items: NavItem[]) => items.map((item) => item.href);
@@ -99,4 +99,41 @@ describe("staffNavLayout keeps each staff menu as it was", () => {
       assert.deepEqual(layout.moreSheet, items.slice(3));
     });
   }
+});
+
+// The phone More button shows as current when the open page is one of the
+// More sheet's links, by the same rule the links use: the longest menu href
+// that is the path or a parent of it.
+describe("isMoreSheetCurrent", () => {
+  const extras = ["/settings", "/chat", "/teacher/chat", "/admin/chat"];
+  const cases: Array<[string, NavLayout, string, boolean]> = [
+    ["student, orientation unfinished, on Orientation", studentNavLayout(1, false), "/orientation", true],
+    ["student, orientation unfinished, a page under Orientation", studentNavLayout(1, false), "/orientation/forms/abc", true],
+    ["student, orientation done, on the Orientation archive", studentNavLayout(3, true), "/orientation", true],
+    ["student, a page under Portfolio", studentNavLayout(2, false), "/portfolio/resume", true],
+    ["student, Help in the lower list", studentNavLayout(1, false), "/help", true],
+    ["student, Goals on the bar", studentNavLayout(1, false), "/goals", false],
+    ["student, Learning on the bar", studentNavLayout(3, true), "/learning/courses", false],
+    ["student, Sage", studentNavLayout(1, false), "/chat", false],
+    ["student, a page in no menu", studentNavLayout(1, false), "/intake", false],
+    ["student, Portfolio before phase 2 unlocks it", studentNavLayout(1, false), "/portfolio", false],
+    ["teacher, Connect in the sheet", staffNavLayout(STAFF_ITEMS), "/teacher/connect", true],
+    ["teacher, a page under Program Setup", staffNavLayout(STAFF_ITEMS), "/teacher/manage/jobs", true],
+    ["teacher, a class page under Classes on the bar", staffNavLayout(STAFF_ITEMS), "/teacher/classes/abc", false],
+    ["teacher, a student page under the roster on the bar", staffNavLayout(STAFF_ITEMS), "/teacher/students/abc", false],
+    ["admin, Benchmarks in the sheet", staffNavLayout(ADMIN_NAV_ITEMS), "/teacher/admin/benchmarks", true],
+    ["admin, Admin on the bar", staffNavLayout(ADMIN_NAV_ITEMS), "/admin", false],
+    ["coordinator, a page in no menu", staffNavLayout(COORDINATOR_ITEMS), "/coordinator/regions", false],
+  ];
+  for (const [name, layout, pathname, expected] of cases) {
+    it(`${name} (${pathname}): ${expected ? "current" : "not current"}`, () => {
+      assert.equal(isMoreSheetCurrent(pathname, layout, extras), expected);
+    });
+  }
+
+  it("matches the deepest menu href, as the links do", () => {
+    assert.equal(currentNavHref("/teacher/classes/abc", ["/teacher", "/teacher/classes"]), "/teacher/classes");
+    assert.equal(currentNavHref("/teacherx", ["/teacher"]), undefined);
+    assert.equal(currentNavHref("/teacher", ["/teacher", "/teacher/classes"]), "/teacher");
+  });
 });
