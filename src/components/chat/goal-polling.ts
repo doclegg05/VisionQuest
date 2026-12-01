@@ -1,9 +1,25 @@
 import { apiFetch } from "@/lib/api";
 
+interface PolledGoal {
+  level: string;
+  sourceMessageId?: string | null;
+}
+
+/**
+ * The levels of every goal the newest goal's reply wrote, read from the one
+ * response already fetched. A goal that names no reply stands alone.
+ */
+function levelsFromNewestReply(goals: readonly PolledGoal[]): string[] {
+  const newest = goals[goals.length - 1];
+  const reply = newest.sourceMessageId;
+  if (!reply) return [newest.level];
+  return goals.filter((goal) => goal.sourceMessageId === reply).map((goal) => goal.level);
+}
+
 /** Poll serially so slow responses cannot overlap or outlive their owner. */
 export function startGoalPolling(
   previousCount: number,
-  onCaptured: (level: string) => void,
+  onCaptured: (levels: string[]) => void,
 ): () => void {
   const controller = new AbortController();
   let attempts = 0;
@@ -18,7 +34,7 @@ export function startGoalPolling(
         const data = await response.json();
         if (controller.signal.aborted) return;
         if (Array.isArray(data.goals) && data.goals.length > previousCount) {
-          onCaptured(data.goals[data.goals.length - 1].level);
+          onCaptured(levelsFromNewestReply(data.goals));
           return;
         }
       }

@@ -354,7 +354,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     cancelGoalPollRef.current?.();
     // A chat response may finish after navigation has already unmounted us.
     if (!mountedRef.current || !replyId) return;
-    cancelGoalPollRef.current = startGoalPolling(prevGoalCount, (level) => noteGoalReceipt(replyId, level));
+    cancelGoalPollRef.current = startGoalPolling(prevGoalCount, (levels) => noteGoalReceipt(replyId, levels));
   }, [noteGoalReceipt]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */

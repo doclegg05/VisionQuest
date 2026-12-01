@@ -30,12 +30,13 @@ const RECEIPT_LINK_CLASSES = `inline-flex min-h-[48px] shrink-0 self-start items
   text-[var(--ink-strong)] transition-colors hover:bg-[var(--chat-sidebar-hover)] sm:self-auto`;
 
 /**
- * Notes the goal the poll found against the reply it followed. A Big Vision
- * keeps its link if a second goal from the same reply lands after it.
+ * Notes the goals one reply wrote against that reply. A Big Vision among them
+ * wins, in any order, and keeps its link if more goals land on the reply later.
  */
-export function withLiveReceipt(receipts: GoalReceipts, replyId: string, level: string | undefined): GoalReceipts {
-  const section = receipts[replyId] === "bigVision" ? "bigVision" : goalSectionForLevel(level);
-  return { ...receipts, [replyId]: section };
+export function withLiveReceipt(receipts: GoalReceipts, replyId: string, levels: readonly string[]): GoalReceipts {
+  const sections = levels.map(goalSectionForLevel);
+  const bigVision = receipts[replyId] === "bigVision" || sections.includes("bigVision");
+  return { ...receipts, [replyId]: bigVision ? "bigVision" : "roadmap" };
 }
 
 /**
@@ -48,7 +49,7 @@ export function receiptsFromGoals(goals: unknown, messageIds: readonly string[])
   return (goals as SavedGoal[]).reduce<GoalReceipts>((receipts, goal) => {
     const id = goal.sourceMessageId;
     if (goal.status !== "proposed" || !id || !shown.has(id)) return receipts;
-    return withLiveReceipt(receipts, id, goal.level ?? undefined);
+    return withLiveReceipt(receipts, id, goal.level ? [goal.level] : []);
   }, {});
 }
 
@@ -67,8 +68,8 @@ export function useGoalReceipts() {
   const [receipts, setReceipts] = useState<GoalReceipts>({});
   const restoreRun = useRef(0);
 
-  const noteLive = useCallback((replyId: string, level: string | undefined) => {
-    setReceipts((prev) => withLiveReceipt(prev, replyId, level));
+  const noteLive = useCallback((replyId: string, levels: readonly string[]) => {
+    setReceipts((prev) => withLiveReceipt(prev, replyId, levels));
   }, []);
 
   const restore = useCallback(async (messageIds: readonly string[]) => {

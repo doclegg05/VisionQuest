@@ -86,5 +86,33 @@ it("reports the new goal once and stops polling", async () => {
   mock.timers.tick(30_000);
   await flush();
   assert.equal(fetch.mock.callCount(), 1);
-  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [["weekly"]]);
+  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [[["weekly"]]]);
+});
+
+// FS4: the live receipt follows the same rule as a reload, so it needs every
+// goal the reply wrote, not only the newest one. Same single request.
+it("reports the level of every goal the newest goal's reply wrote", async () => {
+  const fetch = mock.method(globalThis, "fetch", async () => Response.json({ goals: [
+    { level: "daily", sourceMessageId: "earlier-reply" },
+    { level: "bhag", sourceMessageId: "reply-9" },
+    { level: "monthly", sourceMessageId: "reply-9" },
+  ] }));
+  const captured = mock.fn();
+  cancel = startGoalPolling(1, captured);
+  mock.timers.tick(3000);
+  await flush();
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [[["bhag", "monthly"]]]);
+});
+
+it("reports only the newest goal when it names no reply", async () => {
+  mock.method(globalThis, "fetch", async () => Response.json({ goals: [
+    { level: "bhag", sourceMessageId: null },
+    { level: "weekly", sourceMessageId: null },
+  ] }));
+  const captured = mock.fn();
+  cancel = startGoalPolling(1, captured);
+  mock.timers.tick(3000);
+  await flush();
+  assert.deepEqual(captured.mock.calls.map((call) => call.arguments), [[["weekly"]]]);
 });

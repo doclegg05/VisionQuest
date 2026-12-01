@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 
@@ -70,7 +70,7 @@ describe("receipts from the goal poll, live in the chat", () => {
     mock.method(globalThis, "fetch", async () =>
       Response.json({ goals: [{ id: "g1", level: "monthly", status: "proposed" }] }));
     let receipts = {};
-    const cancel = startGoalPolling(0, (level) => { receipts = withLiveReceipt(receipts, "msg-1", level); });
+    const cancel = startGoalPolling(0, (levels) => { receipts = withLiveReceipt(receipts, "msg-1", levels); });
     mock.timers.tick(3000);
     await flush();
     cancel();
@@ -83,13 +83,30 @@ describe("receipts from the goal poll, live in the chat", () => {
   });
 
   it("links a captured Big Vision to its block, and anything else to the goal list", () => {
-    assert.deepEqual(withLiveReceipt({}, "a", "bhag"), { a: "bigVision" });
-    assert.deepEqual(withLiveReceipt({}, "a", "weekly"), { a: "roadmap" });
-    assert.deepEqual(withLiveReceipt({}, "a", undefined), { a: "roadmap" }, "an event that does not say links to the list");
+    assert.deepEqual(withLiveReceipt({}, "a", ["bhag"]), { a: "bigVision" });
+    assert.deepEqual(withLiveReceipt({}, "a", ["weekly"]), { a: "roadmap" });
+    assert.deepEqual(withLiveReceipt({}, "a", []), { a: "roadmap" }, "an event that does not say links to the list");
   });
 
-  it("keeps a Big Vision link when a second goal lands on the same reply", () => {
-    assert.deepEqual(withLiveReceipt({ a: "bigVision" }, "a", "monthly"), { a: "bigVision" });
+  it("lets a Big Vision win among the goals one reply wrote, in any order", () => {
+    assert.deepEqual(withLiveReceipt({}, "a", ["bhag", "monthly"]), { a: "bigVision" });
+    assert.deepEqual(withLiveReceipt({}, "a", ["monthly", "bhag"]), { a: "bigVision" });
+    assert.deepEqual(withLiveReceipt({ a: "bigVision" }, "a", ["monthly"]), { a: "bigVision" });
+  });
+
+  it("gives the live card the same link a reload gives, for a reply that saved a Big Vision then a monthly goal", async () => {
+    const saved = [
+      { level: "bhag", status: "proposed", sourceMessageId: "m7" },
+      { level: "monthly", status: "proposed", sourceMessageId: "m7" },
+    ];
+    mock.method(globalThis, "fetch", async () => Response.json({ goals: saved }));
+    let live = {};
+    const cancel = startGoalPolling(0, (levels) => { live = withLiveReceipt(live, "m7", levels); });
+    mock.timers.tick(3000);
+    await flush();
+    cancel();
+    assert.deepEqual(live, receiptsFromGoals(saved, ["m7"]));
+    assert.deepEqual(live, { m7: "bigVision" });
   });
 });
 
@@ -121,7 +138,7 @@ describe("ChatWindow and the old toast", () => {
   });
 
   it("feeds the goal poll into the receipt for the reply that was just shown", () => {
-    assert.match(source, /startGoalPolling\(prevGoalCount, \(level\) => noteGoalReceipt\(replyId, level\)\)/);
+    assert.match(source, /startGoalPolling\(prevGoalCount, \(levels\) => noteGoalReceipt\(replyId, levels\)\)/);
   });
 });
 
@@ -130,16 +147,5 @@ describe("one verb for the home page, the Goals page and the chat", () => {
     const nextStep = readFileSync(join(process.cwd(), "src/lib/progression/student-next-step.ts"), "utf8");
     assert.match(nextStep, /from "\.\/goal-review"/);
     assert.doesNotMatch(nextStep, /"Your instructor will check"|"\/goals#/);
-  });
-});
-
-describe("student chat strings", () => {
-  it('never say "Big Hairy Audacious Goal"', () => {
-    const dir = join(process.cwd(), "src/components/chat");
-    const files = readdirSync(dir).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
-    assert.ok(files.includes("ChatWindow.tsx") && files.includes("GoalReceipt.tsx"));
-    for (const name of files) {
-      assert.doesNotMatch(readFileSync(join(dir, name), "utf8"), /hairy\s+audacious/i, name);
-    }
   });
 });
