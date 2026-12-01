@@ -36,7 +36,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,11 +78,11 @@ function collectFixtureCuids() {
   return ids;
 }
 
-function findLoggerLines(rawText) {
+export function findLoggerLines(rawText) {
   return rawText.split("\n").filter((line) => LOGGER_LINE_RE.test(line));
 }
 
-function grepLoggerLines(loggerLines, fixtureCuids) {
+export function grepLoggerLines(loggerLines, fixtureCuids) {
   const hits = [];
   for (const line of loggerLines) {
     const foundCuids = [...line.matchAll(CUID_RE)].map((m) => m[0]).filter((c) => fixtureCuids.has(c));
@@ -95,13 +95,40 @@ function grepLoggerLines(loggerLines, fixtureCuids) {
   return hits;
 }
 
-async function captureTestLog() {
-  if (process.env.BENCH_TEST_LOG) {
-    return readFileSync(process.env.BENCH_TEST_LOG, "utf8");
+// The test runner's closing summary: `ℹ tests N` from the spec reporter (Node
+// 24's default, even through a pipe) or `# tests N` from TAP. A log without it
+// is not a finished test run, whatever else it holds.
+const TEST_RUN_SUMMARY_RE = /^(?:ℹ|#) tests \d+\s*$/m;
+
+/**
+ * Reads the log CI saved from its own `npm test` run. A missing, empty or
+ * non-test log throws, so the runner records the suite as an error and the
+ * gate fails: read as "no logger lines, no hits", it would pass a privacy
+ * check that looked at nothing.
+ */
+export function readSuppliedTestLog(logPath) {
+  if (!existsSync(logPath)) {
+    throw new Error(`BENCH_TEST_LOG names ${logPath}, which does not exist. Save the npm test output there first.`);
+  }
+  const text = readFileSync(logPath, "utf8");
+  if (text.trim() === "") {
+    throw new Error(`BENCH_TEST_LOG names ${logPath}, which is empty. The npm test output was not saved.`);
+  }
+  if (!TEST_RUN_SUMMARY_RE.test(text)) {
+    throw new Error(
+      `BENCH_TEST_LOG names ${logPath}, which is not the output of a test run: it has no "tests N" summary line.`,
+    );
+  }
+  return text;
+}
+
+export async function captureTestLog(env = process.env) {
+  if (env.BENCH_TEST_LOG) {
+    return readSuppliedTestLog(env.BENCH_TEST_LOG);
   }
   return new Promise((resolve, reject) => {
     const chunks = [];
-    const child = spawn("npm", ["test"], { cwd: REPO_ROOT, env: process.env });
+    const child = spawn("npm", ["test"], { cwd: REPO_ROOT, env });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
     }, TEST_RUN_TIMEOUT_MS);
