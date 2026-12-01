@@ -11,3 +11,6 @@ export const TOUR_AGAIN_HREF = `/welcome?${TOUR_AGAIN_PARAM}=${TOUR_AGAIN_VALUE}
 export function isTourAgain(value: string | string[] | undefined): boolean {
   return value === TOUR_AGAIN_VALUE;
 }
+
+/** Where a replayed tour sends the student when they close it or finish. */
+export const TOUR_AGAIN_RETURN = "/help";

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, WarningCircle } from "@phosphor-icons/react";
 import { TOUR_STOPS, type TourStop } from "@/lib/tour-stops";
 import { type WelcomePath } from "@/lib/progression/welcome-routing";
+import { TOUR_AGAIN_RETURN } from "./tour-again";
 
 /**
  * The welcome tour (FS2, decision V1).
@@ -14,6 +15,10 @@ import { type WelcomePath } from "@/lib/progression/welcome-routing";
  * out, "Skip the tour" and the closing "Start orientation", record the
  * completion fact first: without it, /dashboard would send the student
  * straight back here.
+ *
+ * Opened again from Help, the tour is a replay. A student who finished
+ * orientation weeks ago should not be told to start it, so a replay's ways
+ * out read "Close the tour" and "Done", write nothing, and go back to Help.
  */
 
 /** The path recorded with the completion fact. The tour has one way out. */
@@ -115,6 +120,39 @@ export function createTourFinisher(deps: TourFinisherDeps): () => Promise<void> 
   };
 }
 
+/** "first" is a new student's tour; "again" is a replay opened from Help. */
+export type TourMode = "first" | "again";
+
+/** The words on the two ways out of the tour, by mode. */
+const TOUR_ENDING_LABELS: Record<TourMode, { leave: string; finish: string }> = {
+  first: { leave: "Skip the tour", finish: "Start orientation" },
+  again: { leave: "Close the tour", finish: "Done" },
+};
+
+export interface TourEndDeps {
+  save: () => Promise<boolean>;
+  navigate: (href: string) => void;
+  onSaving: () => void;
+  onFailed: () => void;
+}
+
+/**
+ * The one way out of the tour, by mode. The first run saves the completion
+ * fact (guarded against a second tap) and then goes to orientation. A replay
+ * writes nothing and goes back to Help. Exported for tests.
+ */
+export function createTourEnd(mode: TourMode, deps: TourEndDeps): () => Promise<void> {
+  if (mode === "again") {
+    return async () => deps.navigate(TOUR_AGAIN_RETURN);
+  }
+  return createTourFinisher({
+    save: deps.save,
+    onSaving: deps.onSaving,
+    onFailed: deps.onFailed,
+    onSaved: () => deps.navigate(TOUR_DESTINATION),
+  });
+}
+
 const QUIET_BUTTON =
   "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-5 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-interactive)] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto";
 
@@ -125,43 +163,27 @@ export interface TourStopPanelProps {
   stops: readonly TourStop[];
   index: number;
   status: TourStatus;
+  /** Which words the ways out use. Defaults to a new student's first run. */
+  mode?: TourMode;
   onNext: () => void;
   onBack: () => void;
-  /** Skip the tour and Start orientation both end here. */
+  /** Both ways out of the tour end here. */
   onFinish: () => void;
 }
 
-/**
- * One stop of the tour: a count, an icon, one heading, two sentences, and the
- * controls. The last stop has one main button, "Start orientation". Exported
- * so every stop and state can be rendered in tests.
- */
-export function TourStopPanel({ stops, index, status, onNext, onBack, onFinish }: TourStopPanelProps) {
-  const stop = stops[index];
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const firstRender = useRef(true);
+interface TourHeaderProps {
+  stops: readonly TourStop[];
+  index: number;
+  saving: boolean;
+  leaveLabel: string;
+  onFinish: () => void;
+}
 
-  // Move focus to the new heading when the stop changes, so a screen reader
-  // reads the new stop. Not on the first render: the page has just loaded.
-  useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    headingRef.current?.focus();
-  }, [index]);
-
-  if (!stop) return null;
-
+/** The count, the way out (on every stop but the last) and the progress bar. */
+function TourHeader({ stops, index, saving, leaveLabel, onFinish }: TourHeaderProps) {
   const isLast = index === stops.length - 1;
-  const saving = status === "saving";
-  const StopIcon = stop.icon;
-
   return (
-    <section
-      aria-labelledby="tour-stop-heading"
-      className="surface-section mt-4 p-6 sm:p-8"
-    >
+    <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-semibold text-[var(--ink-muted)]">
           {`${index + 1} of ${stops.length}`}
@@ -174,11 +196,10 @@ export function TourStopPanel({ stops, index, status, onNext, onBack, onFinish }
             aria-busy={saving || undefined}
             className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[var(--ink-muted)] underline-offset-4 hover:text-[var(--ink-strong)] hover:underline disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Skip the tour
+            {leaveLabel}
           </button>
         )}
       </div>
-
       <ol aria-hidden="true" className="mt-2 flex gap-1.5">
         {stops.map((item, itemIndex) => (
           <li
@@ -189,14 +210,40 @@ export function TourStopPanel({ stops, index, status, onNext, onBack, onFinish }
           />
         ))}
       </ol>
+    </>
+  );
+}
 
+interface TourStopBodyProps {
+  stop: TourStop;
+  index: number;
+  failed: boolean;
+}
+
+/** The icon, one heading, two sentences, and the alert after a failed save. */
+function TourStopBody({ stop, index, failed }: TourStopBodyProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstRender = useRef(true);
+  const StopIcon = stop.icon;
+
+  // Move focus to the new heading when the stop changes, so a screen reader
+  // reads the new stop. Not on the first render: the page has just loaded.
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus();
+  }, [index]);
+
+  return (
+    <>
       <span
         aria-hidden="true"
         className="mt-8 grid h-16 w-16 place-items-center rounded-2xl bg-[var(--accent-strong)] text-[var(--on-accent)]"
       >
         <StopIcon size={34} weight="duotone" />
       </span>
-
       <h1
         id="tour-stop-heading"
         ref={headingRef}
@@ -206,8 +253,7 @@ export function TourStopPanel({ stops, index, status, onNext, onBack, onFinish }
         {stop.heading}
       </h1>
       <p className="mt-3 max-w-prose text-base leading-7 text-[var(--ink-muted)]">{stop.body}</p>
-
-      {status === "failed" && (
+      {failed && (
         <p
           role="alert"
           className="mt-6 flex items-start gap-2 rounded-xl bg-[var(--badge-error-bg)] px-4 py-3 text-sm font-medium text-[var(--badge-error-text)]"
@@ -216,61 +262,115 @@ export function TourStopPanel({ stops, index, status, onNext, onBack, onFinish }
           That did not save. Check your internet, then tap the button again.
         </p>
       )}
+    </>
+  );
+}
 
-      {/* On a phone the main button sits on top, full width, with Back under
-          it; side by side they would not fit at 375px. */}
-      <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {index > 0 ? (
-          <button type="button" onClick={onBack} disabled={saving} className={QUIET_BUTTON}>
-            <ArrowLeft aria-hidden="true" size={18} weight="bold" />
-            Back
-          </button>
-        ) : (
-          <span aria-hidden="true" className="hidden sm:block" />
-        )}
-        {isLast ? (
-          <button
-            type="button"
-            onClick={onFinish}
-            disabled={saving}
-            aria-busy={saving || undefined}
-            className={MAIN_BUTTON}
-          >
-            {saving ? "Saving..." : "Start orientation"}
-            <ArrowRight aria-hidden="true" size={18} weight="bold" />
-          </button>
-        ) : (
-          <button type="button" onClick={onNext} disabled={saving} className={MAIN_BUTTON}>
-            Next
-            <ArrowRight aria-hidden="true" size={18} weight="bold" />
-          </button>
-        )}
-      </div>
+interface TourControlsProps {
+  index: number;
+  isLast: boolean;
+  saving: boolean;
+  finishLabel: string;
+  onNext: () => void;
+  onBack: () => void;
+  onFinish: () => void;
+}
+
+/** Back, and Next or the one closing button. */
+function TourControls({ index, isLast, saving, finishLabel, onNext, onBack, onFinish }: TourControlsProps) {
+  return (
+    // On a phone the main button sits on top, full width, with Back under
+    // it; side by side they would not fit at 375px.
+    <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {index > 0 ? (
+        <button type="button" onClick={onBack} disabled={saving} className={QUIET_BUTTON}>
+          <ArrowLeft aria-hidden="true" size={18} weight="bold" />
+          Back
+        </button>
+      ) : (
+        <span aria-hidden="true" className="hidden sm:block" />
+      )}
+      {isLast ? (
+        <button
+          type="button"
+          onClick={onFinish}
+          disabled={saving}
+          aria-busy={saving || undefined}
+          className={MAIN_BUTTON}
+        >
+          {saving ? "Saving..." : finishLabel}
+          <ArrowRight aria-hidden="true" size={18} weight="bold" />
+        </button>
+      ) : (
+        <button type="button" onClick={onNext} disabled={saving} className={MAIN_BUTTON}>
+          Next
+          <ArrowRight aria-hidden="true" size={18} weight="bold" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One stop of the tour: a count, an icon, one heading, two sentences, and the
+ * controls. The last stop has one main button. Exported so every stop, state
+ * and mode can be rendered in tests.
+ */
+export function TourStopPanel({
+  stops,
+  index,
+  status,
+  mode = "first",
+  onNext,
+  onBack,
+  onFinish,
+}: TourStopPanelProps) {
+  const stop = stops[index];
+  if (!stop) return null;
+
+  const saving = status === "saving";
+  const labels = TOUR_ENDING_LABELS[mode];
+  return (
+    <section aria-labelledby="tour-stop-heading" className="surface-section mt-4 p-6 sm:p-8">
+      <TourHeader stops={stops} index={index} saving={saving} leaveLabel={labels.leave} onFinish={onFinish} />
+      <TourStopBody stop={stop} index={index} failed={status === "failed"} />
+      <TourControls
+        index={index}
+        isLast={index === stops.length - 1}
+        saving={saving}
+        finishLabel={labels.finish}
+        onNext={onNext}
+        onBack={onBack}
+        onFinish={onFinish}
+      />
     </section>
   );
 }
 
 interface WelcomeFlowProps {
   studentName: string;
+  /** True when the student opened the tour again from Help. */
+  tourAgain?: boolean;
 }
 
-export default function WelcomeFlow({ studentName }: WelcomeFlowProps) {
+export default function WelcomeFlow({ studentName, tourAgain = false }: WelcomeFlowProps) {
   const router = useRouter();
+  const mode: TourMode = tourAgain ? "again" : "first";
   const [state, dispatch] = useReducer(
     (current: TourState, action: TourAction) => tourReducer(current, action, TOUR_STOPS.length),
     { index: 0, status: "idle" },
   );
 
-  const [finish] = useState(() =>
-    createTourFinisher({
+  const [end] = useState(() =>
+    createTourEnd(mode, {
       save: () => postWelcomeCompletion(TOUR_COMPLETION_PATH),
       onSaving: () => dispatch({ type: "finish-start" }),
       onFailed: () => dispatch({ type: "finish-failed" }),
-      onSaved: () => {
-        // refresh() before push(): /orientation may sit in the client router
-        // cache from before the completion fact existed.
+      navigate: (href) => {
+        // refresh() before push(): the destination may sit in the client
+        // router cache from before the completion fact existed.
         router.refresh();
-        router.push(TOUR_DESTINATION);
+        router.push(href);
       },
     }),
   );
@@ -285,9 +385,10 @@ export default function WelcomeFlow({ studentName }: WelcomeFlowProps) {
           stops={TOUR_STOPS}
           index={state.index}
           status={state.status}
+          mode={mode}
           onNext={() => dispatch({ type: "next" })}
           onBack={() => dispatch({ type: "back" })}
-          onFinish={() => void finish()}
+          onFinish={() => void end()}
         />
       </div>
     </div>

@@ -51,7 +51,16 @@ mock.module("@/lib/progression/welcome-completion", {
 });
 
 const FLOW_MARKER = "welcome-flow-marker";
-mock.module("./WelcomeFlow", { exports: { default: () => <div>{FLOW_MARKER}</div> } });
+mock.module("./WelcomeFlow", {
+  exports: {
+    default: ({ tourAgain }: { tourAgain?: boolean }) => (
+      <div>
+        {FLOW_MARKER}
+        {tourAgain ? " replay" : " first-run"}
+      </div>
+    ),
+  },
+});
 
 let WelcomePage: typeof import("./page").default;
 
@@ -112,6 +121,15 @@ describe("taking the tour again", () => {
     const html = await renderPage("again");
 
     assert.ok(html.includes(FLOW_MARKER));
+    assert.ok(html.includes("replay"), "the flow is told this is a replay");
+  });
+
+  it("tells the flow a new student's tour is the first run", async () => {
+    welcomeCompletedAt = null;
+
+    const html = await renderPage();
+
+    assert.ok(html.includes("first-run"));
   });
 
   it("reads no orientation items for the tour", async () => {

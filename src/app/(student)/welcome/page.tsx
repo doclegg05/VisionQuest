@@ -35,7 +35,7 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           <DemoPrivacyNotice />
         </div>
       )}
-      <WelcomeFlow studentName={session.displayName} />
+      <WelcomeFlow studentName={session.displayName} tourAgain={tourAgain} />
     </>
   );
 }

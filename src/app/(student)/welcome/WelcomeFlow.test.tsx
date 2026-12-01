@@ -7,13 +7,16 @@ import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { TOUR_STOPS } from "@/lib/tour-stops";
+import { TOUR_AGAIN_RETURN } from "./tour-again";
 import WelcomeFlow, {
   TOUR_COMPLETION_PATH,
   TOUR_DESTINATION,
   TourStopPanel,
+  createTourEnd,
   createTourFinisher,
   postWelcomeCompletion,
   tourReducer,
+  type TourMode,
   type TourState,
   type TourStatus,
 } from "./WelcomeFlow";
@@ -53,12 +56,13 @@ function fetchStub(
 
 const noop = () => {};
 
-function renderPanel(index: number, status: TourStatus = "idle"): string {
+function renderPanel(index: number, status: TourStatus = "idle", mode: TourMode = "first"): string {
   return renderToString(
     <TourStopPanel
       stops={TOUR_STOPS}
       index={index}
       status={status}
+      mode={mode}
       onNext={noop}
       onBack={noop}
       onFinish={noop}
@@ -159,6 +163,79 @@ describe("the tour on screen", () => {
     for (let index = 0; index < TOUR_STOPS.length; index += 1) {
       assert.doesNotMatch(renderPanel(index), /\p{Extended_Pictographic}/u);
     }
+  });
+});
+
+describe("the tour taken again from Help", () => {
+  it("opens with Close the tour in place of Skip the tour", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" tourAgain />));
+    assert.ok(buttonNamed(html, "Close the tour"));
+    assert.equal(buttonNamed(html, "Skip the tour"), undefined);
+  });
+
+  it("ends on one button, Done, and never says Start orientation", () => {
+    const html = renderPanel(LAST, "idle", "again");
+    assert.ok(buttonNamed(html, "Done"));
+    assert.equal(buttonNamed(html, "Start orientation"), undefined);
+    assert.equal(buttonNamed(html, "Next"), undefined);
+    assert.equal(buttonNamed(html, "Close the tour"), undefined);
+  });
+
+  it("still offers Next and Back on the stops between", () => {
+    const html = renderPanel(2, "idle", "again");
+    assert.ok(buttonNamed(html, "Next"));
+    assert.ok(buttonNamed(html, "Back"));
+    assert.ok(buttonNamed(html, "Close the tour"));
+  });
+
+  it("keeps the first run's words when the tour is not a replay", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
+    assert.ok(buttonNamed(html, "Skip the tour"));
+    assert.equal(buttonNamed(html, "Close the tour"), undefined);
+  });
+});
+
+describe("createTourEnd", () => {
+  function recorder() {
+    const events: string[] = [];
+    let saves = 0;
+    return {
+      events,
+      saves: () => saves,
+      deps: {
+        save: async () => {
+          saves += 1;
+          return true;
+        },
+        navigate: (href: string) => events.push(`go ${href}`),
+        onSaving: () => events.push("saving"),
+        onFailed: () => events.push("failed"),
+      },
+    };
+  }
+
+  it("on the first run, saves the completion once and goes to orientation", async () => {
+    const r = recorder();
+    const end = createTourEnd("first", r.deps);
+
+    await end();
+
+    assert.equal(r.saves(), 1);
+    assert.deepEqual(r.events, ["saving", `go ${TOUR_DESTINATION}`]);
+  });
+
+  it("on a replay, writes nothing and returns to Help", async () => {
+    const r = recorder();
+    const end = createTourEnd("again", r.deps);
+
+    await end();
+
+    assert.equal(r.saves(), 0, "a replay writes no completion");
+    assert.deepEqual(r.events, [`go ${TOUR_AGAIN_RETURN}`]);
+  });
+
+  it("sends a replay back to the Help page", () => {
+    assert.equal(TOUR_AGAIN_RETURN, "/help");
   });
 });
 
