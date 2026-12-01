@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
-import { getVisibleNavItems, getVisibleSecondaryNavItems } from "@/lib/nav-items";
+import { staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
 import {
   Users,
   Buildings,
@@ -132,30 +132,13 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   // teacher navigation altogether while NavBar.items.test.tsx went on asserting
   // against the orphaned constant. Rendering from the constants keeps the tested
   // list and the displayed list the same list.
-  const primaryItems =
+  // Sidebar lists, phone bar (Home, Goals, Sage, Learning, More) and More sheet
+  // come from one pure split, pinned by src/lib/nav-layout.test.ts.
+  const layout =
     role === "student"
-      ? getVisibleNavItems(navPhase ?? 3, orientationComplete)
-      : staffPrimaryNavItemsFor(role);
-
-  // Secondary nav items (student only)
-  const secondaryItems =
-    role === "student" ? getVisibleSecondaryNavItems(navPhase ?? 3, orientationComplete) : [];
-
-  // Mobile bottom bar: 5 slots — Home, Goals, Sage (center FAB), Learning, More
-  // "More" sheet contains the rest: Career, Advising, Portfolio, Vision Board, Files, Resources, Settings
-  const allStudentItems = [...getVisibleNavItems(navPhase ?? 3, orientationComplete), ...getVisibleSecondaryNavItems(navPhase ?? 3, orientationComplete)];
-  const mobileMain = role === "student"
-    ? allStudentItems.slice(0, 2) // Home, Goals
-    : primaryItems.slice(0, 2);
-
-  const mobileLearningItem = role === "student"
-    ? allStudentItems.find(i => i.href === "/learning")
-    : primaryItems[2];
-
-  // For student: Career, Advising, Portfolio, Vision Board, Files, Resources (skip Home, Goals, Learning)
-  const mobileMore = role === "student"
-    ? allStudentItems.filter(i => i.href !== "/dashboard" && i.href !== "/goals" && i.href !== "/learning")
-    : primaryItems.slice(3);
+      ? studentNavLayout(navPhase ?? 3, orientationComplete)
+      : staffNavLayout(staffPrimaryNavItemsFor(role));
+  const { sidebarMain: primaryItems, sidebarLower: secondaryItems, phoneBar: mobileMain, phoneLearning: mobileLearningItem, moreSheet: mobileMore } = layout;
 
   const logoutState = useLogout(router, pathname);
   const loggingOut = logoutState.pending;
