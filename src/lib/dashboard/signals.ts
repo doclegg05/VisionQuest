@@ -41,6 +41,7 @@ export interface SlowSignals {
   readonly careerDiscoveryComplete: boolean;
   readonly monthlyGoalCount: number;
   readonly sageProposedUnconfirmedGoalCount: number;
+  readonly proposedGoalCount: number;
   readonly discoveryAssistantTurnCount: number;
   readonly completedMilestoneCount: number;
   readonly certs: readonly (Certification & { requirements: CertRequirement[] })[];
@@ -108,13 +109,14 @@ async function readNextStepSignals(tx: Tx, studentId: string) {
   const careerDiscovery = await tx.careerDiscovery.findUnique(q.careerDiscovery);
   const monthlyGoalCount = await tx.goal.count(q.monthlyGoalCount);
   const sageProposedUnconfirmedGoalCount = await tx.goal.count(q.sageProposedUnconfirmedGoalCount);
+  const proposedGoalCount = await tx.goal.count(q.proposedGoalCount);
   const discoveryAssistantTurnCount = await tx.message.count(q.discoveryAssistantTurnCount);
   const completedMilestoneCount = await tx.goal.count(q.completedMilestoneCount);
   const orientationItems = await tx.orientationItem.findMany(orientationItemsQuery(studentId));
   return {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
-    monthlyGoalCount, sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount, completedMilestoneCount,
-    orientationItems,
+    monthlyGoalCount, sageProposedUnconfirmedGoalCount, proposedGoalCount, discoveryAssistantTurnCount,
+    completedMilestoneCount, orientationItems,
   };
 }
 
@@ -170,7 +172,8 @@ export const SLOW_SIGNALS_TTL_SECONDS = 600;
 export function sawStudentRows(slow: SlowSignals): boolean {
   return slow.bhagCompleted || slow.hasResume || slow.portfolioShared || slow.careerDiscoveryComplete
     || slow.certificationsEarned + slow.portfolioItemCount + slow.monthlyGoalCount + slow.sageProposedUnconfirmedGoalCount
-      + slow.discoveryAssistantTurnCount + slow.completedMilestoneCount + slow.linkedGoals + slow.certs.length > 0
+      + slow.proposedGoalCount + slow.discoveryAssistantTurnCount + slow.completedMilestoneCount + slow.linkedGoals
+      + slow.certs.length > 0
     || slow.applicability !== null || slow.educationPlanStatus !== null;
 }
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createInitialState } from "./engine";
 import {
   DISCOVERY_STALL_ASSISTANT_TURNS,
+  nextStepQueries,
   nextStepShortLabel,
   resolveStudentNextStep,
   type StudentNextStepSignals,
@@ -28,6 +29,7 @@ function makeSignals(
     jobsReadyAlertCount: 0,
     openTaskCount: 0,
     sageProposedUnconfirmedGoalCount: 0,
+    proposedGoalCount: 0,
     discoveryAssistantTurnCount: 0,
     ...overrides,
   };
@@ -178,6 +180,67 @@ test("unconfirmed Sage proposals do not stall students who already show learning
 
   assert.equal(result.currentStepKey, "prove");
   assert.equal(stepStatus(result, "goal"), "complete");
+});
+
+function stepDescription(
+  result: ReturnType<typeof resolveStudentNextStep>,
+  key: string,
+) {
+  return result.steps.find((step) => step.key === key)?.description;
+}
+
+test("a goal Sage wrote down reads as waiting for the instructor, not as a goal still to set", () => {
+  // Sage saves a goal set in chat with status "proposed", which the planning
+  // count leaves out. Before FS1 this student was still told to set a goal.
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 1 }),
+  );
+
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.title, "Your instructor will check your goal");
+  assert.equal(stepStatus(result, "goal"), "active");
+  assert.equal(stepDescription(result, "goal"), "Your instructor will check your goal");
+  // No button asks the student to write another goal.
+  assert.doesNotMatch(result.actionLabel, /set|write|add|new/i);
+  assert.doesNotMatch(result.description, /set your|choose a/i);
+  // The steps before Goal are unchanged, and the path's locks hold: a goal
+  // the instructor has not checked does not open Learn.
+  assert.equal(stepStatus(result, "orientation"), "complete");
+  assert.equal(stepStatus(result, "discover"), "complete");
+  assert.equal(stepStatus(result, "learn"), "locked");
+});
+
+test("no goals at the Goal step still asks the student to set one", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({ hasCompletedDiscovery: true, proposedGoalCount: 0 }),
+  );
+
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.title, "Set and confirm your goals");
+  assert.equal(result.actionLabel, "Set My Goals");
+  assert.equal(stepDescription(result, "goal"), "Set career focus");
+  assert.equal(stepStatus(result, "learn"), "locked");
+});
+
+test("the confirmation intercept still holds when a proposed goal also exists", () => {
+  const result = resolveStudentNextStep(
+    makeSignals({
+      hasCompletedDiscovery: true,
+      goalCount: 2,
+      sageProposedUnconfirmedGoalCount: 2,
+      proposedGoalCount: 1,
+    }),
+  );
+
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.title, "Confirm this goal with your coach");
+  assert.equal(stepStatus(result, "goal"), "active");
+  assert.equal(stepStatus(result, "learn"), "available");
+});
+
+test("the proposed-goal count asks for the student's own proposed goals only", () => {
+  const query = nextStepQueries("student-1").proposedGoalCount;
+  assert.deepEqual(query, { where: { studentId: "student-1", status: "proposed" } });
 });
 
 test("a long discovery conversation surfaces the coach-review nudge without changing the step", () => {

@@ -78,6 +78,13 @@ export interface StudentNextStepSignals {
    */
   sageProposedUnconfirmedGoalCount: number;
   /**
+   * Goals with status "proposed": the status a goal Sage writes down in chat
+   * is saved with, before an instructor checks it. They do not count as
+   * goals for the path's locks (hasGoals), but a student whose only goals are
+   * these has done the Goal step's part and is waiting on the instructor.
+   */
+  proposedGoalCount: number;
+  /**
    * Assistant turns across the student's discovery-stage conversations.
    * Used only to surface a "ask your coach to review" nudge when discovery
    * never completes despite a long-running conversation.
@@ -91,6 +98,8 @@ export interface StudentNextStepSignals {
  * coach for a manual review.
  */
 export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
+
+const GOAL_AWAITING_INSTRUCTOR = "Your instructor will check your goal";
 
 const DISCOVERY_STALL_NUDGE =
   "Been chatting for a while? Ask your coach to review your discovery and mark it complete.";
@@ -131,6 +140,10 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     signals.sageProposedUnconfirmedGoalCount >= signals.goalCount;
   const interceptForGoalConfirmation =
     signals.hasCompletedDiscovery && hasGoals && goalsAwaitConfirmationOnly && !hasLearningProgress;
+  // The Goal step is the active step and every goal the student has is one
+  // Sage wrote down. The goal is written; the next move is the instructor's.
+  const goalWaitsForInstructor =
+    signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
 
   const orientationStatus: PathStepStatus = signals.orientationComplete ? "complete" : "active";
   const discoverStatus: PathStepStatus = signals.hasCompletedDiscovery
@@ -206,6 +219,14 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
       "A quick check-in makes your plan official and keeps you and your coach working toward the same target.";
     actionLabel = "Review My Goals";
     actionLink = "/goals";
+  } else if (goalWaitsForInstructor) {
+    currentStepKey = "goal";
+    title = GOAL_AWAITING_INSTRUCTOR;
+    description = "Sage wrote down your goal. Your instructor will look at it and talk with you about it.";
+    whyItMatters =
+      "When your instructor checks your goal, you both work toward the same job.";
+    actionLabel = "See My Goal";
+    actionLink = "/goals";
   } else if (!hasGoals) {
     currentStepKey = "goal";
     title = "Set and confirm your goals";
@@ -276,7 +297,7 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   const steps: PathStep[] = [
     buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
     buildStep("discover", "Discover", discoverStatus, "Explore career paths"),
-    buildStep("goal", "Goal", goalStatus, "Set career focus"),
+    buildStep("goal", "Goal", goalStatus, goalWaitsForInstructor ? GOAL_AWAITING_INSTRUCTOR : "Set career focus"),
     buildStep("learn", "Learn", learnStatus, "Build skills"),
     buildStep("prove", "Prove", proveStatus, "Collect proof"),
     buildStep("prepare", "Prepare", prepareStatus, "Ready your resume"),
@@ -312,6 +333,7 @@ export interface NextStepFacts {
   goalCount: number;
   monthlyGoalCount: number;
   sageProposedUnconfirmedGoalCount: number;
+  proposedGoalCount: number;
   discoveryAssistantTurnCount: number;
   completedMilestoneCount: number;
   savedJobCount: number;
@@ -341,6 +363,7 @@ export function nextStepQueries(studentId: string) {
     sageProposedUnconfirmedGoalCount: {
       where: { studentId, status: { in: unconfirmablePlanningStatuses }, sourceMessageId: { not: null }, confirmedAt: null },
     },
+    proposedGoalCount: { where: { studentId, status: "proposed" } },
     discoveryAssistantTurnCount: { where: { studentId, role: "assistant", conversation: { stage: "discovery" } } },
     completedMilestoneCount: { where: { studentId, level: { in: ["weekly", "task", "daily"] }, status: "completed" } },
     savedJobCount: { where: { studentId } },
@@ -351,6 +374,7 @@ export function nextStepQueries(studentId: string) {
     goalCount: Prisma.GoalCountArgs;
     monthlyGoalCount: Prisma.GoalCountArgs;
     sageProposedUnconfirmedGoalCount: Prisma.GoalCountArgs;
+    proposedGoalCount: Prisma.GoalCountArgs;
     discoveryAssistantTurnCount: Prisma.MessageCountArgs;
     completedMilestoneCount: Prisma.GoalCountArgs;
     savedJobCount: Prisma.StudentSavedJobCountArgs;
@@ -388,7 +412,7 @@ export async function getStudentNextStep(
   // Run ALL queries in parallel, including readiness data if not preloaded.
   const [
     readinessData, careerDiscovery, goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount,
-    discoveryAssistantTurnCount, completedMilestoneCount, savedJobCount, applicationCount,
+    proposedGoalCount, discoveryAssistantTurnCount, completedMilestoneCount, savedJobCount, applicationCount,
     openAlertCount, jobsReadyAlertCount, openTaskCount,
   ] = await Promise.all([
     preloadedReadinessData ?? fetchStudentReadinessData(studentId),
@@ -396,6 +420,7 @@ export async function getStudentNextStep(
     prisma.goal.count(q.goalCount),
     prisma.goal.count(q.monthlyGoalCount),
     prisma.goal.count(q.sageProposedUnconfirmedGoalCount),
+    prisma.goal.count(q.proposedGoalCount),
     prisma.message.count(q.discoveryAssistantTurnCount),
     prisma.goal.count(q.completedMilestoneCount),
     prisma.studentSavedJob.count(q.savedJobCount),
@@ -406,7 +431,7 @@ export async function getStudentNextStep(
   ]);
   return nextStepFromFacts(readinessData, {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
-    goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount,
+    goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, proposedGoalCount, discoveryAssistantTurnCount,
     completedMilestoneCount, savedJobCount, applicationCount, openAlertCount, jobsReadyAlertCount, openTaskCount,
   });
 }
