@@ -49,6 +49,26 @@ test.describe("Student login flow", () => {
       page.getByText(/invalid|incorrect|not found|too many/i),
     ).toBeVisible({ timeout: 10_000 });
   });
+
+  test("a shown password is hidden again when sign-in fails, and keeps what was typed", async ({ page }) => {
+    await page.goto("/");
+
+    const passwordInput = page.getByLabel("Password", { exact: true });
+    await page.getByLabel(/username or email/i).fill("nonexistent-user");
+    await passwordInput.fill("wrongpassword");
+
+    await page.getByRole("button", { name: "Show password", exact: true }).click();
+    await expect(passwordInput).toHaveAttribute("type", "text");
+
+    await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
+
+    await expect(
+      page.getByText(/invalid|incorrect|not found|too many/i),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(passwordInput).toHaveAttribute("type", "password");
+    await expect(passwordInput).toHaveValue("wrongpassword");
+    await expect(page.getByRole("button", { name: "Show password", exact: true })).toBeVisible();
+  });
 });
 
 test.describe("Forgot password flow", () => {

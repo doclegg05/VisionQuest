@@ -13,6 +13,7 @@ import {
   StudentPasswordField,
   StudentPasswordFieldView,
   hideOnFormSubmit,
+  hidesOnSubmit,
   isPasswordTooShort,
   typedPasswordLength,
   type StudentPasswordFieldViewProps,
@@ -375,7 +376,24 @@ describe("StudentPasswordField: hidden again when its form is sent", () => {
     assert.match(source, /const input = document\.getElementById\(id\);/u);
     assert.match(
       source,
-      /return hideOnFormSubmit\(input instanceof HTMLInputElement \? input : null, \(\) => setRevealed\(false\)\);\s*\}, \[id\]\);/u,
+      /return hideOnFormSubmit\(input instanceof HTMLInputElement \? input : null, \(\) => setRevealed\(false\)\);\s*\}, \[id, autoComplete\]\);/u,
     );
+    // The check comes first, so a new-password field never adds a listener.
+    assert.match(source, /useEffect\(\(\) => \{\s*if \(!hidesOnSubmit\(autoComplete\)\) return undefined;\s*const input = document\.getElementById\(id\);/u);
+  });
+});
+
+describe("StudentPasswordField: which fields hide on submit", () => {
+  // A password the person already has hides again when the form is sent, so a
+  // failed sign-in does not leave it on a shared screen. A new password stays
+  // as it was: the form's own check ("too short", "does not match") can fail,
+  // and the person needs to see what they typed next to the error.
+
+  it("a current-password field hides on submit", () => {
+    assert.equal(hidesOnSubmit("current-password"), true);
+  });
+
+  it("a new-password field does not", () => {
+    assert.equal(hidesOnSubmit("new-password"), false);
   });
 });
