@@ -250,9 +250,15 @@ The review found these sound. A task that wants to change one stops and reports 
 
 ## Progress
 
+Nothing merges until Britt answers OW1, because a merge to `main` starts a Render deploy. Until then a task whose "After" task is reviewed and green in CI starts from that task's branch, and the pull requests merge in the same order, each with a merge commit.
+
 | ID | Result | Pull request | CI run | Date |
 | --- | --- | --- | --- | --- |
 | PM2 | Done. Stale statements corrected in `.claude/MEMORY.md`, `.claude/rules/sage-ai.md`, `PRODUCT.md` and `docs/decisions/closed-items.md` (`951583f0`). | #301 | 46670303066 | 2026-12-01 |
 | IH2a | Done. The alert table is in the specs file under IH2 and waits for Britt's sign-off. It added task IH2c. | #301 | read-only, no code | 2026-12-01 |
-| TS1 | Started. Builder running on Opus 5.5. | | | 2026-12-01 |
-| SG8 | Started. Builder running on Opus 5.5. | | | 2026-12-01 |
+| TS1 | Built and reviewed, not merged. The first CI run matched all seven pinned counts and reported all 927 test files. The review said ship and found that a skipped suite was invisible to the check; that fix is pushed (`9cec3165`). Waits on CI for the new head, then on OW1. | #303 | 46671956410 green on `03e822db`; 46674856917 on `9cec3165` | 2026-12-01 |
+| SG8 | Built and reviewed, not merged. The security review said ship with no critical or warning finding. A second commit (`4bad4c22`) adds `subjectId` to the log lint, which had missed the line. Waits on CI for the new head, then on OW1. | #302 | 46670641926 green on `273cc7bb`; 46674810012 on `4bad4c22` | 2026-12-01 |
+| MON1 | Built, review said fix first: a dispatch on another branch could close the real issue, Sage uptime would add about 287 comments a day, and a hung call could fail the workflow. The fixes are with the builder. | #304 | | 2026-12-01 |
+| PM3 | Started. Builder running on Opus 5.5. | | | 2026-12-01 |
+| DB1 | Started. Builds on #303's branch. | | | 2026-12-01 |
+| TS2 | Started. Builds on #303's branch. | | | 2026-12-01 |
