@@ -34,7 +34,8 @@ function alreadyApproved(payload: unknown): boolean {
 /** The success line for an answer that was ok. */
 export function approvalDoneText(payload: unknown, mode: ApprovalMode): string {
   if (mode === "finish") return "The approval is finished. The student will see it within a minute.";
-  if (alreadyApproved(payload)) return "Another instructor already approved this orientation.";
+  // It may be the same instructor in another tab, or an older record.
+  if (alreadyApproved(payload)) return "This orientation was already approved.";
   return "Orientation approved. The student will see it within a minute.";
 }
 
@@ -42,15 +43,18 @@ export const APPROVAL_UNFINISHED_NOTICE =
   "The approval is saved but not finished. Use Finish the approval to try again.";
 
 /**
- * The failure line, decided after the page has reloaded. If the reload shows
- * an approval, the row was written and only finishing it failed, so the
- * request's own "was not approved" would be false.
+ * The failure line, decided after the page has reloaded, because the request's
+ * own "was not approved" can be false: the row may be written and only the
+ * finish failed, or another tab may have finished it meanwhile.
  */
 export function approvalFailureNotice(
   result: Extract<StudentActionResult, { ok: false }>,
   reloaded: StudentData | null,
 ): Notice {
-  if (reloaded?.orientation.approval) return { kind: "error", text: APPROVAL_UNFINISHED_NOTICE };
+  if (!reloaded) return { kind: "error", text: "We could not tell whether orientation was approved. Reload the page to check." };
+  const approval = reloaded.orientation.approval;
+  if (approval && !approval.milestoneSaved) return { kind: "error", text: APPROVAL_UNFINISHED_NOTICE };
+  if (approval) return { kind: "success", text: "Orientation is approved." };
   return { kind: "error", text: result.message };
 }
 

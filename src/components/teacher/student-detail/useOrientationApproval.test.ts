@@ -32,14 +32,15 @@ describe("the approval's words", () => {
     });
   });
 
-  it("says when the student will see it, or that another instructor got there first", () => {
+  it("says when the student will see it, or that an approval was already there", () => {
     assert.equal(
       approvalDoneText({ data: { alreadyApproved: false } }, "approve"),
       "Orientation approved. The student will see it within a minute.",
     );
     assert.equal(
       approvalDoneText({ data: { alreadyApproved: true } }, "approve"),
-      "Another instructor already approved this orientation.",
+      // It may be the same instructor in another tab, or an older record.
+      "This orientation was already approved.",
     );
     assert.equal(
       approvalDoneText({ data: { alreadyApproved: true } }, "finish"),
@@ -47,19 +48,29 @@ describe("the approval's words", () => {
     );
   });
 
-  it("after a failure, says the approval is saved but unfinished when the reload shows one", () => {
-    const failed = { ok: false as const, message: "Orientation was not approved. Try again.", status: 500 };
-    const saved = studentData({
-      approval: { approvedAt: "2026-12-02T15:00:00.000Z", source: "instructor", approverName: "Pat", milestoneSaved: false },
-    });
-    assert.deepEqual(approvalFailureNotice(failed, saved), { kind: "error", text: APPROVAL_UNFINISHED_NOTICE });
+  const savedApproval = (milestoneSaved: boolean) =>
+    studentData({ approval: { approvedAt: "2026-12-02T15:00:00.000Z", source: "instructor", approverName: "Pat", milestoneSaved } });
+  const failed = { ok: false as const, message: "Orientation was not approved. Try again.", status: 500 };
+
+  it("after a failure, says saved but not finished only when the reload shows the milestone did not save", () => {
+    assert.deepEqual(approvalFailureNotice(failed, savedApproval(false)), { kind: "error", text: APPROVAL_UNFINISHED_NOTICE });
     assert.equal(APPROVAL_UNFINISHED_NOTICE, "The approval is saved but not finished. Use Finish the approval to try again.");
+  });
+
+  it("after a failure, says orientation is approved when the reload shows a finished approval", () => {
+    assert.deepEqual(approvalFailureNotice(failed, savedApproval(true)), { kind: "success", text: "Orientation is approved." });
+  });
+
+  it("after a failure whose reload also failed, says it cannot tell and asks for a reload", () => {
+    assert.deepEqual(approvalFailureNotice(failed, null), {
+      kind: "error",
+      text: "We could not tell whether orientation was approved. Reload the page to check.",
+    });
   });
 
   it("after a failure with no approval saved, shows the request's own message", () => {
     const refused = { ok: false as const, message: "Orientation was not approved. It is not ready yet. 1 step still needs your check.", status: 409 };
     assert.deepEqual(approvalFailureNotice(refused, studentData({})), { kind: "error", text: refused.message });
-    assert.deepEqual(approvalFailureNotice(refused, null), { kind: "error", text: refused.message });
   });
 
   it("says a confirmed step made orientation ready to approve, when it did", () => {
