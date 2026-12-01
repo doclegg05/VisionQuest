@@ -361,6 +361,16 @@ jobs:
             const head = `${owner}:${branch}`;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const title = "chore(bench): nightly benchmark results [skip ci]";
+            // MON3: the squash below makes mergeTitle the first line of the
+            // commit on `main`, and Render deploys `main` on every commit.
+            // Render skips an auto-deploy only for its own skip phrase in the
+            // commit message (render.com/docs/deploys, "Skipping an
+            // auto-deploy"); it does not list [skip ci]. The phrase lives on
+            // this one line and nowhere else in .github/workflows, so no
+            // other merge can skip a deploy by accident. An app change merged
+            // the same night is its own commit and deploys as usual.
+            // Pinned by src/lib/ci-benchmarks-openrouter.test.ts.
+            const mergeTitle = "chore(bench): nightly benchmark results [skip ci] [skip render]";
             const body = [
               "Nightly benchmark results for the dashboard and 90-day trend (`reports/benchmarks/latest/**`).",
               "",
@@ -444,7 +454,7 @@ jobs:
                 repo,
                 pull_number: pr.number,
                 merge_method: "squash",
-                commit_title: title,
+                commit_title: mergeTitle,
                 commit_message: `Nightly benchmark results from ${runUrl}.`,
               });
               core.info(`Merged ${pr.html_url}`);
