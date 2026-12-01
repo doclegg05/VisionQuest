@@ -71,7 +71,8 @@ looks_secret() {
 # ask_other VAR: a short typed name, only when no listed choice fits.
 ask_other() {
   local _var="$1" _reply=""
-  note "Type the name as it appears. Use only letters, numbers, spaces and hyphens, up to 24 characters."
+  say "Type only the region name shown on the page."
+  note "Use only letters, numbers, spaces and hyphens, up to 24 characters."
   while :; do
     printf '  Region name: '
     read_answer _reply
@@ -147,10 +148,15 @@ write_evidence_header() {
   cat > "$EVIDENCE_FILE" <<EOF
 # Owner steps evidence
 
-Written by scripts/terminal/owner-steps.sh. Each Check is the exact row name in
-$CHECKLIST, and Result uses that file's words, so a row copies straight across.
-When a Check appears twice, the later row is the current one. Nothing here is a
-password, key, connection string or student detail.
+Written by scripts/terminal/owner-steps.sh. It holds the owner's answers:
+dates, results, region names, commit codes and yes-or-no facts. Each Check is
+the exact row name in $CHECKLIST,
+except "OW1 uptime check", which has no row there, and Result uses that file's
+words, so a row copies straight across. When a Check appears twice, the later
+row is the current one. The script never asks for a password, key, connection
+string or student detail. A region name typed under "Other" is refused when it
+looks like a password or an address, but typed answers are
+not checked beyond their shape, so read them before copying.
 
 | Check | Date | Result | Next action |
 | --- | --- | --- | --- |
@@ -180,6 +186,11 @@ mark_done() {
   if [ "$DRY_RUN" = 1 ]; then printf '  Would mark %s done in %s\n' "$1" "$STATE_FILE"; return 0; fi
   mkdir -p "$OUT_DIR"
   printf '%s\tdone\t%s\n' "$1" "$(today)" >> "$STATE_FILE"
+}
+
+# evidence_has "checklist row": success when a row with that Check is recorded.
+evidence_has() {
+  [ -f "$EVIDENCE_FILE" ] && grep -qF "| $1 |" "$EVIDENCE_FILE"
 }
 
 # Maps a 1/2/3 answer (yes, no, not sure) to a word.

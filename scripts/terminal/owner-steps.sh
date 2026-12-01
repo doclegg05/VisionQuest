@@ -216,41 +216,43 @@ ow1_cannot_tell() {
   stop_for_session "Tell the Claude session, in your own words, what the newest line in Events says."
 }
 
-ow1_explain_scope() {
-  say "The deploy button puts everything merged since commit $OW1_LIVE on the live website."
-  say "When this script was written, that was mainly one large change: pull request #300."
+explain_scope() {
+  say "A deploy releases everything merged since commit $LIVE_COMMIT."
+  say "The script has just counted the database changes in it."
 }
 
-# Records the rollback point, then counts database changes a deploy would bring.
-ow1_rollback_check() {
+# Records the rollback point, then counts the database changes a deploy would
+# bring. OW1 runs it before any deploy, and O-6 runs it fresh before any save.
+rollback_check() {
   local paths="" changes
   say ""
-  say "Before any deploy, write down what is live now, so it can be put back if needed."
-  step "In Events, find the newest line that says something like Deploy live."
+  say "Before anything that can deploy, write down what is live now, so it can be put back if needed."
+  step "In Render, open visionquest, then something like Events."
+  step "Find the newest line that says something like Deploy live."
   step "Beside it is a short code of letters and numbers. That code is the commit."
-  ask_commit OW1_LIVE "Type that short code:"
+  ask_commit LIVE_COMMIT "Type that short code:"
   record "Previous SHA and config recorded for rollback" "not run" \
-    "Rollback commit: $OW1_LIVE. Render settings are not recorded here; see O-3."
+    "Rollback commit: $LIVE_COMMIT. Render settings are not recorded here; see O-3."
   say "Now the script checks the project's own history for database changes."
   show_cmd "git fetch origin"
-  show_cmd "git diff --name-only $OW1_LIVE..origin/main -- prisma/migrations"
-  if [ "$DRY_RUN" = 1 ]; then dry_note; ow1_explain_scope; return 0; fi
+  show_cmd "git diff --name-only $LIVE_COMMIT..origin/main -- prisma/migrations"
+  if [ "$DRY_RUN" = 1 ]; then dry_note; explain_scope; return 0; fi
   if ! git -C "$REPO_ROOT" fetch origin; then
     stop_for_session "git fetch origin did not work. Tell the Claude session."; return 1
   fi
-  if ! git -C "$REPO_ROOT" cat-file -e "$OW1_LIVE^{commit}" 2>/dev/null; then
-    stop_for_session "Git does not know commit $OW1_LIVE. Tell the Claude session the code you typed."; return 1
+  if ! git -C "$REPO_ROOT" cat-file -e "$LIVE_COMMIT^{commit}" 2>/dev/null; then
+    stop_for_session "Git does not know commit $LIVE_COMMIT. Tell the Claude session the code you typed."; return 1
   fi
-  if ! paths=$(git -C "$REPO_ROOT" diff --name-only "$OW1_LIVE..origin/main" -- prisma/migrations); then
+  if ! paths=$(git -C "$REPO_ROOT" diff --name-only "$LIVE_COMMIT..origin/main" -- prisma/migrations); then
     stop_for_session "git diff did not work. Tell the Claude session."; return 1
   fi
   changes=$(printf '%s\n' "$paths" | count_migrations)
+  explain_scope
   say "$changes database change(s) waiting to go live."
   if [ "$changes" != 0 ]; then
     stop_for_session "A deploy would also change the database. Bring this number back to the Claude session first."
     return 1
   fi
-  ow1_explain_scope
 }
 
 ow1_secret_note() {
@@ -259,12 +261,14 @@ ow1_secret_note() {
 }
 
 ow1_cloud_ai_fix() {
-  step "Click something like Environment. Add a setting named AI_LOCAL_ONLY with the plain word true as its value."
-  warn "Never add AI_CLOUD_INFERENCE: it would let student prompts go to a cloud AI model, against your standing decision."
+  step "Click something like Environment. Change nothing yet."
   if ask_yes_no "Is there already a setting named AI_CLOUD_INFERENCE in the list?"; then
     stop_for_session "Change nothing. Bring the Boot probe failure line back to the Claude session."
-    return 1
+    [ "$DRY_RUN" = 1 ] || return 1
+    note "(dry run: if the answer is no)"
   fi
+  step "Find AI_LOCAL_ONLY, or add it. Its value is the plain word true."
+  warn "Never add AI_CLOUD_INFERENCE: it would let student prompts go to a cloud AI model, against your standing decision."
 }
 
 # ow1_probe_fix N: the fix for start-up check N. Returns 1 when the step stops.
@@ -275,6 +279,11 @@ ow1_probe_fix() {
     2) step "Click something like Environment. Find ADMIN_DATABASE_URL, or add it."
        ow1_secret_note ;;
     3) step "Click something like Environment. Find JWT_SECRET, or add it."
+       note "This check fails when JWT_SECRET is missing or shorter than 32 characters."
+       if ! ask_yes_no "Is the JWT_SECRET value in your password manager at least 32 characters long?"; then
+         stop_for_session "Change nothing. Tell the Claude session the stored JWT_SECRET is too short."
+         return 1
+       fi
        ow1_secret_note
        note "A new value will likely sign everyone out once. They sign in again as usual." ;;
     4) stop_for_session "Change nothing. This check protects real student records. Bring the Boot probe failure line back to the Claude session."
@@ -299,6 +308,8 @@ ow1_failed_deploy() {
   step "Click the failed deploy to open its log."
   step "Look near the bottom for a line that starts with: Boot probe failure"
   note "Right after those words comes the name of the start-up check that stopped the website."
+  note "If the line says Boot probe failure (2), or any number above 1 in brackets,"
+  note "more than one check failed: pick More than one."
   ask_choice OW1_PROBE "Which name comes right after Boot probe failure?" \
     "RLS_CONTEXT_INJECTION" "ADMIN_DATABASE_URL" "JWT_SECRET" \
     "COHORT_DEMO_MODE+REAL_STUDENT_DATA" "AI_LOCAL_ONLY/AI_CLOUD_INFERENCE" \
@@ -321,35 +332,49 @@ ow1_manual_deploy() {
   wait_enter "Press Enter when the newest deploy at the top says something like Deploy live."
 }
 
+# OW1 is done when the live deploy shows the newest commit. The uptime check is
+# recorded on its own, because it also needs Sage's computer to be awake.
 ow1_verify() {
-  local sha_ok=0 check_ok=0
+  local sha_ok=0
   if [ "$OW1_STATE" = 1 ] && [ "$DRY_RUN" = 0 ]; then
     sha_ok=1
   elif ask_yes_no "Does the newest live deploy show commit $MAIN_SHA?"; then
     sha_ok=1
   fi
+  if [ "$sha_ok" = 1 ]; then
+    record "Deployed SHA matches the release" verified "Live commit $MAIN_SHA."
+    STEP_COMPLETE=1
+  else
+    record "Deployed SHA matches the release" failed "The live deploy does not show commit $MAIN_SHA."
+  fi
+  ow1_uptime
+}
+
+ow1_uptime() {
   say "Now a check that the website and Sage both answer. It only reads a public page."
   show_cmd "node scripts/readiness/uptime.mjs"
-  if [ "$DRY_RUN" = 1 ]; then
-    dry_note; check_ok=1
-  elif (cd "$REPO_ROOT" && node scripts/readiness/uptime.mjs); then
-    check_ok=1
-  fi
   note "This check also needs Sage's computer to be awake and connected."
-  note "So if it fails, the deploy itself may still be fine."
-  if [ "$sha_ok" = 1 ] && [ "$check_ok" = 1 ]; then
-    record "Deployed SHA matches the release" verified "Live commit $MAIN_SHA. Uptime check passed."
-    STEP_COMPLETE=1
+  if [ "$DRY_RUN" = 1 ]; then
+    dry_note
+    record "OW1 uptime check" verified "VisionQuest and Sage answered."
+    note "(dry run: if it fails) The deploy is done. Check the Sage part again when its computer is awake."
     return 0
   fi
-  record "Deployed SHA matches the release" failed \
-    "Commit matches: $([ "$sha_ok" = 1 ] && echo yes || echo no). Uptime check: $([ "$check_ok" = 1 ] && echo passed || echo failed)."
+  if (cd "$REPO_ROOT" && node scripts/readiness/uptime.mjs); then
+    record "OW1 uptime check" verified "VisionQuest and Sage answered."
+    return 0
+  fi
+  record "OW1 uptime check" failed "Sage did not answer. Its computer may be asleep."
+  if [ "$STEP_COMPLETE" = 1 ]; then
+    say "The deploy is done. Check the Sage part again when its computer is awake,"
+    say "by running: node scripts/readiness/uptime.mjs"
+  fi
 }
 
 ow1_dry_walk() {
   note "(dry run: showing the steps for every answer)"
   ow1_cannot_tell
-  ow1_rollback_check
+  rollback_check
   ow1_failed_deploy
   ow1_manual_deploy
   ow1_verify
@@ -376,7 +401,7 @@ stage "OW1: Put the newest version on the live website"
     4) ow1_cannot_tell; return 0 ;;
     1) ow1_verify; return 0 ;;
   esac
-  ow1_rollback_check || return 0
+  rollback_check || return 0
   if [ "$OW1_STATE" = 3 ]; then ow1_failed_deploy || return 0; fi
   ow1_manual_deploy
   ow1_verify
@@ -482,7 +507,7 @@ step_O1() {
 stage "O-1: Write down three facts about where things run"
   say "The website runs on Render. The database runs on Supabase."
   say "If they sit far apart, every page waits longer. None of these facts is a password."
-  note "The fourth O-1 fact, Auto-Deploy, is asked in step OW2."
+  note "The fourth O-1 fact, Auto-Deploy, is asked in step OW2, or here if no answer is on record."
   say ""
   step "Open Render. Click visionquest, then something like Settings. Find Region."
   go_to "$RENDER_URL"
@@ -500,6 +525,10 @@ stage "O-1: Write down three facts about where things run"
     "Oceania (Sydney)" "South America (São Paulo)"
   record "O-1: Supabase region recorded" verified "Supabase region: $O1_SUPA"
   o1_connection_mode
+  if ! evidence_has "O-1: Whether a merge to main deploys on its own"; then
+    say ""
+    ask_auto_deploy
+  fi
   STEP_COMPLETE=1
   return 0
 }
@@ -619,9 +648,12 @@ o6_ready() {
 step_O6() {
 stage "O-6: Make Render's settings match the project file"
   o6_ready || return 0
+  say "Saving a setting in Render can start a deploy, so first a fresh check of what a deploy would bring."
+  rollback_check || return 0
+  say ""
   say "The project keeps a file called render.yaml. It lists the settings the website should have."
   say "Some settings in Render may not match it. Here you compare them one at a time."
-  note "Saving a change in Render may start a deploy. Now that OW1 is done, that is expected."
+  note "Saving a change in Render may start a deploy. After the check above, that is expected."
   read_render_yaml
   step "Open Render. Click visionquest, then something like Settings."
   go_to "$RENDER_URL"
