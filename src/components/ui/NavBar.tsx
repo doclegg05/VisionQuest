@@ -8,6 +8,7 @@ import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
 import { currentNavHref, isMoreSheetCurrent, lockedStudentNavLayout, moreButtonLabel, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
+import { LOCKED_MENU_NOTE } from "@/lib/orientation-gate";
 import {
   Users,
   Buildings,
@@ -301,6 +302,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label={moreLabel}>{renderMoreLabel("text-[var(--ink-muted)]")}</button></Dialog.Trigger>
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
+              {locked && <p className="mt-3 text-sm text-[var(--ink-muted)]">{LOCKED_MENU_NOTE}</p>}
               {mobileMore.length > 0 && <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>}
               <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={(event) => logoutState.logout("sheet", event.currentTarget)} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
               <LogoutErrorNotice {...noticeProps("sheet")} />
@@ -412,6 +414,9 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
           >
             {/* Primary nav items */}
             {primaryItems.map((item) => renderSidebarLink(item))}
+
+            {/* FS10: why the menu is so small while orientation waits on an instructor. */}
+            {locked && <p className="mt-3 px-4 text-xs leading-5 text-white/80">{LOCKED_MENU_NOTE}</p>}
 
             {/* Secondary nav items (student only) with visual separator */}
             {secondaryItems.length > 0 && (

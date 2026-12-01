@@ -48,6 +48,8 @@ mock.module("@/lib/security-questions", {
 });
 // The chrome is not under test; the wrapper around the page is.
 mock.module("@/components/ui/NavBar", { exports: { default: () => null } });
+// FS10: the unlock watcher needs a router; this test is about the page's HTML, not it.
+mock.module("@/components/orientation/OrientationUnlockWatcher", { exports: { OrientationUnlockWatcher: () => null } });
 mock.module("@/components/ui/NotificationProvider", {
   exports: { default: ({ children }: { children: unknown }) => children },
 });

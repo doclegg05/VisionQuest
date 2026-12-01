@@ -41,6 +41,8 @@ import {
   readOrientationReadiness,
   recordApprovalFinish,
 } from "@/lib/orientation-approval";
+import { sendNotification } from "@/lib/notifications";
+import { ORIENTATION_APPROVED_NOTIFICATION } from "@/lib/orientation-gate";
 
 const paramsSchema = z.object({ id: z.string().cuid() });
 
@@ -92,6 +94,22 @@ export const POST = withTeacherAuth(async (
       actorId: session.id,
       error: errorForLog(error),
     });
+  }
+
+  if (created || finishedNow) {
+    try {
+      // FS10: tell the student they are let in, in the app only, once the
+      // approval is committed and finished. A repeat call that finished nothing
+      // sends nothing. A failed send does not undo or fail the approval.
+      const { type, title } = ORIENTATION_APPROVED_NOTIFICATION;
+      await sendNotification(studentId, { type, title });
+    } catch (error: unknown) {
+      logger.error("Orientation approval finished but the student's notification failed", {
+        alert: "orientation_approval_notify_failed",
+        actorId: session.id,
+        error: errorForLog(error),
+      });
+    }
   }
 
   try {

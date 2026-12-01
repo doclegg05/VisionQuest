@@ -35,12 +35,12 @@ describe("listCurrentInstructorNames", () => {
     assert.deepEqual(lastWhere, { studentId: "stu-1", status: "active", class: { status: { not: "archived" } } });
   });
 
-  it("keeps active staff once each, sorted, and drops archived classes, inactive and non-staff accounts", async () => {
+  // Archived classes are left out by the query (pinned above), not here.
+  it("keeps active staff once each, sorted, and drops inactive and non-staff accounts", async () => {
     rows = [
-      { class: { status: "active", instructors: [person("t2", "Ben Cole"), person("t1", "Ana Ruiz")] } },
-      { class: { status: "active", instructors: [person("t1", "Ana Ruiz"), person("c1", "Coordinator", { role: "coordinator" })] } },
-      { class: { status: "active", instructors: [person("t3", "Gone Away", { isActive: false })] } },
-      { class: { status: "archived", instructors: [person("t4", "Old Class")] } },
+      { class: { instructors: [person("t2", "Ben Cole"), person("t1", "Ana Ruiz")] } },
+      { class: { instructors: [person("t1", "Ana Ruiz"), person("c1", "Coordinator", { role: "coordinator" })] } },
+      { class: { instructors: [person("t3", "Gone Away", { isActive: false })] } },
     ];
     assert.deepEqual(await list("stu-1"), ["Ana Ruiz", "Ben Cole"]);
   });

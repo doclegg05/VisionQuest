@@ -9,11 +9,7 @@
  *   const { student } = await api.post<{ student: Student }>("/api/auth/login", { studentId, password });
  */
 
-import {
-  ORIENTATION_APPROVAL_REQUIRED_CODE,
-  ORIENTATION_APPROVAL_REQUIRED_MESSAGE,
-  ORIENTATION_PATH,
-} from "./orientation-gate";
+import { ORIENTATION_APPROVAL_REQUIRED_CODE, ORIENTATION_APPROVAL_REQUIRED_MESSAGE } from "./orientation-gate";
 
 // ─── Error type ─────────────────────────────────────────────────────────────
 
@@ -22,8 +18,6 @@ export class ApiClientError extends Error {
     public readonly status: number,
     message: string,
     public readonly code?: string,
-    /** Where the person can go to fix it, when there is one. */
-    public readonly href?: string,
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -32,11 +26,12 @@ export class ApiClientError extends Error {
 
 /**
  * FS10: a closed route refused a student whose orientation is not approved.
- * The error carries the plain sentence and a link to Orientation, so no screen
- * shows a raw 403 for it.
+ * The error carries the plain sentence, which says what opens it, so no
+ * screen shows a raw 403 for it. The locked menu already leads to Orientation
+ * and Help, so the error carries no link of its own.
  */
 export function orientationLockedError(): ApiClientError {
-  return new ApiClientError(403, ORIENTATION_APPROVAL_REQUIRED_MESSAGE, ORIENTATION_APPROVAL_REQUIRED_CODE, ORIENTATION_PATH);
+  return new ApiClientError(403, ORIENTATION_APPROVAL_REQUIRED_MESSAGE, ORIENTATION_APPROVAL_REQUIRED_CODE);
 }
 
 /** Reads a 403's code without consuming the caller's body. */
@@ -46,6 +41,7 @@ async function isOrientationRefusal(res: Response): Promise<boolean> {
     const body: unknown = await res.clone().json();
     return typeof body === "object" && body !== null && (body as { code?: unknown }).code === ORIENTATION_APPROVAL_REQUIRED_CODE;
   } catch {
+    // Not JSON, so not the gate's refusal.
     return false;
   }
 }

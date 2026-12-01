@@ -34,21 +34,21 @@ export const TOUR_STOPS: readonly TourStop[] = [
     route: "/orientation",
     heading: "Start with orientation",
     // FS10: the rest of VisionQuest stays closed until the instructor approves orientation.
-    body: "Orientation is your first step, with forms and how SPOKES works. Then you wait for your instructor to say yes, and the rest of VisionQuest opens.",
+    body: "Orientation comes first: you sign forms and learn how SPOKES works. When your instructor says yes, the rest of VisionQuest opens.",
     icon: ClipboardText,
   },
   {
     id: "career",
     route: "/career",
     heading: "Find your career path",
-    body: "Sage, the coach in VisionQuest, asks what you like and what you are good at. When orientation is done and you have a goal, the Career page shows jobs that fit you.",
+    body: "Sage, the coach in VisionQuest, asks what you like and what you are good at. Once your instructor says yes to orientation and you have a goal, the Career page shows jobs that fit you.",
     icon: Compass,
   },
   {
     id: "sage",
     route: "/chat",
     heading: "Meet Sage, your AI coach",
-    body: "Ask Sage about goals, forms, classes or jobs, and check big things with your instructor. Sage is a computer program, not a person, so it can make mistakes.",
+    body: "Once your instructor says yes, ask Sage about goals, forms, classes or jobs. Sage is a computer program, not a person, so it can make mistakes.",
     icon: ChatCircleDots,
   },
   {
@@ -62,14 +62,14 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: "portfolio",
     route: "/portfolio",
     heading: "Build your portfolio",
-    body: "After orientation, use the Portfolio page to build your resume and keep your work. You can show it to a boss or print your resume.",
+    body: "Once your instructor says yes to orientation, use the Portfolio page to build your resume and keep your work. You can show it to a boss or print your resume.",
     icon: Briefcase,
   },
   {
     id: "jobs",
     route: "/career",
     heading: "Get ready for work",
-    body: "Earn your Ready to Work certificate to show you are ready for a job. When orientation is done and you have a goal, find jobs on the Career page.",
+    body: "Earn your Ready to Work certificate to show you can work. Once your instructor says yes to orientation and you have a goal, find jobs on the Career page.",
     icon: Handshake,
   },
 ];

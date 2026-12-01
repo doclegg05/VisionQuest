@@ -135,7 +135,16 @@ const syncStudentAlerts = mock.fn(async () => {
   if (syncFails) throw new Error("alert sync failed");
 });
 
+let notifyFails = false;
+const notified: Array<{ to: string; payload: Record<string, unknown> }> = [];
+const sendNotification = mock.fn(async (to: string, payload: Record<string, unknown>) => {
+  order.push("notify");
+  if (notifyFails) throw new Error("notification store unavailable");
+  notified.push({ to: to === STUDENT ? "student" : "other", payload });
+});
+
 mock.module("@/lib/auth", { namedExports: { getSession: async () => currentSession, invalidateSessionCache } });
+mock.module("@/lib/notifications", { namedExports: { sendNotification } });
 mock.module("@/lib/advising", { namedExports: { syncStudentAlerts } });
 mock.module("@/lib/logger", {
   namedExports: {
@@ -196,6 +205,8 @@ beforeEach(() => {
   beforeFirstProgressionWrite = null;
   auditFailsOnce = false;
   syncFails = false;
+  notifyFails = false;
+  notified.length = 0;
   loggedErrors.length = 0;
   invalidateSessionCache.mock.resetCalls();
   syncStudentAlerts.mock.resetCalls();
@@ -285,7 +296,7 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     assert.equal(data.alreadyApproved, false);
 
     assert.deepEqual(approvals.map((a) => [a.studentId, a.approvedById, a.source]), [[STUDENT, TEACHER.id, "instructor"]]);
-    assert.deepEqual(order, ["approval.create", "session.invalidate:student", "audit", "event.create", "progression.update", "sync"]);
+    assert.deepEqual(order, ["approval.create", "session.invalidate:student", "audit", "event.create", "progression.update", "notify", "sync"]);
     assert.deepEqual(events, [{ studentId: STUDENT, eventType: "orientation_complete", sourceType: "orientation", sourceId: STUDENT, xp: 75, metadata: null }]);
     const state = savedState();
     assert.equal(state.orientationComplete, true);
@@ -485,5 +496,46 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     assert.ok(Date.now() - row.approvedAt.getTime() < 60_000);
     const create = db.orientationApproval.create.mock.calls.at(-1)?.arguments[0] as { data: Record<string, unknown> };
     assert.deepEqual(Object.keys(create.data).sort(), ["approvedById", "source", "studentId"]);
+  });
+});
+
+// FS10 review: the student hears they are let in, in the app only.
+describe("POST /api/teacher/students/:id/orientation-approval: the student's notification", () => {
+  it("sends the student one in-app notification after the approval is finished", async () => {
+    const res = await approve();
+    assert.equal(res.status, 200);
+    assert.deepEqual(notified, [
+      {
+        to: "student",
+        payload: {
+          type: "orientation_approved",
+          title: "Your instructor approved your orientation. The rest of VisionQuest is open.",
+        },
+      },
+    ]);
+  });
+
+  it("sends nothing again on a repeat call that finished nothing", async () => {
+    await approve();
+    notified.length = 0;
+    await approve();
+    assert.deepEqual(notified, []);
+  });
+
+  it("sends nothing when the approval did not finish", async () => {
+    failProgressionWrite = true;
+    const res = await approve();
+    assert.equal(res.status, 500);
+    assert.deepEqual(notified, []);
+  });
+
+  it("answers success when the notification fails, and logs no student id", async () => {
+    notifyFails = true;
+    const res = await approve();
+    assert.equal(res.status, 200);
+    assert.equal(savedState().orientationComplete, true);
+    const logged = loggedErrors.find((fields) => fields.alert === "orientation_approval_notify_failed");
+    assert.ok(logged, "the failure is logged");
+    assert.doesNotMatch(JSON.stringify(logged), new RegExp(STUDENT));
   });
 });

@@ -536,6 +536,7 @@ test(`orientation locked, More sheet at ${NARROWEST_PHONE}px: Settings and Log o
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  await expect(sheet.getByText("More pages open after your instructor approves your orientation.")).toBeVisible();
   await expect(sheet.getByRole("button", { name: /Log out/ })).toBeVisible();
   for (const link of await sheet.getByRole("link").all()) {
     expect(LOCKED_LINKS).toContain(await link.getAttribute("href"));
@@ -546,6 +547,7 @@ test("orientation locked, sidebar at 1280x800: Orientation, Help, Settings and L
   await open(page, { ...LOCKED, width: 1280, height: 800, path: "/help" });
   const aside = page.locator("aside[aria-label='Main navigation']");
   await expect(aside.locator("nav a")).toHaveText(["Orientation", "Help"]);
+  await expect(aside.getByText("More pages open after your instructor approves your orientation.")).toBeVisible();
   await expect(aside.getByRole("link", { name: "Settings" })).toBeVisible();
   await expect(aside.getByRole("button", { name: /Log out/ }).first()).toBeVisible();
   for (const link of await aside.locator("nav a").all()) {

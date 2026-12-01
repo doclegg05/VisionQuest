@@ -5,7 +5,7 @@ import PageIntro from "@/components/ui/PageIntro";
 import { getSession } from "@/lib/auth";
 import { readPageShell } from "@/lib/dashboard/signals";
 import { createInitialState, parseState } from "@/lib/progression/engine";
-import { isOrientationLocked } from "@/lib/orientation-gate";
+import { isOrientationLocked, LOCKED_ORIENTATION_INTRO } from "@/lib/orientation-gate";
 
 /**
  * Whether orientation was saved as complete before this visit, and whether
@@ -28,7 +28,7 @@ export default async function OrientationPage() {
       <PageIntro
         eyebrow="Get started"
         title="Orientation"
-        description="Watch, read, and sign each item to finish your SPOKES orientation."
+        description={approved ? "Watch, read, and sign each item to finish your SPOKES orientation." : LOCKED_ORIENTATION_INTRO}
       />
       <OrientationWelcomeVideo />
       <div className="surface-section p-5">

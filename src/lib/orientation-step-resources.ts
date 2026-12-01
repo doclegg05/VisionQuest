@@ -338,6 +338,30 @@ function findByKeywordHeuristics(itemLabel: string): OrientationStepDefinition |
   return undefined;
 }
 
+/**
+ * FS10: "Set up your Sage profile" cannot be done while orientation is locked,
+ * because Sage and Goals open only after the instructor approves it. Until the
+ * owner decides whether to move or drop the step, a locked student reads these
+ * words in place of the seeded ones. Nothing stored changes, and the rule
+ * keys on the seeded text: an instructor who writes their own description
+ * gets their own words back.
+ */
+export const SAGE_PROFILE_SEEDED_DESCRIPTION =
+  "Introduce yourself to Sage, your AI career coach, and set your initial goals.";
+export const SAGE_PROFILE_LOCKED_DESCRIPTION =
+  "You will meet Sage, your AI coach, after your instructor approves your orientation. Tap Mark done to say you read this.";
+
+function isSageProfileStep(itemLabel: string): boolean {
+  return findByAlias(itemLabel)?.aliases.includes("set up your sage profile") ?? false;
+}
+
+/** The description a student reads for an orientation step, given whether orientation is locked. */
+export function studentStepDescription(itemLabel: string, description: string | null, locked: boolean): string | null {
+  const seeded = description === null || description.trim() === "" || description.trim() === SAGE_PROFILE_SEEDED_DESCRIPTION;
+  if (locked && seeded && isSageProfileStep(itemLabel)) return SAGE_PROFILE_LOCKED_DESCRIPTION;
+  return description;
+}
+
 export function getOrientationStepDetail(itemLabel: string): OrientationStepDetail {
   const tokens = tokenize(itemLabel);
   if (tokens.length === 0) {

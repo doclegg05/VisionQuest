@@ -68,15 +68,13 @@ describe("TOUR_STOPS", () => {
     assert.match(sage.body, /mistake|wrong/i);
   });
 
-  it("says what orientation is, and prepares the student to wait for an instructor", () => {
+  it("says what orientation is, and that the instructor's approval opens the rest", () => {
     const first = TOUR_STOPS[0];
-    assert.match(first.body, /first step/i);
+    assert.match(first.body, /comes first/i);
     assert.match(first.body, /forms/i);
     assert.match(first.body, /how SPOKES works/i);
-    assert.match(first.body, /instructor/i);
-    assert.match(first.body, /wait/i);
     // FS10: the instructor's approval opens the rest of the app.
-    assert.match(first.body, /rest of VisionQuest opens/);
+    assert.match(first.body, /When your instructor says yes, the rest of VisionQuest opens/);
   });
 
   it("says when a page opens if a new student's menu does not show it yet", () => {
@@ -87,7 +85,7 @@ describe("TOUR_STOPS", () => {
         if (!stop.body.includes(`${item.label} page`)) continue;
         assert.match(
           stop.body,
-          /after orientation|when orientation is done/i,
+          /instructor says yes to orientation/i,
           `${stop.id} names the ${item.label} page without saying it opens after orientation`,
         );
       }
@@ -148,6 +146,19 @@ describe("TOUR_STOPS", () => {
           `${stop.id} reads at grade ${result.grade.toFixed(1)}: ${text}`,
         );
       }
+    }
+  });
+});
+
+describe("TOUR_STOPS and FS10", () => {
+  it("says Sage comes after the instructor says yes", () => {
+    const sage = TOUR_STOPS.find((stop) => stop.id === "sage");
+    assert.match(sage?.body ?? "", /^Once your instructor says yes, ask Sage/);
+  });
+
+  it("never says a page opens when orientation is merely done", () => {
+    for (const stop of TOUR_STOPS) {
+      assert.doesNotMatch(stop.body, /when orientation is done|after orientation,/i, stop.id);
     }
   });
 });

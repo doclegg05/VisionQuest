@@ -12,6 +12,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Clock } from "@phosphor-icons/react";
+import { HELP_WHO_TO_ASK_HREF } from "@/components/help/help-anchors";
 
 /** The welcome video's section on the orientation page (OrientationWelcomeVideo); it takes focus. */
 export const WELCOME_VIDEO_SECTION_ID = "orientation-welcome-video";
@@ -32,13 +33,21 @@ export function useHeadingFocus(focusOnMount: boolean) {
 const HEADING_CLASS = "font-display text-2xl text-[var(--ink-strong)] focus:outline-none";
 const PRIMARY_LINK_CLASS = "primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm";
 
-/** Home for an approved student; Help, the open page, for one still waiting (FS10). */
-function OnwardLink({ locked }: { locked: boolean }) {
+/**
+ * Home for an approved student. For one still waiting (FS10), home is closed,
+ * so the way on is Help's instructor section: who to ask.
+ */
+export function OnwardLink({ locked }: { locked: boolean }) {
   return locked ? (
-    <Link href="/help" className={PRIMARY_LINK_CLASS}>Go to Help</Link>
+    <Link href={HELP_WHO_TO_ASK_HREF} className={PRIMARY_LINK_CLASS}>Who to ask</Link>
   ) : (
     <Link href="/dashboard" className={PRIMARY_LINK_CLASS}>Go to Home</Link>
   );
+}
+
+/** The waiting screens' mark: a clock, drawn, not an emoji. */
+function WaitingMark() {
+  return <Clock size={48} weight="duotone" aria-hidden="true" className="mx-auto mb-4 text-[var(--ink-muted)]" />;
 }
 
 interface WizardAwaitingApprovalProps {
@@ -54,12 +63,13 @@ export function WizardAwaitingApproval({ focusOnMount = false }: WizardAwaitingA
   const headingRef = useHeadingFocus(focusOnMount);
   return (
     <div className="mx-auto max-w-xl py-10 text-center">
-      <div className="mb-4 text-5xl" aria-hidden="true">⏳</div>
+      <WaitingMark />
       <h2 ref={headingRef} tabIndex={-1} className={HEADING_CLASS}>
-        Your instructor will check your orientation
+        Your instructor is checking your orientation
       </h2>
       <p className="mt-3 text-base text-[var(--ink-muted)]">
-        Your work is saved. Your instructor will approve it. Then the rest of VisionQuest opens.
+        Your work is saved. When your instructor approves it, the rest of VisionQuest opens. If they need you to fix
+        something, you will see it here.
       </p>
       <OnwardLink locked />
     </div>
@@ -116,7 +126,7 @@ export function WizardAwaitingInstructor({ pendingItems, focusOnMount = false, l
   const count = pendingItems.length;
   return (
     <div className="mx-auto max-w-xl py-10 text-center">
-      <div className="mb-4 text-5xl" aria-hidden="true">⏳</div>
+      <WaitingMark />
       <h2 ref={headingRef} tabIndex={-1} className={HEADING_CLASS}>
         You did your part
       </h2>
@@ -140,6 +150,11 @@ export function WizardAwaitingInstructor({ pendingItems, focusOnMount = false, l
       <p className="mt-4 text-sm text-[var(--ink-muted)]">
         You can leave now. If your instructor needs you to fix something, you will see it here.
       </p>
+      {locked && (
+        <p className="mt-2 text-sm text-[var(--ink-muted)]">
+          When your instructor approves your orientation, the rest of VisionQuest opens.
+        </p>
+      )}
       <OnwardLink locked={locked} />
     </div>
   );

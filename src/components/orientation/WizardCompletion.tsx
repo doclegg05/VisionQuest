@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ConsentSection } from "@/components/settings/ConsentSection";
-import { useHeadingFocus } from "./WizardEndScreens";
+import { OnwardLink, useHeadingFocus } from "./WizardEndScreens";
 
 interface CompletedForm {
   title: string;
@@ -49,6 +49,9 @@ const APPROVAL_NEXT = "Your instructor will check your orientation and approve i
 /** FS10: what the approval opens, said while the student waits for it. */
 const LOCKED_NEXT = "Then the rest of VisionQuest opens.";
 
+/** FS10: under the consent choice while locked; nothing else in the app is open yet. */
+const LOCKED_LEAVE = "You can log out now. Come back after your instructor approves it.";
+
 const HOME_LINK_CLASS = "primary-button mt-6 inline-flex min-h-11 items-center justify-center px-8 py-3 text-sm";
 
 function StillWaitingNote({ count }: { count: number }) {
@@ -76,6 +79,7 @@ export default function WizardCompletion({
         <h2 ref={headingRef} tabIndex={-1} className="font-display text-2xl text-[var(--ink-strong)] focus:outline-none">
           Your orientation is done
         </h2>
+        <p className="mt-2 text-sm text-[var(--ink-muted)]">Your instructor approved your orientation.</p>
         <ul className="mx-auto mt-4 max-w-md space-y-1.5 text-left">
           {completedForms.map((form) => (
             <li key={form.title} className="flex items-center gap-2 text-sm text-[var(--ink-strong)]">
@@ -94,7 +98,7 @@ export default function WizardCompletion({
     <div className="mx-auto max-w-xl text-center">
       <div className="text-5xl mb-4" aria-hidden="true">🎉</div>
       <h2 ref={headingRef} tabIndex={-1} className="font-display text-2xl text-success focus:outline-none">
-        Orientation Complete!
+        You finished your part
       </h2>
       <p className="mt-2 text-sm text-[var(--ink-muted)]">
         {`${everyItemDone ? "You finished every step." : "You finished every step you need."} ${APPROVAL_NEXT}${locked ? ` ${LOCKED_NEXT}` : ""}`}
@@ -124,7 +128,8 @@ export default function WizardCompletion({
         <ConsentSection />
       </div>
 
-      {!locked && <Link href="/dashboard" className={HOME_LINK_CLASS}>Go to Home</Link>}
+      {locked && <p className="mt-4 text-sm text-[var(--ink-muted)]">{LOCKED_LEAVE}</p>}
+      <OnwardLink locked={locked} />
     </div>
   );
 }

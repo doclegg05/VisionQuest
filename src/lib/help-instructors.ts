@@ -18,7 +18,6 @@ export async function listCurrentInstructorNames(studentId: string): Promise<str
     select: {
       class: {
         select: {
-          status: true,
           instructors: {
             select: { instructor: { select: { id: true, displayName: true, isActive: true, role: true } } },
           },
@@ -27,8 +26,8 @@ export async function listCurrentInstructorNames(studentId: string): Promise<str
     },
   });
   const byId = new Map<string, string>();
+  // The query already leaves archived classes out.
   for (const enrollment of enrollments) {
-    if (enrollment.class.status === "archived") continue;
     for (const { instructor } of enrollment.class.instructors) {
       if (instructor.isActive && isStaffRole(instructor.role)) byId.set(instructor.id, instructor.displayName);
     }

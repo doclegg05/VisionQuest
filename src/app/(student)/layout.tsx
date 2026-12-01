@@ -12,6 +12,8 @@ import NotificationProvider from "@/components/ui/NotificationProvider";
 import ProgressionProvider from "@/components/progression/ProgressionProvider";
 import { DemoAccountProvider } from "@/components/demo/DemoAccountContext";
 import { isOrientationLocked } from "@/lib/orientation-gate";
+import { OrientationLockProvider } from "@/components/orientation/OrientationLockContext";
+import { OrientationUnlockWatcher } from "@/components/orientation/OrientationUnlockWatcher";
 
 export default async function StudentLayout({
   children,
@@ -73,7 +75,9 @@ export default async function StudentLayout({
   // not only the page children. Real accounts pass null.
   return (
     <DemoAccountProvider value={session.demoAccount ?? null}>
+      <OrientationLockProvider locked={orientationLocked}>
       <NotificationProvider>
+        {orientationLocked && <OrientationUnlockWatcher />}
         <div className="app-frame min-h-screen">
           <NavBar studentName={session.displayName} role={session.role} navPhase={navPhase} orientationComplete={progState.orientationComplete || false} orientationLocked={orientationLocked} />
           <ProgressionProvider>
@@ -86,6 +90,7 @@ export default async function StudentLayout({
           </ProgressionProvider>
         </div>
       </NotificationProvider>
+      </OrientationLockProvider>
     </DemoAccountProvider>
   );
 }

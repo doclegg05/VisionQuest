@@ -15,7 +15,7 @@ describe("WizardCompletion", () => {
   it("celebrates a completion made on this visit, with the emoji hidden from screen readers", () => {
     const html = renderToString(<WizardCompletion completedForms={forms} />).replaceAll("<!-- -->", "");
     assert.match(html, /<div[^>]*aria-hidden="true"[^>]*>🎉</);
-    assert.match(html, /Orientation Complete!/);
+    assert.match(html, /You finished your part</);
     // FS10: finishing earns nothing yet. The points come with the instructor's approval.
     assert.match(html, /You finished every step\. Your instructor will check your orientation and approve it\./);
     assert.ok(!html.includes("XP"), "no points are claimed before the approval");
@@ -48,7 +48,7 @@ describe("WizardCompletion", () => {
     }
     assert.match(html, /<li class="[^"]*text-\[var\(--ink-strong\)\]/);
     assert.match(html, SIGNED_FORMS);
-    for (const gone of ["🎉", "Orientation Complete!", "75 XP", "One choice before you go"]) {
+    for (const gone of ["🎉", "You finished your part", "75 XP", "One choice before you go"]) {
       assert.ok(!html.includes(gone), gone);
     }
     assert.equal(primaryLinks(html).length, 1);
@@ -63,16 +63,21 @@ describe("WizardCompletion", () => {
 
 // FS10: while orientation waits on the instructor, home is closed.
 describe("WizardCompletion while orientation is locked", () => {
-  it("celebrates the finish, says the instructor opens the rest, and offers no way home", () => {
-    const html = renderToString(<WizardCompletion completedForms={forms} locked />).replaceAll("<!-- -->", "");
-    assert.match(html, /Orientation Complete!/);
+  it("marks the finish with no exclamation, says the instructor opens the rest, and offers who to ask, not home", () => {
+    const html = renderToString(<WizardCompletion completedForms={forms} locked />).replaceAll("<!-- -->", "").replaceAll("&#x27;", "'");
+    assert.match(html, /You finished your part</);
+    assert.ok(!/<h2[^>]*>[^<]*!/.test(html), "no exclamation mark in the heading");
     assert.match(html, /Your instructor will check your orientation and approve it\. Then the rest of VisionQuest opens\./);
+    assert.match(html, /You can log out now\. Come back after your instructor approves it\./);
+    assert.match(primaryLinks(html)[0] ?? "", /href="\/help#who-to-ask"/);
+    assert.match(html, />Who to ask</);
     assert.ok(!html.includes('href="/dashboard"'));
     assert.ok(!html.includes("Go to Home"));
   });
 
-  it("keeps the way home once approved", () => {
+  it("keeps the way home once approved, and says the instructor approved it", () => {
     const html = renderToString(<WizardCompletion completedForms={forms} celebrate={false} />);
     assert.match(html, /href="\/dashboard"/);
+    assert.match(html, /Your instructor approved your orientation\./);
   });
 });

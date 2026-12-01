@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useReducer, useRef, useId } from "react";
-import { getOrientationStepDetail } from "@/lib/orientation-step-resources";
+import { getOrientationStepDetail, studentStepDescription } from "@/lib/orientation-step-resources";
 import {
   buildFormDownloadUrl,
   hasDownloadableFormDocument,
@@ -14,6 +14,7 @@ import WizardCompletion from "./WizardCompletion";
 import { WizardAwaitingApproval, WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
 import { WELCOME_VIDEO_COMPLETED_EVENT } from "./orientation-end-state";
 import { initialWizardEndState, wizardEndReducer } from "./wizard-ending";
+import { WIZARD_LOAD_ERROR, WIZARD_SAVE_ERROR } from "./wizard-messages";
 import { WELCOME_VIDEO_ORIENTATION_ITEM_ID } from "@/lib/orientation-welcome-video";
 
 export interface OrientationItem {
@@ -76,7 +77,7 @@ export function fetchOrientationWizardItems(
   return request;
 }
 
-function deriveSteps(items: OrientationItem[]): WizardStep[] {
+function deriveSteps(items: OrientationItem[], locked: boolean): WizardStep[] {
   const steps: WizardStep[] = [];
   for (const item of items) {
     // The welcome video is a required Orientation milestone, but it is
@@ -93,7 +94,7 @@ function deriveSteps(items: OrientationItem[]): WizardStep[] {
         orientationItemId: item.id,
         type: "instructor-led",
         stepTitle: item.label,
-        stepDescription: item.description || detail.note,
+        stepDescription: studentStepDescription(item.label, item.description, locked) || detail.note,
         isLastForItem: true,
         needsRedo,
       });
@@ -309,17 +310,17 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
     );
     setPendingIds(new Set(pending.map((item) => item.id)));
 
-    const derivedSteps = deriveSteps(fetchedItems);
+    const derivedSteps = deriveSteps(fetchedItems, locked);
     dispatchEnd({ type: "loaded", items: fetchedItems, savedComplete, approved, hasSteps: derivedSteps.length > 0 });
     setSteps(derivedSteps);
-  }, [savedComplete, approved]);
+  }, [savedComplete, approved, locked]);
 
   const fetchData = useCallback(async () => {
     try {
       const fetchedItems = await fetchOrientationWizardItems();
       applyFetchedItems(fetchedItems);
     } catch {
-      setError("Failed to load orientation. Please refresh.");
+      setError(WIZARD_LOAD_ERROR);
     } finally {
       setLoading(false);
     }
@@ -333,7 +334,7 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
         applyFetchedItems(fetchedItems);
       })
       .catch(() => {
-        if (!cancelled) setError("Failed to load orientation. Please refresh.");
+        if (!cancelled) setError(WIZARD_LOAD_ERROR);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -437,7 +438,7 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
       const type = step.type === "acknowledge" ? "acknowledged" : "read";
       await finishStep(step, { title: step.stepTitle, type });
     } catch {
-      setError("Failed to save. Please try again.");
+      setError(WIZARD_SAVE_ERROR);
     } finally {
       setSubmitting(false);
     }
@@ -458,7 +459,7 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
     try {
       await finishStep(step, { title: step.stepTitle, type: "read" });
     } catch {
-      setError("Failed to save. Please try again.");
+      setError(WIZARD_SAVE_ERROR);
     } finally {
       setSubmitting(false);
     }
@@ -503,7 +504,7 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
           onClick={() => { setError(null); setLoading(true); void fetchData(); }}
           className="inline-flex min-h-11 items-center px-4 py-2 bg-info text-on-info rounded-lg hover:bg-brand-dark"
         >
-          Try Again
+          Try again
         </button>
       </div>
     );

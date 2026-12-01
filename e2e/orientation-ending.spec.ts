@@ -72,7 +72,7 @@ test("the video first, then the last step: the complete screen, no completion sa
   expect(await completePosts(page)).toBe(0);
 
   await markDone(page).click();
-  const heading = page.getByRole("heading", { name: "Orientation Complete!" });
+  const heading = page.getByRole("heading", { name: "You finished your part" });
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
   // Nothing is sent once the screen has settled.
@@ -89,7 +89,7 @@ test("the steps first, then the video: one more step, then complete, no completi
   expect(await completePosts(page)).toBe(0);
 
   await finishVideo(page);
-  await expect(page.getByRole("heading", { name: "Orientation Complete!" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You finished your part" })).toBeVisible();
   await page.waitForTimeout(500);
   expect(await completePosts(page)).toBe(0);
 });

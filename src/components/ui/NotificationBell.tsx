@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useNotifications } from "./NotificationProvider";
 import { studentInterventionHref } from "@/lib/intervention-notifications";
+import { ORIENTATION_APPROVED_NOTIFICATION } from "@/lib/orientation-gate";
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -121,7 +122,9 @@ export default function NotificationBell() {
                     ? "/teacher"
                     : n.type === "sage_daily_prompt"
                       ? "/chat"
-                      : null;
+                      : n.type === ORIENTATION_APPROVED_NOTIFICATION.type
+                        ? ORIENTATION_APPROVED_NOTIFICATION.href
+                        : null;
                 const handleClick = href
                   ? () => { setOpen(false); router.push(href); }
                   : undefined;

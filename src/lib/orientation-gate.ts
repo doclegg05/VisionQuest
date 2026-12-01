@@ -26,7 +26,13 @@ export const ORIENTATION_APPROVAL_REQUIRED_CODE = "ORIENTATION_APPROVAL_REQUIRED
 
 /** The words on that 403. A screen that shows the error shows these. */
 export const ORIENTATION_APPROVAL_REQUIRED_MESSAGE =
-  "Finish orientation first. Your instructor will open the rest of VisionQuest.";
+  "This part opens after your instructor approves your orientation.";
+
+/** Under the locked menu, on the phone's More sheet and the sidebar: why the app is so small. */
+export const LOCKED_MENU_NOTE = "More pages open after your instructor approves your orientation.";
+
+/** The Orientation page's intro while locked. */
+export const LOCKED_ORIENTATION_INTRO = "Finish these steps. Then your instructor checks them, and the rest of VisionQuest opens.";
 
 export const ORIENTATION_PATH = "/orientation";
 export const WELCOME_PATH = "/welcome";
@@ -75,6 +81,17 @@ export const OPEN_DURING_ORIENTATION_ROUTES: readonly string[] = [
   "POST /api/notifications",
   "GET /api/notifications/stream",
 ];
+
+/**
+ * The in-app notification the approve route sends the student once the
+ * approval is finished. The bell links it to home, and the page frame refreshes
+ * when it arrives, so the menu opens without a reload.
+ */
+export const ORIENTATION_APPROVED_NOTIFICATION = {
+  type: "orientation_approved",
+  title: "Your instructor approved your orientation. The rest of VisionQuest is open.",
+  href: "/dashboard",
+} as const;
 
 /** The option a route passes to `withAuth` to stay open to a locked student. */
 export const OPEN_DURING_ORIENTATION = { openDuringOrientation: true } as const;

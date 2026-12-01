@@ -59,6 +59,8 @@ describe("Help page: FS10", () => {
       assert.match(html, /<p lang="es"/);
       assert.match(html, /href="tel:988"[^>]*class="[^"]*min-h-11/);
       assert.match(html, /href="sms:988"/);
+      assert.match(html, />Llamar al 988</);
+      assert.match(html, /href="sms:988\?body=AYUDA"[^>]*>[\s\S]*?Enviar AYUDA al 988/);
     });
   }
 
@@ -85,5 +87,17 @@ describe("Help page: FS10", () => {
     const none = decoded(render({ locked: true, instructorNames: [] }));
     assert.ok(none.includes("Ask your program staff for help."));
     assert.doesNotMatch(render(LOCKED), /mailto:|@/);
+  });
+});
+
+describe("Help page: order and words (FS10 review)", () => {
+  it("puts the instructor second, right after the crisis lines, with the section other screens link to", () => {
+    const html = render(LOCKED);
+    assert.deepEqual(headings(html).slice(0, 2), ["Need help right now?", "Talk to your instructor"]);
+    assert.match(html, /<section id="who-to-ask"/);
+  });
+
+  it("says instructor, never teacher", () => {
+    for (const props of [OPEN, LOCKED]) assert.doesNotMatch(decoded(render(props)), /\bteacher/i);
   });
 });

@@ -22,14 +22,14 @@ export const STUDENT_NAV_ITEMS: NavItem[] = [
   { href: "/appointments", label: "Advising", icon: CalendarDots, phase: 3 },
 ];
 
+/** Help. The secondary list and the locked menu (FS10) both draw it. */
+export const HELP_NAV_ITEM: NavItem = { href: "/help", label: "Help", icon: Lifebuoy, phase: 1 };
+
 // Phase 4 chat-first consolidation (user-approved 2026-06-09, supersedes the
 // 2026-04-01 retention decision): Resources lives inside Learning now; Files
 // is presented as "Documents" (Sage files chat uploads there). Orientation is
 // in the main menu while it is unfinished (FS7: it is a new student's first
 // job) and moves here, as a read-only archive of signed documents, once done.
-/** Help. The secondary list and the locked menu (FS10) both draw it. */
-export const HELP_NAV_ITEM: NavItem = { href: "/help", label: "Help", icon: Lifebuoy, phase: 1 };
-
 export const STUDENT_SECONDARY_NAV: NavItem[] = [
   { href: "/vision-board", label: "Vision Board", icon: ImageSquare, phase: 1 },
   { href: "/files", label: "Documents", icon: FolderOpen, phase: 1 },
@@ -48,8 +48,6 @@ export const ORIENTATION_NAV_ITEM: NavItem = {
   phase: 1,
 };
 
-const ORIENTATION_ITEM = ORIENTATION_NAV_ITEM;
-
 /**
  * Where unfinished Orientation sits in the main menu: after Home and Goals.
  * NavBar's phone bar shows the first two items and its More sheet leaves out
@@ -66,7 +64,7 @@ export function getVisibleNavItems(
   if (orientationComplete) return items;
   return [
     ...items.slice(0, ORIENTATION_MAIN_MENU_INDEX),
-    ORIENTATION_ITEM,
+    ORIENTATION_NAV_ITEM,
     ...items.slice(ORIENTATION_MAIN_MENU_INDEX),
   ];
 }
@@ -76,5 +74,5 @@ export function getVisibleSecondaryNavItems(
   orientationComplete?: boolean,
 ): NavItem[] {
   const items = STUDENT_SECONDARY_NAV.filter((item) => item.phase <= phase);
-  return orientationComplete ? [...items, ORIENTATION_ITEM] : items;
+  return orientationComplete ? [...items, ORIENTATION_NAV_ITEM] : items;
 }

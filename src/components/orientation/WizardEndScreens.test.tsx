@@ -38,7 +38,9 @@ describe("WizardAwaitingInstructor", () => {
     for (const item of pendingItems) assert.ok(html.includes(item.label), item.label);
     assert.equal(html.match(/Sent to your instructor/g)?.length, 2);
     assert.ok(!html.includes("✓"), "a check mark reads as finished");
-    assert.equal(html.match(/<svg/g)?.length, 2, "one clock per sent step");
+    // One clock heads the screen (it replaced the hourglass emoji), then one per sent step.
+    assert.equal(html.match(/<svg/g)?.length, 3, "the screen's clock and one per sent step");
+    assert.equal(html.match(/<li[\s\S]*?<svg/g)?.length, 2, "one clock per sent step");
   });
 
   it("uses the singular for one step", () => {
@@ -70,23 +72,30 @@ describe("WizardWatchVideo", () => {
 
 // FS10: the screens a student sees while the instructor has not approved orientation.
 describe("WizardAwaitingApproval", () => {
-  it("says the work is saved and the instructor opens the rest, with one link, to Help", () => {
+  it("says the work is saved, what approval opens and where a fix shows up, with one link: who to ask", () => {
     const html = renderToString(<WizardAwaitingApproval />);
-    assert.match(html, /Your instructor will check your orientation/);
-    assert.match(html, /Your work is saved\. Your instructor will approve it\. Then the rest of VisionQuest opens\./);
+    assert.match(html, /Your instructor is checking your orientation/);
+    assert.match(
+      html,
+      /Your work is saved\. When your instructor approves it, the rest of VisionQuest opens\. If they need you to fix\s+something, you will see it here\./,
+    );
     const primaries = primaryLinks(html);
     assert.equal(primaries.length, 1);
-    assert.match(primaries[0] ?? "", /href="\/help"/);
+    assert.match(primaries[0] ?? "", /href="\/help#who-to-ask"/);
     assert.match(primaries[0] ?? "", /min-h-11/);
+    assert.match(html, />Who to ask</);
     assert.ok(!html.includes("/dashboard"));
-    assert.ok(!html.includes("Orientation Complete"), "no celebration again");
+    assert.ok(!html.includes("⏳"), "a drawn clock, not the hourglass emoji");
+    assert.match(html, /<svg[^>]*aria-hidden="true"/);
   });
 });
 
 describe("WizardAwaitingInstructor while locked", () => {
-  it("points to Help, not home", () => {
+  it("says what approval opens and points to who to ask, not home", () => {
     const html = renderToString(<WizardAwaitingInstructor pendingItems={[{ id: "a", label: "Tour" }]} locked />);
     assert.ok(!html.includes("/dashboard"));
-    assert.match(primaryLinks(html)[0] ?? "", /href="\/help"/);
+    assert.ok(!html.includes("⏳"));
+    assert.match(html, /When your instructor approves your orientation, the rest of VisionQuest opens\./);
+    assert.match(primaryLinks(html)[0] ?? "", /href="\/help#who-to-ask"/);
   });
 });

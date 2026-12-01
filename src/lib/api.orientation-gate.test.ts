@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { api, apiFetch, ApiClientError } from "./api";
-import {
-  ORIENTATION_APPROVAL_REQUIRED_CODE,
-  ORIENTATION_APPROVAL_REQUIRED_MESSAGE,
-  ORIENTATION_PATH,
-} from "./orientation-gate";
+import { ORIENTATION_APPROVAL_REQUIRED_CODE, ORIENTATION_APPROVAL_REQUIRED_MESSAGE } from "./orientation-gate";
 
-// FS10: a refused background call becomes the plain sentence and a link to
-// Orientation, never a raw 403.
+// FS10: a refused background call becomes the plain sentence, never a raw 403.
 
 const realFetch = globalThis.fetch;
 
@@ -21,12 +16,11 @@ afterEach(() => {
 });
 
 describe("the client and the orientation refusal", () => {
-  it("apiFetch turns the refusal into the sentence and a link to Orientation", async () => {
+  it("apiFetch turns the refusal into the sentence and its code", async () => {
     answer(403, { error: "anything", code: ORIENTATION_APPROVAL_REQUIRED_CODE });
     await assert.rejects(apiFetch("/api/goals"), (err: unknown) => {
       assert.ok(err instanceof ApiClientError);
       assert.equal(err.message, ORIENTATION_APPROVAL_REQUIRED_MESSAGE);
-      assert.equal(err.href, ORIENTATION_PATH);
       assert.equal(err.code, ORIENTATION_APPROVAL_REQUIRED_CODE);
       return true;
     });
@@ -44,7 +38,6 @@ describe("the client and the orientation refusal", () => {
     await assert.rejects(api.get("/api/goals"), (err: unknown) => {
       assert.ok(err instanceof ApiClientError);
       assert.equal(err.message, ORIENTATION_APPROVAL_REQUIRED_MESSAGE);
-      assert.equal(err.href, ORIENTATION_PATH);
       return true;
     });
   });
