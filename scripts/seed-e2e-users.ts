@@ -15,8 +15,10 @@
  *     orientation progress rows (one complete, one pending teacher
  *     verification — the Progress-tab verify surface), one confirmed goal
  *   - one "day-1" journey student: enrolled, but with NO goals,
- *     conversations, progression, or orientation progress, so /welcome
- *     renders (the dashboard redirects brand-new students there)
+ *     conversations, progression, orientation progress or orientation
+ *     approval, so /welcome renders and the FS10 lock applies
+ *   - FS10: the established student's orientation approval (source "seed")
+ *     and milestone, so it reaches every page
  *   - on an OrientationItem table with fewer than two items (hermetic CI
  *     Postgres), two marker items for the established student's progress
  *     pair; on a populated database the real items are used
@@ -48,6 +50,7 @@ import {
 } from "../e2e/fixtures";
 import { resetStudentToDayOne } from "../e2e/helpers/db";
 import { acknowledgeSageNoticeForFixture } from "../src/lib/about-sage/notice-fixture";
+import { approveOrientationForFixture } from "../src/lib/orientation-approval-fixture";
 import { assertSafeE2eSeedTarget } from "../src/lib/e2e-seed-guard";
 
 // Already-set process env always wins over .env.local — @next/env never
@@ -364,9 +367,17 @@ async function main() {
       });
     }
 
+    // ── FS10: the established student is approved ─────────────────────────
+    // Every closed page and API route refuses a student whose orientation an
+    // instructor has not approved. The established student stands for one who
+    // has been in the program a while, so it is approved, with the milestone.
+    await approveOrientationForFixture(prisma, student.id, "seed");
+
     // ── Journey student: reset to true day-1 state ───────────────────────
     // The dashboard sends a student to the welcome tour only while they have
     // no goals, conversations or orientation progress (shouldEnterWelcome).
+    // FS10: and with no orientation approval, so the day-one specs meet the
+    // lock; the reset also ends the student's sessions.
     await resetStudentToDayOne(prisma, journeyStudent.id);
 
     // ── Login rate limits ────────────────────────────────────────────────

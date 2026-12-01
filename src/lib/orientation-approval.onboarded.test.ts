@@ -33,6 +33,13 @@ const rel = (path: string) => relative(process.cwd(), path);
 const read = (path: string) => readFileSync(path, "utf8");
 
 const LIBRARY = "src/lib/orientation-approval.ts";
+/**
+ * Seeds and the demo approve fixture students with the milestone in the same
+ * breath (slice C). They must not load `@/lib/db`, which LIBRARY imports, so
+ * that one helper lives beside it and LIBRARY re-exports it.
+ */
+const FIXTURE = "src/lib/orientation-approval-fixture.ts";
+const WRITERS = [LIBRARY, FIXTURE].sort();
 const ENGINE = "src/lib/progression/engine.ts";
 
 /** The event name in any quote style: "x", 'x' or `x`. */
@@ -87,11 +94,11 @@ describe("only the orientation approval awards the milestone (FS10)", () => {
   });
 
   it("uses addOrientationMilestone only from the approval library", () => {
-    assert.deepEqual(matching(/\baddOrientationMilestone\b/, [ENGINE]), [LIBRARY]);
+    assert.deepEqual(matching(/\baddOrientationMilestone\b/, [ENGINE]).sort(), WRITERS);
   });
 
   it("uses repairOrientationComplete only from the approval library", () => {
-    assert.deepEqual(matching(/\brepairOrientationComplete\b/, [ENGINE]), [LIBRARY]);
+    assert.deepEqual(matching(/\brepairOrientationComplete\b/, [ENGINE]).sort(), WRITERS);
   });
 
   it("sets the orientationComplete flag only in the progression engine", () => {
@@ -111,10 +118,12 @@ describe("only the orientation approval awards the milestone (FS10)", () => {
     const writers = files
       .filter((path) => {
         const source = read(path);
-        return /\bawardEvent\s*\(/.test(source) && EVENT_NAME.test(source);
+        // awardEvent, or a ProgressionEvent row written directly.
+        return /\bawardEvent\s*\(|\bprogressionEvent\.(?:create|createMany|upsert)\s*\(/.test(source) && EVENT_NAME.test(source);
       })
-      .map(rel);
-    assert.deepEqual(writers, [LIBRARY]);
+      .map(rel)
+      .sort();
+    assert.deepEqual(writers, WRITERS);
   });
 
   describe("the patterns", () => {

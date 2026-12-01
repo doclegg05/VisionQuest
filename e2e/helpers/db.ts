@@ -3,6 +3,7 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
 import { assertSafeE2eSeedTarget } from "../../src/lib/e2e-seed-guard";
+import { removeOrientationApprovalForFixture } from "../../src/lib/orientation-approval-fixture";
 
 /**
  * DB access for specs that must control fixture state (same pattern as
@@ -50,10 +51,15 @@ export function createPrisma(): PrismaClient {
 
 /**
  * Reset a student to true "day-1" state: no goals, conversations,
- * progression, or orientation progress. Shared by scripts/seed-e2e-users.ts
- * and e2e/student-journey.spec.ts so both enforce the same definition of
+ * progression, orientation progress or orientation approval. Shared by
+ * scripts/seed-e2e-users.ts, e2e/student-journey.spec.ts and
+ * e2e/bench-journey-day1.spec.ts so all three enforce the same definition of
  * day-1. Recovery questions are intentionally kept — without them the
  * (student) layout forces /recovery-setup.
+ *
+ * FS10: the approval goes too, so the student meets the orientation lock, and
+ * the student's sessions end (sessionVersion), so neither an old session nor a
+ * cached session row can still say approved.
  */
 export async function resetStudentToDayOne(
   prisma: PrismaClient,
@@ -64,4 +70,6 @@ export async function resetStudentToDayOne(
   await prisma.progressionEvent.deleteMany({ where: { studentId: studentDbId } });
   await prisma.progression.deleteMany({ where: { studentId: studentDbId } });
   await prisma.orientationProgress.deleteMany({ where: { studentId: studentDbId } });
+  await removeOrientationApprovalForFixture(prisma, studentDbId);
+  await prisma.student.update({ where: { id: studentDbId }, data: { sessionVersion: { increment: 1 } } });
 }

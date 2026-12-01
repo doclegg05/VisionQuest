@@ -29,8 +29,14 @@ import { createPrisma, resetStudentToDayOne } from "./helpers/db";
  *     self-destruct returns, it fails on the tour's first stop.
  *
  *  2. Leaving the tour does not loop. "Start orientation" records an
- *     explicit completion fact first, so the dashboard keeps the student
- *     afterwards instead of sending them back to the tour (FS2).
+ *     explicit completion fact first, so the dashboard does not send the
+ *     student back to the tour (FS2).
+ *
+ * FS10: the day-1 student is not approved (the seed and the reset below
+ * remove any approval), so after the tour home and the tour itself both send
+ * them to Orientation. The established student is approved by the seed and
+ * sees home as before. e2e/first-day-journey.spec.ts walks an instructor's
+ * approval through to home.
  */
 
 test.describe("Day-1 student journey", () => {
@@ -147,21 +153,23 @@ test.describe("Day-1 student journey", () => {
       timeout: 20_000,
     });
 
-    // Finishing the tour recorded that this student finished the intro, and
-    // that fact is what closes the loop: the dashboard keeps them (it would
-    // have bounced a student with no goals and no conversation straight back)...
-    // Wait for real dashboard content before judging the URL: this page group
-    // streams, so a redirect arrives AFTER the shell — a URL checked too early
-    // would read /dashboard even on a bounce.
+    // FS10: until an instructor approves orientation, home is closed. The
+    // finished tour is what keeps this from looping: home sends the student to
+    // Orientation (not back to the tour), and the tour sends them on to
+    // Orientation too, never home. Wait for the Orientation heading before
+    // judging the URL: this page group streams, so a redirect arrives AFTER the
+    // shell, and a URL checked too early would still read /dashboard.
+    const orientationHeading = main.getByRole("heading", { name: "Orientation", exact: true });
     await page.goto("/dashboard");
-    await expect(
-      page.getByTestId("current-target-cta").filter({ visible: true }),
-    ).toHaveCount(1, { timeout: 20_000 });
-    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(orientationHeading).toBeVisible({ timeout: 20_000 });
+    await expect(page).toHaveURL(/\/orientation/);
 
-    // ...and the intro is not replayed at them.
     await page.goto("/welcome");
-    await expect(page).toHaveURL(/\/dashboard/, { timeout: 20_000 });
+    await expect(orientationHeading).toBeVisible({ timeout: 20_000 });
+    await expect(page).toHaveURL(/\/orientation/);
+
+    // The locked menu: Orientation and Help, and no Sage button.
+    await expect(page.getByRole("link", { name: "Open Sage chat" })).toHaveCount(0);
   });
 
   test("student with an active plan sees exactly one next-step card with an actionable CTA", async () => {

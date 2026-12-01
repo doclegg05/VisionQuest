@@ -5,6 +5,8 @@ import { resetDemoRoster } from "./reset";
 
 function fixture(options: { realInstructor?: boolean; foreignClass?: boolean; mixedRoster?: boolean } = {}) {
   const writes: unknown[] = [];
+  // FS10: the approval helper's writes, kept apart from the roster writes the cases index.
+  const approvals: Array<{ table: string; studentId: string }> = [];
   const students = [{ id: "demo-student", studentId: "demo-starter-1" }];
   const tx = {
     $executeRaw: async () => 1,
@@ -19,9 +21,23 @@ function fixture(options: { realInstructor?: boolean; foreignClass?: boolean; mi
       count: async () => options.mixedRoster ? 1 : 0,
       updateMany: async (query: unknown) => { writes.push(query); return { count: 1 }; },
     },
+    orientationApproval: {
+      createMany: async ({ data }: { data: Array<{ studentId: string; source: string }> }) => {
+        for (const row of data) approvals.push({ table: `orientationApproval:${row.source}`, studentId: row.studentId });
+        return { count: data.length };
+      },
+    },
+    progressionEvent: { createMany: async ({ data }: { data: unknown[] }) => ({ count: data.length }) },
+    progression: {
+      findUnique: async () => null,
+      create: async ({ data }: { data: { studentId: string } }) => {
+        approvals.push({ table: "progression", studentId: data.studentId });
+        return {};
+      },
+    },
   };
   const client = { $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) } as unknown as PrismaClient;
-  return { client, writes };
+  return { client, writes, approvals };
 }
 
 it("previews without modifying rows", async () => {
@@ -52,3 +68,18 @@ for (const option of ["realInstructor", "foreignClass", "mixedRoster"] as const)
     assert.equal(writes.filter((entry) => !(entry as { read?: unknown }).read).length, 0);
   });
 }
+
+it("FS10: approves every demo student it touches, with the milestone, inside the same transaction", async () => {
+  const { client, approvals } = fixture();
+  await resetDemoRoster(client, { apply: true });
+  assert.deepEqual(approvals, [
+    { table: "orientationApproval:demo", studentId: "demo-student" },
+    { table: "progression", studentId: "demo-student" },
+  ]);
+});
+
+it("FS10: a preview approves nobody", async () => {
+  const { client, approvals } = fixture();
+  await resetDemoRoster(client, { apply: false });
+  assert.deepEqual(approvals, []);
+});

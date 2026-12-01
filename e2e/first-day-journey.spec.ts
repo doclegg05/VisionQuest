@@ -7,7 +7,8 @@ import { generatePassword } from "../src/lib/password-policy";
 import { SECURITY_QUESTIONS } from "../src/lib/security-questions";
 import { SAGE_NOTICE_ACK_BUTTON } from "../src/lib/about-sage/notice";
 import { TOUR_STOPS } from "../src/lib/tour-stops";
-import { E2E_CLASS } from "./fixtures";
+import { E2E_CLASS, E2E_TEACHER } from "./fixtures";
+import { loginContext } from "./helpers/auth";
 import { createPrisma } from "./helpers/db";
 
 /**
@@ -22,7 +23,14 @@ import { createPrisma } from "./helpers/db";
  *   3. the recovery questions (the same layout sends anyone with fewer than
  *      three answers to /recovery-setup),
  * and only then reaches the welcome tour (FS2), which ends at the first
- * orientation screen. After that the walk opens the dashboard and Sage chat.
+ * orientation screen.
+ *
+ * FS10: until an instructor approves orientation, home and Sage are closed.
+ * A deep link to either lands back on Orientation, and Help still works. The
+ * walk then stands in for the orientation work itself (the orientation specs
+ * cover those screens) by completing every required item in the database, an
+ * instructor approves on the student's Progress tab, and the student's second
+ * sign-in reaches home and Sage.
  * Every other spec seeds past these gates; this one seeds none of them. The
  * fixture student gets no ConsentRecord, no SecurityQuestionAnswer rows and
  * no welcome completion, so each gate must fire and the tour must appear.
@@ -128,7 +136,8 @@ async function deleteFirstDayStudent(client: PrismaClient, id: string | undefine
   if (revokedTokenKeys.length > 0) {
     await client.sageConfirmationUse.deleteMany({ where: { tokenHash: { in: revokedTokenKeys } } });
   }
-  // Cascades remove the enrollment, Progression, ProgressionEvent and any other child row.
+  // Cascades remove the enrollment, Progression, ProgressionEvent, the
+  // orientation approval and any other child row.
   await client.student.deleteMany({ where: { studentId: login } });
 }
 
@@ -174,7 +183,7 @@ async function answerRecoveryQuestions(page: Page): Promise<void> {
   await main.getByRole("button", { name: "Save and continue" }).click();
 }
 
-test("a new student passes the password, Sage notice and recovery gates, takes the tour to orientation, then reaches chat", async ({ page }) => {
+test("a new student passes the password, Sage notice and recovery gates, takes the tour to orientation, waits for an instructor's approval, then reaches home and chat", async ({ page, browser }) => {
   // A deliberately missing gate must reach the URL assertion's own failure,
   // rather than being interrupted by Playwright's default 30-second test limit.
   test.setTimeout(120_000);
@@ -209,14 +218,22 @@ test("a new student passes the password, Sage notice and recovery gates, takes t
     await expect(main.getByRole("heading", { name: "Orientation", exact: true })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
   });
 
-  await test.step("then the dashboard and Sage chat", async () => {
+  await test.step("FS10: until an instructor approves, home and Sage send the student back to Orientation", async () => {
     await page.goto("/dashboard");
-    await expect(page).toHaveURL(atPath("/dashboard"), { timeout: NAV_TIMEOUT_MS });
-    await expect(main.getByRole("heading", { name: "Your Dashboard" })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
-    await main.getByRole("link", { name: "Talk to Sage", exact: true }).click();
-    await expect(page).toHaveURL(atPath("/chat"), { timeout: NAV_TIMEOUT_MS });
-    // No message is sent: CI has no model.
-    await expect(main.getByLabel("Message to Sage")).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    await expect(page).toHaveURL(atPath("/orientation"), { timeout: NAV_TIMEOUT_MS });
+    await page.goto("/chat");
+    await expect(page).toHaveURL(atPath("/orientation"), { timeout: NAV_TIMEOUT_MS });
+    await expect(page.getByRole("link", { name: "Open Sage chat" })).toHaveCount(0);
+    const refused = await page.request.get("/api/goals");
+    expect(refused.status()).toBe(403);
+    expect((await refused.json()).code).toBe("ORIENTATION_APPROVAL_REQUIRED");
+  });
+
+  await test.step("FS10: Help shows the crisis lines and no Advising or Sage link", async () => {
+    await page.goto("/help");
+    await expect(main.getByRole("heading", { name: "Need help right now?" })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    await expect(main.getByRole("link", { name: "Call 988" })).toHaveAttribute("href", "tel:988");
+    await expect(main.locator('a[href="/appointments"]')).toHaveCount(0);
   });
 
   await test.step("Help offers the tour again, and Done returns to Help", async () => {
@@ -246,11 +263,37 @@ test("a new student passes the password, Sage notice and recovery gates, takes t
     await expect(page).toHaveURL(atPath("/"), { timeout: NAV_TIMEOUT_MS });
   });
 
-  await test.step("the second sign-in, with the new password, meets no gate", async () => {
+  await test.step("FS10: the student finishes orientation, and an instructor approves it on the Progress tab", async () => {
+    if (!prisma || !studentDbId) throw new Error("beforeAll did not create the student");
+    // Stands in for the orientation screens, which the orientation specs cover.
+    const required = await prisma.orientationItem.findMany({ where: { required: true }, select: { id: true } });
+    await prisma.orientationProgress.createMany({
+      data: required.map((item) => ({ studentId: studentDbId!, itemId: item.id, completed: true, completedAt: new Date() })),
+      skipDuplicates: true,
+    });
+    const teacher = await loginContext(browser, E2E_TEACHER);
+    try {
+      const staff = await teacher.newPage();
+      await staff.goto(`/teacher/students/${studentDbId}#orientation-review`);
+      await expect(staff.locator("#orientation-review")).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+      await staff.getByRole("button", { name: "Approve orientation", exact: true }).click();
+      await staff.getByRole("alertdialog").getByRole("button", { name: "Approve orientation", exact: true }).click();
+      await expect(staff.getByRole("heading", { name: "Orientation approved" })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
+    } finally {
+      await teacher.close();
+    }
+    expect(await prisma.orientationApproval.count({ where: { studentId: studentDbId, source: "instructor" } })).toBe(1);
+  });
+
+  await test.step("the second sign-in, with the new password, meets no gate and reaches home and Sage", async () => {
     const visited = recordPaths(page);
     await signIn(page, login, newPassword);
     await expect(page).toHaveURL(atPath("/dashboard"), { timeout: NAV_TIMEOUT_MS });
     await expect(main.getByRole("heading", { name: "Your Dashboard" })).toBeVisible({ timeout: NAV_TIMEOUT_MS });
     expect(visited.filter((visitedPath) => GATE_PATHS.some((gate) => gate === visitedPath))).toEqual([]);
+    await main.getByRole("link", { name: "Talk to Sage", exact: true }).click();
+    await expect(page).toHaveURL(atPath("/chat"), { timeout: NAV_TIMEOUT_MS });
+    // No message is sent: CI has no model.
+    await expect(main.getByLabel("Message to Sage")).toBeVisible({ timeout: NAV_TIMEOUT_MS });
   });
 });

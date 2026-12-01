@@ -12,6 +12,11 @@ import { acknowledgeSageNoticeForFixture } from "../src/lib/about-sage/notice-fi
  * Submitting stores the answers on that student's SpokesRecord and marks the
  * matching OrientationItem complete.
  *
+ * FS10: the student is NOT approved, on purpose. This is the path a new
+ * student takes while orientation waits on an instructor, so it runs under
+ * the lock: sign-in lands on the tour, never home, and the end screen offers
+ * no way home.
+ *
  * Self-sufficient: seeds its own demo student (never a real record) against
  * the DATABASE_URL in .env.local and cleans up after itself. Requires the
  * orientation items to be seeded first (`npm run db:seed`).
@@ -120,7 +125,9 @@ test("student completes the Student Profile orientation step in the browser", as
   await page.getByLabel(/username or email/i).fill(STUDENT_LOGIN);
   await page.getByLabel("Password", { exact: true }).fill(STUDENT_PASSWORD);
   await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
-  await page.waitForURL(/dashboard|welcome/, { timeout: 20_000 });
+  // FS10: a locked student is sent to the tour (or Orientation), never home.
+  await page.waitForURL(/\/(welcome|orientation)/, { timeout: 20_000 });
+  expect(new URL(page.url()).pathname).not.toBe("/dashboard");
 
   // The orientation wizard opens on the Student Profile step as an HTML form.
   await page.goto("/orientation");
@@ -141,6 +148,9 @@ test("student completes the Student Profile orientation step in the browser", as
 
   // The profile was the only pending item, so the wizard reaches completion.
   await expect(page.getByText(/orientation complete/i)).toBeVisible({ timeout: 20_000 });
+  // FS10: still locked until an instructor approves, so no way home is offered.
+  await expect(page.getByText(/Then the rest of VisionQuest opens\./)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to Home" })).toHaveCount(0);
 
   // The answers landed on the student's SpokesRecord…
   const record = await prisma.spokesRecord.findUnique({ where: { studentId } });

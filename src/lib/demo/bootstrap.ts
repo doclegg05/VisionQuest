@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { invalidateChatContext } from "@/lib/cache";
+import { approveOrientationForFixture } from "@/lib/orientation-approval-fixture";
 import { prismaAdmin } from "@/lib/db";
 import { WELCOME_COMPLETE_EVENT } from "@/lib/progression/welcome-routing";
 import {
@@ -207,6 +208,9 @@ async function createStarter(
         data: { classId, studentId: student.id, status: "active" },
       });
       await writeStarterProgress(tx, student.id, spec, items);
+      // FS10: a demo student is approved at creation, with the milestone, so a
+      // visitor can look around. Same transaction as the account.
+      await approveOrientationForFixture(tx, student.id, "demo");
       return student.id;
     }, STARTER_TRANSACTION_OPTIONS);
   } catch (error) {

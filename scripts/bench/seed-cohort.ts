@@ -42,6 +42,7 @@ import { PrismaClient } from "@prisma/client";
 
 import { BENCH_INSTRUCTOR_PASSWORD, BENCH_STUDENT_PASSWORD } from "../../e2e/bench-fixtures";
 import { acknowledgeSageNoticeForFixture } from "../../src/lib/about-sage/notice-fixture";
+import { approveOrientationForFixture } from "../../src/lib/orientation-approval-fixture";
 import { assertSafeE2eSeedTarget } from "../../src/lib/e2e-seed-guard";
 import { BENCH_ID_PREFIX } from "./generate-cohort.mjs";
 import { loadCohort } from "./lib/cohort.mjs";
@@ -352,6 +353,14 @@ async function main(): Promise<void> {
     // removes the row with it (ConsentRecord cascades).
     for (const student of cohort.students) {
       await acknowledgeSageNoticeForFixture(prisma, student.id as string);
+    }
+
+    // FS10: every closed page and API route refuses a student whose
+    // orientation an instructor has not approved. The cohort stands for
+    // students already in the program, so each is approved (source "seed")
+    // with the milestone. Deleting a student removes the row with it.
+    for (const student of cohort.students) {
+      await approveOrientationForFixture(prisma, student.id as string, "seed");
     }
 
     // Weekly advising availability for each instructor.

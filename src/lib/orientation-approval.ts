@@ -19,6 +19,13 @@ import { ORIENTATION_PENDING_STATUS } from "@/lib/progression/orientation-waitin
 import type { OrientationReadiness } from "@/lib/orientation-approval-rule";
 
 export { notReadyMessage, type OrientationReadiness } from "@/lib/orientation-approval-rule";
+// Seeds and the demo approve fixture students through these (slice C).
+export {
+  approveOrientationForFixture,
+  removeOrientationApprovalForFixture,
+  type FixtureApprovalClient,
+  type FixtureApprovalSource,
+} from "@/lib/orientation-approval-fixture";
 
 /** The points the milestone carries. addOrientationMilestone adds the same 75 to the saved state. */
 export const ORIENTATION_COMPLETE_XP = 75;

@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { tryLogAuditEvent } from "@/lib/audit";
 import { invalidateChatContext } from "@/lib/cache";
 import { prismaAdmin } from "@/lib/db";
+import { approveOrientationForFixture } from "@/lib/orientation-approval-fixture";
 import { rateLimit } from "@/lib/rate-limit";
 import { ensureDemoClassroom } from "./bootstrap";
 import { getDemoLimits, type DemoLimits } from "./config";
@@ -110,6 +111,10 @@ async function insertStudent(classId: string, limits: DemoLimits, now: Date): Pr
     await tx.studentClassEnrollment.create({
       data: { classId, studentId: student.id, status: "active" },
     });
+    // FS10: a demo student is approved at creation, with the milestone, so a
+    // visitor can look around. Same transaction as the account, so the
+    // session read straight after sees the approval.
+    await approveOrientationForFixture(tx, student.id, "demo");
     return { kind: "created", student };
   });
   // `prismaAdmin` has no chat-context write-through (see its doc block in

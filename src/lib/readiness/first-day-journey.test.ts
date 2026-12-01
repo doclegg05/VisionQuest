@@ -46,18 +46,28 @@ function e2eGateFiles(workflow: string): string[] {
 describe("first-day journey spec (T6)", () => {
   const spec = read(SPEC_PATH);
 
-  it("expects each gate's page in order, then the tour and orientation, then chat, then a second sign-in straight to the dashboard", () => {
+  // FS10: home and chat send a locked student back to Orientation; after an
+  // instructor approves, the second sign-in reaches home and then chat.
+  it("expects each gate's page in order, then the tour and orientation, the lock, then a second sign-in straight to the dashboard and chat", () => {
     assert.deepEqual(urlExpectations(spec), [
       "/change-password",
       "/sage-notice",
       "/recovery-setup",
       "/welcome",
       "/orientation",
-      "/dashboard",
-      "/chat",
+      "/orientation",
+      "/orientation",
       "/",
       "/dashboard",
+      "/chat",
     ]);
+  });
+
+  it("ends with an instructor approving on the Progress tab before the second sign-in", () => {
+    const approve = spec.indexOf('getByRole("alertdialog").getByRole("button", { name: "Approve orientation"');
+    const secondSignIn = spec.indexOf("signIn(page, login, newPassword)");
+    assert.ok(approve > 0, "the spec approves orientation in the instructor's screen");
+    assert.ok(approve < secondSignIn, "the approval comes before the second sign-in");
   });
 
   it("signs in first with the temporary password and then with the new one", () => {

@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { randomBytes, scryptSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { approveOrientationForFixture } from "../src/lib/orientation-approval-fixture";
 
 /**
  * E2E: Phase 0A placement bridge, full loop.
@@ -83,6 +84,10 @@ test.beforeAll(async () => {
     },
   });
   studentId = student.id;
+  // FS10: a student with an accepted job is past orientation. Approved with
+  // the milestone, so the orientation approval alert stays out of the queue
+  // this spec reads. Deleting the student removes the row with it.
+  await approveOrientationForFixture(prisma, studentId, "seed");
 
   const opportunity = await prisma.opportunity.create({
     data: {

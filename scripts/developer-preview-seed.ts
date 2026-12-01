@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { hashPassword } from '../src/lib/auth';
 import { hashSecurityAnswers } from '../src/lib/security-question-auth';
 import { acknowledgeSageNoticeForFixture } from '../src/lib/about-sage/notice-fixture';
+import { approveOrientationForFixture } from '../src/lib/orientation-approval-fixture';
 
 async function main() {
   const runtime = process.argv[2];
@@ -35,6 +36,8 @@ async function main() {
       await prisma.orientationProgress.create({ data: { studentId: user.id, itemId: 'seed-orient-0', completed: true, completedAt: new Date() } });
       // The preview opens on the student's pages, not on the Sage notice gate.
       await acknowledgeSageNoticeForFixture(prisma, user.id);
+      // FS10: approved, with the milestone, so the preview is not held to Orientation.
+      await approveOrientationForFixture(prisma, user.id, 'seed');
     }
     console.log('Created three synthetic preview accounts with recovery prerequisites; no certifications awarded.');
   } finally { await prisma.$disconnect(); }

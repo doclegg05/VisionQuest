@@ -4,7 +4,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { TOUR_STOPS } from "../src/lib/tour-stops";
-import { E2E_JOURNEY_STUDENT } from "./fixtures";
+import { E2E_JOURNEY_STUDENT, E2E_TEACHER } from "./fixtures";
+import { loginContext } from "./helpers/auth";
 import { createPrisma, resetStudentToDayOne } from "./helpers/db";
 
 /**
@@ -14,10 +15,15 @@ import { createPrisma, resetStudentToDayOne } from "./helpers/db";
  *   Sage from the nav → first message to Sage → the dashboard's next step →
  *   first saved goal
  *
- * The tour (FS2, decision V1) ends at orientation, so the journey now passes
- * through orientation before Sage. Until FS10's orientation gate lands, the
- * rest of the app stays open, so the walk continues to Sage, the dashboard and
- * a first goal as before.
+ * The tour (FS2, decision V1) ends at orientation, so the journey passes
+ * through orientation before Sage. FS10 closes everything but Orientation,
+ * Help and Settings until an instructor approves orientation, so between
+ * step 4 and step 5 the instructor approves through the real staff route
+ * (the orientation items themselves are a longer session than day one, so
+ * their completed rows are written for the student first). That is not the
+ * student's time or taps and sits in no step. The student then reopens the
+ * app once to see it open, which IS a tap and is counted: 15 taps where the
+ * walk before FS10 took 14. The eight steps are unchanged.
  *
  * `e2e/student-journey.spec.ts` already asserts this path WORKS. This spec
  * asks a different question — what it COSTS — and writes the answer to
@@ -258,6 +264,29 @@ test("Day-1 journey: sign in → tour → orientation → Sage → first goal, a
       },
     );
 
+    // ── Between steps: the instructor approves orientation (FS10) ───────
+    //
+    // Not a student step and not timed in one. The orientation items stand in
+    // for the longer orientation session; the approval goes through the real
+    // staff route, which ends the student's cached session row. The student
+    // then reopens the app to find it open: one tap, counted.
+    const required = await prisma.orientationItem.findMany({ where: { required: true }, select: { id: true } });
+    await prisma.orientationProgress.createMany({
+      data: required.map((item) => ({ studentId: student!.id, itemId: item.id, completed: true, completedAt: new Date() })),
+      skipDuplicates: true,
+    });
+    const teacher = await loginContext(browser, E2E_TEACHER);
+    try {
+      const approved = await teacher.request.post(`/api/teacher/students/${student!.id}/orientation-approval`, {
+        headers: { Origin: process.env.BASE_URL ?? "http://localhost:3000" },
+      });
+      expect(approved.ok(), `the instructor's approval answered ${approved.status()}`).toBe(true);
+    } finally {
+      await teacher.close();
+    }
+    await page.reload();
+    studentTaps += 1;
+
     // ── 5. Sage, from the phone's bottom bar ─────────────────────────────
     //
     // The bar's Sage link shows the word "Sage", but its accessible name is
@@ -358,8 +387,9 @@ test("Day-1 journey: sign in → tour → orientation → Sage → first goal, a
           sageStubbed: true,
           measuredAt: new Date().toISOString(),
           note:
-            "studentTaps counts controls the student presses, including the two " +
-            "navigations they make themselves; typing is not a tap. Sage is stubbed " +
+            "studentTaps counts controls the student presses, including the three " +
+            "navigations they make themselves (reopening the app after the instructor " +
+            "approves orientation is one); typing is not a tap. Sage is stubbed " +
             "at POST /api/chat/send — the step being measured is sending a first " +
             "message and seeing an answer, not what the model said.",
         },

@@ -25,7 +25,9 @@ interface CountWhere {
 type LogEntry =
   | { kind: "lock"; sql: string; values: unknown[]; onTx: boolean }
   | { kind: "count"; where: CountWhere; onTx: boolean }
-  | { kind: "create"; table: "student" | "studentClassEnrollment"; onTx: boolean };
+  | { kind: "create"; table: "student" | "studentClassEnrollment"; onTx: boolean }
+  /** FS10: the orientation approval written for the new demo student. */
+  | { kind: "approve"; source: string; studentId: string; onTx: boolean };
 
 const NOW = new Date("2026-10-19T15:30:00.000Z");
 const CLASS_ID = "class-demo-1";
@@ -45,6 +47,8 @@ function createFakeDb() {
 
   function makeClient(session: { onTx: boolean; takeLock?: () => Promise<void> }) {
     return {
+      // Read by the approval stub below, to tell the transaction from the admin client.
+      onTx: session.onTx,
       $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
         log.push({ kind: "lock", sql: strings.join("?"), values, onTx: session.onTx });
         await session.takeLock?.();
@@ -170,6 +174,16 @@ mock.module("@/lib/cache", {
   exports: {
     invalidateChatContext: (studentId: string) => {
       invalidated.push(studentId);
+    },
+  },
+});
+
+// FS10: the approval helper has its own tests (orientation-approval-fixture.test.ts).
+// Here it records where it ran, so the cases can pin it to the account's transaction.
+mock.module("@/lib/orientation-approval-fixture", {
+  exports: {
+    approveOrientationForFixture: async (client: { onTx?: boolean }, studentId: string, source: string) => {
+      current.log.push({ kind: "approve", source, studentId, onTx: client.onTx === true });
     },
   },
 });
@@ -411,6 +425,7 @@ describe("createDemoStudent", () => {
 function stepName(entry: LogEntry): string {
   if (entry.kind === "lock") return "lock";
   if (entry.kind === "count") return entry.where.createdAt ? "count:window" : "count:all";
+  if (entry.kind === "approve") return `approve:${entry.source}`;
   return `create:${entry.table}`;
 }
 
@@ -430,6 +445,7 @@ describe("createDemoStudent site caps under a lock", () => {
       "count:all",
       "create:student",
       "create:studentClassEnrollment",
+      "approve:demo",
     ]);
   });
 
@@ -522,5 +538,20 @@ describe("createDemoStudent site caps under a lock", () => {
       Array.from({ length: 40 }, (_unused, index) => index + 1),
       "each student gets its own number",
     );
+  });
+});
+
+describe("createDemoStudent and the orientation approval (FS10)", () => {
+  it("approves the new demo student inside the account's transaction, after the enrollment", async () => {
+    const student = createdStudent(await createDemoStudent("203.0.113.9", NOW));
+    const approvals = current.log.filter((entry) => entry.kind === "approve");
+    assert.equal(approvals.length, 1);
+    assert.deepEqual(approvals[0], { kind: "approve", source: "demo", studentId: student.id, onTx: true });
+  });
+
+  it("approves nobody when the site cap refuses", async () => {
+    current.seedStudents(10_000, NOW);
+    await createDemoStudent("203.0.113.9", NOW);
+    assert.equal(current.log.filter((entry) => entry.kind === "approve").length, 0);
   });
 });

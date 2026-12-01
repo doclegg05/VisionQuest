@@ -50,6 +50,8 @@ function createFakeDb(options: FakeOptions = {}) {
     goals: [] as Row[],
     events: [] as Row[],
     availability: [...(options.availability ?? [])] as Row[],
+    /** FS10: approvals the stubbed helper was asked to write. */
+    approvals: [] as Row[],
   };
   const instructorErrors = [...(options.instructorUpsertErrors ?? [])];
   const calls: string[] = [];
@@ -208,7 +210,14 @@ function createFakeDb(options: FakeOptions = {}) {
     },
   };
 
-  return { db, state, calls, writes, instructorUpsertData, upsertUpdates };
+  /** What the stubbed approval helper does: note the approval, and whether it ran in the transaction. */
+  const approve = (studentId: string, source: string) => {
+    record("approveOrientationForFixture");
+    state.approvals.push({ studentId, source });
+    wrote("orientationApproval");
+  };
+
+  return { db, state, calls, writes, instructorUpsertData, upsertUpdates, approve };
 }
 
 let current = createFakeDb();
@@ -218,6 +227,15 @@ mock.module("@/lib/cache", {
   exports: {
     invalidateChatContext: (studentId: string) => {
       invalidatedChatContexts.push(studentId);
+    },
+  },
+});
+
+// FS10: the helper has its own tests (orientation-approval-fixture.test.ts).
+mock.module("@/lib/orientation-approval-fixture", {
+  exports: {
+    approveOrientationForFixture: async (_client: unknown, studentId: string, source: string) => {
+      current.approve(studentId, source);
     },
   },
 });
@@ -586,6 +604,7 @@ describe("starter students", () => {
       "orientationProgress",
       "goal",
       "progressionEvent",
+      "orientationApproval",
     ];
     const starterWrites = current.writes.filter((w) => perStarterTables.includes(w.table));
     assert.ok(starterWrites.length > 0);
@@ -752,5 +771,25 @@ describe("instructor availability", () => {
 
     assert.equal(current.state.availability.length, 1);
     assert.equal(current.calls.includes("advisorAvailability.createMany"), false);
+  });
+});
+
+describe("demo starters and the orientation approval (FS10)", () => {
+  beforeEach(() => {
+    resetDemoClassroomCacheForTests();
+  });
+
+  it("approves each new starter as a demo student, inside its transaction", async () => {
+    current = createFakeDb({ orientationItems: [] });
+    await ensureDemoClassroom();
+    const starterIds = current.state.students
+      .filter((row) => String(row.studentId).startsWith("demo-starter-"))
+      .map((row) => row.id);
+    assert.equal(starterIds.length, 4);
+    assert.deepEqual(
+      current.state.approvals,
+      starterIds.map((studentId) => ({ studentId, source: "demo" })),
+    );
+    assert.ok(current.writes.filter((w) => w.table === "orientationApproval").every((w) => w.inTx));
   });
 });

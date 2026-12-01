@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { DEMO_CLASS_CODE, DEMO_INSTRUCTOR_LOGIN, DEMO_STARTER_LOGIN_PREFIX } from "./config";
+import { approveOrientationForFixture } from "../orientation-approval-fixture";
 
 /** Owner-only, offline roster reset. Stop demo access on every server first.
  * Archive rather than delete: chats, files, goals and audit history survive.
@@ -40,6 +41,10 @@ export async function resetDemoRoster(client: PrismaClient, options: { apply: bo
     });
     if (unsafeEnrollments) throw new Error("Demo roster overlaps another class or an unmarked account. No reset was applied.");
     if (!options.apply) return { students: ids.length, applied: false };
+    // FS10: every demo student the reset touches leaves approved and marked
+    // complete, so none sits approved but not complete (a demo student made
+    // before the approval existed, or one whose saved state did not parse).
+    for (const id of ids) await approveOrientationForFixture(tx, id, "demo");
     await tx.studentClassEnrollment.updateMany({
       where: { classId: classroom.id, studentId: { in: ids }, student: { demoAccount: "student" } },
       data: { status: "archived", archivedAt: new Date(), archiveReason: "Owner reset of fictional demo roster" },

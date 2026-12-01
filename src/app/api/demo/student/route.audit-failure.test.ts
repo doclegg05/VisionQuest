@@ -22,6 +22,10 @@ const fakeTables = {
     }),
   },
   studentClassEnrollment: { create: async () => ({}) },
+  // FS10: the demo student is approved, with the milestone, in the same transaction.
+  orientationApproval: { createMany: async () => ({ count: 1 }) },
+  progressionEvent: { createMany: async () => ({ count: 1 }) },
+  progression: { findUnique: async () => null, create: async () => ({}) },
   $executeRaw: async () => 0,
 };
 
