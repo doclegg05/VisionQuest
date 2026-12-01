@@ -9,7 +9,7 @@ import { DEMO_PRIVACY_NOTICE } from "@/lib/demo/copy";
 
 class RedirectSignal extends Error {}
 
-let session: { id: string; displayName: string; role: string; demoAccount?: "student" | "instructor" } | null;
+let session: { id: string; displayName: string; role: string; demoAccount?: "student" | "instructor"; orientationApproved?: boolean } | null;
 
 mock.module("@/lib/auth", { exports: { getSession: async () => session } });
 
@@ -76,7 +76,7 @@ async function renderPage(tour?: string | string[]): Promise<string> {
 
 describe("welcome page demo privacy notice", () => {
   beforeEach(() => {
-    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    session = { id: "stu-1", displayName: "Test Student", role: "student", orientationApproved: true };
     welcomeCompletedAt = null;
     dbCalls = 0;
   });
@@ -103,7 +103,7 @@ describe("welcome page demo privacy notice", () => {
 
 describe("taking the tour again", () => {
   beforeEach(() => {
-    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    session = { id: "stu-1", displayName: "Test Student", role: "student", orientationApproved: true };
     dbCalls = 0;
   });
 
@@ -143,9 +143,37 @@ describe("taking the tour again", () => {
   });
 });
 
+describe("FS10: a student whose orientation is not approved", () => {
+  beforeEach(() => {
+    session = { id: "stu-1", displayName: "Test Student", role: "student", orientationApproved: false };
+    dbCalls = 0;
+  });
+
+  it("goes to Orientation, never home, once the tour is done", async () => {
+    welcomeCompletedAt = new Date("2026-11-01T00:00:00Z");
+    await assert.rejects(renderPage(), (error: unknown) => {
+      assert.ok(error instanceof RedirectSignal);
+      assert.equal(error.message, "/orientation");
+      return true;
+    });
+  });
+
+  it("still sees the tour before it is done", async () => {
+    welcomeCompletedAt = null;
+    const html = await renderPage();
+    assert.ok(html.includes("first-run"));
+  });
+
+  it("is locked when the session does not say approved at all", async () => {
+    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    welcomeCompletedAt = new Date("2026-11-01T00:00:00Z");
+    await assert.rejects(renderPage(), (error: unknown) => error instanceof RedirectSignal && error.message === "/orientation");
+  });
+});
+
 describe("only an exact ?tour=again is a replay", () => {
   beforeEach(() => {
-    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    session = { id: "stu-1", displayName: "Test Student", role: "student", orientationApproved: true };
     dbCalls = 0;
   });
 
@@ -173,7 +201,7 @@ describe("only an exact ?tour=again is a replay", () => {
 
 describe("the flow is keyed on its mode", () => {
   it("remounts when a first run becomes a replay, so it cannot keep the first run's ending", async () => {
-    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    session = { id: "stu-1", displayName: "Test Student", role: "student", orientationApproved: true };
     welcomeCompletedAt = null;
     const firstRun = await WelcomePage({ searchParams: Promise.resolve({}) });
     const replay = await WelcomePage({ searchParams: Promise.resolve({ tour: "again" }) });

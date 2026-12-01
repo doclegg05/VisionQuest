@@ -25,6 +25,7 @@ const REAL_STUDENT_SESSION = {
   studentId: STUDENT_ID,
   displayName: "Test Student",
   role: "student",
+  orientationApproved: true,
 };
 let currentSession: Record<string, unknown> = REAL_STUDENT_SESSION;
 

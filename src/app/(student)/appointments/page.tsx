@@ -1,14 +1,13 @@
 import PageIntro from "@/components/ui/PageIntro";
 import StudentAdvisingHub from "@/components/advising/StudentAdvisingHub";
-import { getSession } from "@/lib/auth";
 import { listBookableAdvisors } from "@/lib/advising";
 import { bookingAudienceFor } from "@/lib/demo/guards";
 import { prisma } from "@/lib/db";
 import { listStudentVisibleAlerts } from "@/lib/student-alerts";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function AppointmentsPage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   const [appointments, tasks, alerts, bookableAdvisors] = await Promise.all([
     prisma.appointment.findMany({

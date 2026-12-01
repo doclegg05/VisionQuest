@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getWelcomeCompletedAt } from "@/lib/progression/welcome-completion";
 import { shouldEnterWelcome } from "@/lib/progression/welcome-routing";
@@ -13,13 +12,13 @@ import { SagePanels } from "@/components/dashboard/sage/SagePanels";
 import { getLatestPanelSpec } from "@/lib/sage/panel-data";
 import styles from "@/components/dashboard/dashboard.module.css";
 import { SmsReconsentNotice } from "@/components/student/SmsReconsentNotice";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 /** Dashboard-first home; exactly one next-action engine, `nextStepFromFacts`, reached through loadStudentDashboard.
  * /dashboard/classic still redirects here. Sage streaming stays in /chat.
  */
 export default async function DashboardPage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
   // The task table and the Sage panel fail on their own, and so does each
   // region loadStudentDashboard returns (undefined: DashboardClient shows its
   // fallback). Its readiness read fails the page, as before F2: without it

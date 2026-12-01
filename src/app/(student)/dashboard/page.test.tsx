@@ -68,6 +68,7 @@ mock.module("@/lib/auth", {
       studentId: STUDENT_ID,
       displayName: "Test Student",
       role: "student",
+      orientationApproved: true,
     }),
   },
 });

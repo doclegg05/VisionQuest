@@ -12,15 +12,14 @@ import {
 import CoursesHub from "@/components/lms/CoursesHub";
 import AskSageLink from "@/components/sage/AskSageLink";
 import PageIntro from "@/components/ui/PageIntro";
-import { getSession } from "@/lib/auth";
 import { getStudentGoalPlanData } from "@/lib/goal-plan-data";
 import { getLearningPathway } from "@/lib/learning-pathway";
 import { getStudentNextStep } from "@/lib/progression/student-next-step";
 import { PathToEmployment } from "@/components/progression/PathToEmployment";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function LearningPage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   const [[{ goals, goalPlans }, pathwayResult], nextStep] = await Promise.all([
     Promise.all([

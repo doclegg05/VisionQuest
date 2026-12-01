@@ -1,11 +1,11 @@
 import Link from "next/link";
 
-import { getSession } from "@/lib/auth";
 import PageIntro from "@/components/ui/PageIntro";
 import { listAssignedForms } from "@/lib/forms/assignment";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function StudentFormsPage() {
-  const session = await getSession();
+  const session = await requireOrientationApproval();
   if (!session || session.role !== "student") return null;
 
   const forms = await listAssignedForms(session.id);

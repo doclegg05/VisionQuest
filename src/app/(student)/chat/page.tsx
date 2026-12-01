@@ -3,6 +3,7 @@ import { ChatPageFrame } from "@/components/chat/ChatPageFrame";
 import { isChatProviderLocal } from "@/lib/ai/provider";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 /**
  * Only a boolean reaches the client. If the setting cannot be read, the chat
@@ -18,6 +19,7 @@ async function readLocalProvider(): Promise<boolean> {
 }
 
 export default async function ChatPage() {
+  await requireOrientationApproval();
   const localProvider = await readLocalProvider();
   return (
     <ChatPageFrame

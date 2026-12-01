@@ -2,8 +2,10 @@ import Link from "next/link";
 import PageIntro from "@/components/ui/PageIntro";
 import { SageMemoryPanel } from "@/components/student/SageMemoryPanel";
 import { SharedWithEmployersPanel } from "@/components/student/SharedWithEmployersPanel";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
-export default function MemoryPage() {
+export default async function MemoryPage() {
+  await requireOrientationApproval();
   return (
     <div className="page-shell">
       <PageIntro

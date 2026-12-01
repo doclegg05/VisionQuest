@@ -3,14 +3,13 @@ import CareerHub from "@/components/career/CareerHub";
 import { PendingConnectionsPanel } from "@/components/student/PendingConnectionsPanel";
 import { PathToEmployment } from "@/components/progression/PathToEmployment";
 import PageIntro from "@/components/ui/PageIntro";
-import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { resolveWeeklyJobsAlertOnView } from "@/lib/nudges/alerts";
 import { getStudentNextStep } from "@/lib/progression/student-next-step";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function CareerPage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   // The "new jobs are ready" card was raised because the student texted Y
   // asking to see them. Arriving here IS the answer, so it is closed on view

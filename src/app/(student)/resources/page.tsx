@@ -3,12 +3,11 @@ import ResourceLibrary from "@/components/resources/ResourceLibrary";
 import AskSageLink from "@/components/sage/AskSageLink";
 import PageIntro from "@/components/ui/PageIntro";
 import DocumentBrowser from "@/components/documents/DocumentBrowser";
-import { getSession } from "@/lib/auth";
 import { getStudentGoalPlanData } from "@/lib/goal-plan-data";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function ResourcesPage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   const { goals, goalPlans } = await getStudentGoalPlanData(session.id);
 

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { fetchWelcomeRoutingFacts } from "@/lib/progression/welcome-completion";
-import { shouldLeaveWelcome } from "@/lib/progression/welcome-routing";
+import { isOrientationLocked, welcomePageExit } from "@/lib/orientation-gate";
 import { DemoPrivacyNotice } from "@/components/demo/DemoPrivacyNotice";
 import WelcomeFlow from "./WelcomeFlow";
 import { TOUR_AGAIN_PARAM, isTourAgain } from "./tour-again";
@@ -22,9 +22,12 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
   // itself produce may answer yes — see shouldLeaveWelcome. This page used to
   // treat "a Progression row exists" as activity, which the layout's own
   // ProgressionProvider creates on mount, so the flow evicted its own student.
-  if (!tourAgain && shouldLeaveWelcome(await fetchWelcomeRoutingFacts(session.id))) {
-    redirect("/dashboard");
-  }
+  //
+  // FS10: a locked student who is past the tour goes to Orientation, never
+  // home, so /welcome and the closed pages cannot send them in a circle.
+  const locked = isOrientationLocked(session);
+  const exit = tourAgain ? null : welcomePageExit(await fetchWelcomeRoutingFacts(session.id), locked);
+  if (exit) redirect(exit);
 
   // The first screen a demo student sees has no chat box yet, so the privacy
   // warning goes here, read from the server session.

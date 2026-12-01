@@ -3,12 +3,11 @@ import { CareerDnaEmptyState } from "@/components/career/CareerDnaEmptyState";
 import { CareerDnaHighlights } from "@/components/career/CareerDnaHighlights";
 import { CareerProfile } from "@/components/career/CareerProfile";
 import PageIntro from "@/components/ui/PageIntro";
-import { getSession } from "@/lib/auth";
 import { getCareerProfile } from "@/lib/career-profile";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function CareerProfilePage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   const profile = await getCareerProfile(session.id);
 

@@ -1,7 +1,9 @@
 import PageIntro from "@/components/ui/PageIntro";
 import VisionBoard from "@/components/vision-board/VisionBoard";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
-export default function VisionBoardPage() {
+export default async function VisionBoardPage() {
+  await requireOrientationApproval();
   return (
     <div className="page-shell page-shell-wide">
       <PageIntro

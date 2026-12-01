@@ -3,15 +3,14 @@ import GoalsPageClient from "@/components/goals/GoalsPageClient";
 import StudentPathwayPlan from "@/components/goals/StudentPathwayPlan";
 import PageIntro from "@/components/ui/PageIntro";
 import { MountainProgressLazy } from "@/components/ui/MountainProgressLazy";
-import { getSession } from "@/lib/auth";
 import { getStudentGoalPlanData } from "@/lib/goal-plan-data";
 import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { getStudentNextStep } from "@/lib/progression/student-next-step";
 import { PathToEmployment } from "@/components/progression/PathToEmployment";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function GoalsPage() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   // One readiness fetch, shared with the next-step engine (still parallel).
   const readinessPromise = fetchStudentReadinessData(session.id);

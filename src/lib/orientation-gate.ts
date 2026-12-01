@@ -102,3 +102,13 @@ export function isOrientationLocked(session: OrientationGateSession): boolean {
 export function lockedStudentHome(facts: WelcomeRoutingFacts): typeof ORIENTATION_PATH | typeof WELCOME_PATH {
   return shouldLeaveWelcome(facts) ? ORIENTATION_PATH : WELCOME_PATH;
 }
+
+/**
+ * Where `/welcome` sends a student instead of showing the tour, or null to
+ * show it. A locked student who is past the tour goes to Orientation, never
+ * to `/dashboard`, so the two pages cannot send a locked student in a circle.
+ */
+export function welcomePageExit(facts: WelcomeRoutingFacts, locked: boolean): string | null {
+  if (!shouldLeaveWelcome(facts)) return null;
+  return locked ? lockedStudentHome(facts) : "/dashboard";
+}

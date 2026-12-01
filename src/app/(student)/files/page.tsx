@@ -1,7 +1,9 @@
 import FileManager from "@/components/files/FileManager";
 import PageIntro from "@/components/ui/PageIntro";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
-export default function FilesPage() {
+export default async function FilesPage() {
+  await requireOrientationApproval();
   return (
     <div className="page-shell">
       <PageIntro

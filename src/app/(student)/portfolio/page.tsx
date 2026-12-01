@@ -1,12 +1,11 @@
-import { getSession } from "@/lib/auth";
 import { getStudentNextStep } from "@/lib/progression/student-next-step";
 import { PathToEmployment } from "@/components/progression/PathToEmployment";
 import PortfolioPage from "@/components/portfolio/PortfolioPage";
 import PageIntro from "@/components/ui/PageIntro";
+import { requireOrientationApproval } from "@/lib/orientation-gate-guard";
 
 export default async function Portfolio() {
-  const session = await getSession();
-  if (!session) return null;
+  const session = await requireOrientationApproval();
 
   const nextStep = await getStudentNextStep(session.id);
 
