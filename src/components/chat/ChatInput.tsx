@@ -109,6 +109,13 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<{ id: string; filename: string }[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  /** Grows the box to its text, up to 160px (a phone caps it lower in CSS). Typing, prefills and fills share it. */
+  const fitToText = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 160) + "px";
+  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevDisabledRef = useRef(disabled);
   const commandListboxId = useId();
@@ -124,10 +131,13 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
 
   useEffect(() => {
     // Grow the box to fit prefilled text so the user can read all of it before Send.
-    const el = textareaRef.current;
-    if (!el || !initialMessage) return;
-    el.style.height = Math.min(el.scrollHeight, 160) + "px";
-  }, [initialMessage]);
+    if (initialMessage) fitToText();
+  }, [initialMessage, fitToText]);
+
+  useEffect(() => {
+    // On a phone the command list sits in the page above the box (SH3), so keep the box in view as it opens.
+    if (paletteOpen) requestAnimationFrame(() => textareaRef.current?.scrollIntoView({ block: "nearest" }));
+  }, [paletteOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -202,24 +212,6 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
     }
   };
 
-  const handleInput = () => {
-    const el = textareaRef.current;
-    if (el) {
-      const scrollHeight = el.scrollHeight;
-      el.style.height = "auto";
-      requestAnimationFrame(() => {
-        el.style.height = Math.min(scrollHeight, 160) + "px";
-      });
-    }
-  };
-
-  /** Grows the box to its text, up to 160px (a phone caps it lower in CSS). */
-  const fitToText = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 160) + "px";
-  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = e.target.value;
@@ -321,7 +313,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
   return (
-    <div className={compact ? "p-2" : "px-2 pb-2 pt-1 sm:px-4 sm:pb-4"}>
+    // On a phone the scroll margin keeps the box above the tab bar and its raised Sage button (SH3).
+    <div className={compact ? "p-2" : "px-1 pb-1 pt-1 sm:px-4 sm:pb-4 max-md:scroll-mb-[5.5rem]"}>
       <div className={compact ? "" : "mx-auto max-w-3xl"}>
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -345,7 +338,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
         )}
         {uploadError && <UploadError message={uploadError} />}
         {/* A phone has one row for the box and its buttons, so upload news goes above it (SH3). */}
-        {uploadStatus && <p className="mb-1 px-1 text-xs text-[var(--ink-muted)] md:hidden">{uploadStatus}</p>}
+        {uploadStatus && <p role="status" className="mb-1 px-1 text-xs text-[var(--ink-muted)] md:hidden">{uploadStatus}</p>}
         <input
           ref={fileInputRef}
           type="file"
@@ -360,7 +353,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
           className={[
             // On a phone the box, Upload and Send share one row (SH3); the button row's own box steps aside.
             // The buttons wrap under the box only when it would be narrower than 4rem (large text, staff).
-            "relative flex flex-col overflow-visible rounded-2xl border bg-[var(--chat-panel-bg)] max-md:flex-row max-md:flex-wrap max-md:items-end max-md:justify-end max-md:pb-1 max-md:pr-1",
+            "relative flex flex-col overflow-visible rounded-2xl border bg-[var(--chat-panel-bg)] max-md:flex-row max-md:flex-wrap max-md:items-end max-md:justify-end max-md:gap-1 max-md:pb-1 max-md:pr-1",
             "shadow-[0_8px_28px_rgba(0,19,63,0.08)] transition-[box-shadow,border-color] duration-200",
             focused
               ? "border-[var(--chat-sage-mark)] shadow-[0_0_0_3px_var(--chat-composer-focus)]"
@@ -385,7 +378,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             value={message}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
-            onInput={handleInput}
+            onInput={fitToText}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             placeholder="Message Sage…"
@@ -403,8 +396,9 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             aria-expanded={paletteOpen}
             className={[
               "custom-scrollbar relative w-full resize-none border-0 bg-transparent text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)]",
-              // A phone gives the box the row's spare width and stops it growing at 6rem (four lines).
-              "max-md:min-w-16 max-md:flex-1 max-md:max-h-24",
+              // On a phone the box takes the row's spare width but never less than 8rem, so at large
+              // text the buttons wrap under it; it is one 2.75rem line tall and stops at 6rem (three lines).
+              "max-md:min-w-32 max-md:flex-1 max-md:max-h-24 max-md:min-h-11 max-md:px-3 max-md:py-2.5 max-md:scroll-mb-[5.5rem]",
               "focus:outline-none focus:ring-0 focus-visible:outline-none aria-disabled:cursor-not-allowed overflow-y-auto",
               // The fade is here and on the other buttons, not the composer, so Stop stays full strength.
               disabled ? "opacity-75" : "",
@@ -444,7 +438,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
               ].join(" ")}
               aria-label="Open Sage commands"
             >
-              <Command size={compact ? 16 : 17} weight="bold" />
+              <Command size={compact ? 16 : 17} weight="bold" className="max-md:hidden" />
+              <span aria-hidden="true" className="text-base font-semibold md:hidden">/</span>
               {!compact && <span className="max-md:hidden">Commands</span>}
             </button>
 

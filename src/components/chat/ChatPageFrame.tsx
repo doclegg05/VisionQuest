@@ -15,11 +15,15 @@ import PageIntro from "@/components/ui/PageIntro";
  *   box below grows into what is left. Each keeps its content's height as a
  *   minimum, so when the screen cannot hold the header, the conversation's
  *   minimum and the message box, <main> scrolls rather than cutting anything.
- * - The bottom padding is the safe area under the tab bar, so nothing sits
- *   under the home indicator on phones that have one.
+ *   The conversation's minimum is one row of starter chips (3.75rem with its
+ *   padding) when empty, and four lines of message text (4 x 1.75rem, plus
+ *   1rem of padding: 8rem) once it has messages (ChatWindow.tsx).
+ * - When chat opens, the message box area is scrolled to the bottom of the
+ *   screen (log-scroll.ts), so anything that gives way goes off the top: the
+ *   header first, then the conversation's older lines.
  *
- * A short screen (under 32rem tall, a phone held sideways) also keeps the
- * intro for screen readers only, so the message box is on screen there too.
+ * A short screen (under 32rem tall) also keeps the intro for screen readers
+ * only, on a desktop too, and then shows the phone note there as well.
  */
 interface ChatPageFrameProps {
   eyebrow: string;
@@ -34,13 +38,13 @@ export function ChatPageFrame({ eyebrow, title, description, phoneNote, children
   return (
     <div
       data-chat-page=""
-      className="page-shell page-shell-wide max-md:flex max-md:grow max-md:basis-0 max-md:flex-col max-md:pt-2! max-md:pb-[env(safe-area-inset-bottom)]!"
+      className="page-shell page-shell-wide max-md:flex max-md:grow max-md:basis-0 max-md:flex-col max-md:px-3! max-md:pt-2! max-md:pb-0!"
     >
       <div className="max-md:sr-only [@media(max-height:32rem)]:sr-only">
         <PageIntro eyebrow={eyebrow} title={title} description={description} />
       </div>
       {phoneNote && (
-        <p aria-hidden="true" className="mb-2 px-1 text-xs text-[var(--ink-muted)] md:hidden">
+        <p aria-hidden="true" className="mb-2 px-1 text-xs text-[var(--ink-muted)] md:hidden [@media(max-height:32rem)]:block">
           {phoneNote}
         </p>
       )}

@@ -31,6 +31,11 @@ export function CommandPalette({
   // Reset highlight when matches change
   const safeHighlightIndex = Math.min(highlightIndex, Math.max(0, matches.length - 1));
 
+  // Keep the keyboard highlight in view as it moves through a list longer than its box.
+  useEffect(() => {
+    if (open) listRef.current?.children[safeHighlightIndex]?.scrollIntoView({ block: "nearest" });
+  }, [open, safeHighlightIndex]);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -58,7 +63,8 @@ export function CommandPalette({
 
   return (
     <div
-      className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] shadow-[0_24px_64px_rgba(0,19,63,0.18)] backdrop-blur-md"
+      // On a phone the list sits in the page above the box, so the page scrolls and nothing is cut (SH3).
+      className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl border max-md:static max-md:mb-1 max-md:basis-full max-md:shadow-none border-[var(--border)] bg-[var(--surface-raised)] shadow-[0_24px_64px_rgba(0,19,63,0.18)] backdrop-blur-md"
       role="dialog"
       aria-label="Sage command palette"
     >

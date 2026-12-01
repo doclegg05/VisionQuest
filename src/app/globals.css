@@ -565,24 +565,45 @@ select.theme-input::placeholder {
  * scrolls while the browser toolbar shows or hides; when the content needs more room than that,
  * <main> scrolls instead of cutting anything off. body and .app-frame drop their 100vh floor
  * here, since 100vh is the tall viewport and would make the page scroll by the toolbar's height.
- * The instructor demo guide would take most of a phone screen above the chat, so it is not drawn
- * there; the same notes show on every other page.
+ *
+ * These rules are unlayered on purpose: `.app-main` here must beat the layouts' `min-h-screen`
+ * utility, which lives in Tailwind's utilities layer, and any unlayered rule beats a layered one.
+ * Moving `.app-main` or this block into a layer would bring the 100vh floor back.
+ *
+ * The instructor demo guide would take most of a phone screen above the chat, so it gives way to
+ * its one-line form (data-demo-note in the teacher layout) there; the full guide shows on every
+ * other page.
+ *
+ * A browser without :has() (Firefox before 121, Chrome before 105) keeps the normal scrolling
+ * page, and the conversation gets a fixed minimum so it is never squeezed to its padding.
  */
 @media (width < 48rem) {
-  body:has([data-chat-page]),
-  .app-frame:has([data-chat-page]) {
-    min-height: 100dvh;
+  @supports selector(:has(*)) {
+    body:has([data-chat-page]),
+    .app-frame:has([data-chat-page]) {
+      min-height: 100dvh;
+    }
+
+    .app-main:has([data-chat-page]) {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-height: 100dvh;
+    }
+
+    .app-main:has([data-chat-page]) > [data-demo-guide] {
+      display: none;
+    }
+
+    .app-main:has([data-chat-page]) > [data-demo-note] {
+      display: block;
+    }
   }
 
-  .app-main:has([data-chat-page]) {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    min-height: 100dvh;
-  }
-
-  .app-main:has([data-chat-page]) > [data-demo-guide] {
-    display: none;
+  @supports not selector(:has(*)) {
+    [data-chat-page] [role="log"] {
+      min-height: 20rem;
+    }
   }
 }
 

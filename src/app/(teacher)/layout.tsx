@@ -34,6 +34,12 @@ export default async function TeacherLayout({
               <p className="mt-2">Program-wide changes and account passwords are locked. Sage handles one reply at a time, so a busy demo may take over a minute. Please wait for your reply before sending again.</p>
             </aside>
           )}
+          {session.demoAccount === "instructor" && (
+            // The guide in one line, drawn only above the chat on a phone, where the full guide is not (globals.css).
+            <p data-demo-note="" className="hidden px-4 pt-2 text-xs text-[var(--ink-muted)]">
+              Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute.
+            </p>
+          )}
           {children}
         </main>
       </div>
