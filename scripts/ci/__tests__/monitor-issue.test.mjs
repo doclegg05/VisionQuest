@@ -41,18 +41,20 @@ function fakeClient(initialIssues = [], { defaultBranch = 'main' } = {}) {
     state: 'open',
     createdAt: iso(NOW - 30 * DAY),
     closedAt: null,
+    stateReason: null,
     comments: [],
     ...issue,
   }));
   const calls = [];
   let nextNumber = 100;
   const byNumber = (number) => issues.find((issue) => issue.number === number);
-  const view = ({ number, title, labels, createdAt, closedAt, comments }) => ({
+  const view = ({ number, title, labels, createdAt, closedAt, stateReason, comments }) => ({
     number,
     title,
     labels: [...labels],
     createdAt,
     closedAt,
+    stateReason: stateReason ?? null,
     commentCount: comments.length,
   });
   return {
@@ -60,7 +62,7 @@ function fakeClient(initialIssues = [], { defaultBranch = 'main' } = {}) {
     calls,
     async getDefaultBranch() {
       calls.push(['getDefaultBranch']);
-      return defaultBranch;
+      return defaultBranch ?? undefined;
     },
     async listOpenIssues() {
       calls.push(['listOpenIssues']);
@@ -94,11 +96,11 @@ function fakeClient(initialIssues = [], { defaultBranch = 'main' } = {}) {
     },
     async closeIssue(number) {
       calls.push(['closeIssue', number]);
-      Object.assign(byNumber(number), { state: 'closed', closedAt: iso(NOW) });
+      Object.assign(byNumber(number), { state: 'closed', closedAt: iso(NOW), stateReason: 'completed' });
     },
     async reopenIssue(number) {
       calls.push(['reopenIssue', number]);
-      Object.assign(byNumber(number), { state: 'open', closedAt: null });
+      Object.assign(byNumber(number), { state: 'open', closedAt: null, stateReason: null });
     },
   };
 }
@@ -359,6 +361,128 @@ test('missing token is a failure with a warning and a summary line', async () =>
   assert.equal(h.summary.length, 1);
 });
 
+test('flapping: a green run closes an issue with recent activity without a comment', async () => {
+  const client = fakeClient([
+    { number: 7, title: issueTitle('Sage uptime'), comments: [{ body: 'Still failing: x', createdAt: iso(NOW - 10 * 60 * 1000) }] },
+  ]);
+  const code = await run({ MONITOR_RESULTS: 'success' }, client);
+  assert.equal(code, 0);
+  assert.equal(client.issues[0].state, 'closed', 'the state change still happens');
+  assert.equal(client.issues[0].comments.length, 1, 'no new comment');
+});
+
+test('flapping: a red run reopens an issue with recent activity without a comment', async () => {
+  const client = fakeClient([
+    {
+      number: 7,
+      title: issueTitle('Sage uptime'),
+      state: 'closed',
+      closedAt: iso(NOW - 5 * 60 * 1000),
+      stateReason: 'completed',
+      comments: [{ body: 'Passing again: x', createdAt: iso(NOW - 5 * 60 * 1000) }],
+    },
+  ]);
+  await run({}, client);
+  assert.equal(client.issues.length, 1, 'no new issue');
+  assert.equal(client.issues[0].state, 'open', 'the state change still happens');
+  assert.equal(client.issues[0].comments.length, 1, 'no new comment');
+});
+
+test('flapping: alternating runs inside the window add no comments after the first', async () => {
+  const client = fakeClient();
+  for (const results of ['failure', 'success', 'failure', 'success', 'failure']) {
+    await run({ MONITOR_RESULTS: results }, client);
+  }
+  assert.equal(client.issues.length, 1);
+  assert.equal(client.issues[0].state, 'open');
+  assert.equal(client.issues[0].comments.length, 0, 'the issue body was the last word in the window');
+});
+
+test('a repository whose default branch cannot be read is a monitor failure', async () => {
+  const client = fakeClient([{ number: 7, title: issueTitle('Sage uptime') }], { defaultBranch: null });
+  const h = harness();
+  const code = await run({}, client, h);
+  assert.equal(code, 1);
+  assert.match(h.lines.join('\n'), /::warning::.*default branch/);
+  assert.equal(h.summary.length, 1);
+  assert.match(h.summary[0], /default branch/);
+  assert.deepEqual(writes(client), []);
+});
+
+test('a 404 on the repository through the real client is a monitor failure', async () => {
+  const client = realClient(async () => new Response('{"message":"Not Found"}', { status: 404 }));
+  const h = harness();
+  const code = await run({}, client, h);
+  assert.equal(code, 1);
+  assert.equal(h.summary.length, 1);
+  assert.ok(![...h.lines, ...h.summary].join('\n').includes('Not Found'), 'no response body');
+});
+
+test('an issue a person closed as not planned is not reopened and nothing new is opened', async () => {
+  const client = fakeClient([
+    { number: 5, title: issueTitle('Sage uptime'), state: 'closed', closedAt: iso(NOW - 3 * DAY), stateReason: 'completed' },
+    { number: 7, title: issueTitle('Sage uptime'), state: 'closed', closedAt: iso(NOW - DAY), stateReason: 'not_planned' },
+  ]);
+  const h = harness();
+  const code = await run({}, client, h);
+  assert.equal(code, 0);
+  assert.deepEqual(writes(client), []);
+  assert.equal(client.issues.length, 2);
+  assert.ok(client.issues.every((issue) => issue.state === 'closed'));
+  assert.equal(h.lines.filter((line) => /not planned/.test(line)).length, 1, 'one line says why');
+});
+
+test('a not-planned close older than a later completed close does not block the reopen', async () => {
+  const client = fakeClient([
+    { number: 5, title: issueTitle('Sage uptime'), state: 'closed', closedAt: iso(NOW - 3 * DAY), stateReason: 'not_planned' },
+    { number: 7, title: issueTitle('Sage uptime'), state: 'closed', closedAt: iso(NOW - DAY), stateReason: 'completed' },
+  ]);
+  await run({}, client);
+  assert.equal(client.issues.find((issue) => issue.number === 7).state, 'open');
+  assert.equal(client.issues.find((issue) => issue.number === 5).state, 'closed');
+});
+
+function fullPages(pagesFull) {
+  const pages = [];
+  const fetchImpl = async (url) => {
+    const page = Number(new URL(url).searchParams.get('page'));
+    pages.push(page);
+    const size = page <= pagesFull ? 100 : 3;
+    return Response.json(Array.from({ length: size }, (_, i) => ({ number: page * 1000 + i, title: `t${i}`, labels: [] })));
+  };
+  return { pages, fetchImpl };
+}
+
+test('the open-issue lookup warns when it reaches its page limit', async () => {
+  const { pages, fetchImpl } = fullPages(Infinity);
+  const h = harness();
+  const client = createGitHubClient({ token: FAKE_TOKEN, repository: 'owner/repo', fetchImpl, log: h.log });
+  const issues = await client.listOpenIssues();
+  assert.equal(issues.length, 1000);
+  assert.deepEqual(pages, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'stops at page 10');
+  assert.equal(h.lines.filter((line) => /::warning::.*may be incomplete/.test(line)).length, 1);
+});
+
+test('the open-issue lookup does not warn when the last page is partial', async () => {
+  const { pages, fetchImpl } = fullPages(9);
+  const h = harness();
+  const client = createGitHubClient({ token: FAKE_TOKEN, repository: 'owner/repo', fetchImpl, log: h.log });
+  await client.listOpenIssues();
+  assert.equal(pages.length, 10);
+  assert.deepEqual(h.lines, []);
+});
+
+test('main passes its log to the real client', async () => {
+  const { fetchImpl } = fullPages(Infinity);
+  const routed = async (url, init) =>
+    new URL(url).pathname === '/repos/owner/repo' ? Response.json({ default_branch: 'main' }) : fetchImpl(url, init);
+  const h = harness();
+  const env = baseEnv({ MONITOR_RESULTS: 'success' });
+  const code = await main({ env, log: h.log, writeSummary: h.writeSummary, now: NOW, fetchImpl: routed });
+  assert.equal(code, 0);
+  assert.ok(h.lines.some((line) => /may be incomplete/.test(line)));
+});
+
 test('decideOutcome reads the needs results', () => {
   assert.equal(decideOutcome('success'), 'green');
   assert.equal(decideOutcome('success,skipped'), 'green');
@@ -468,7 +592,7 @@ test('the real client builds the calls the monitor needs', async () => {
   });
 
   assert.deepEqual(await client.listOpenIssues(), [
-    { number: 3, title: 'x', labels: [MONITOR_LABEL], createdAt: 'c', closedAt: null, commentCount: 101 },
+    { number: 3, title: 'x', labels: [MONITOR_LABEL], createdAt: 'c', closedAt: null, stateReason: null, commentCount: 101 },
   ]);
   assert.equal(await client.newestCommentAt(3, 101), 'b');
   await client.listRecentlyClosedIssues('2026-11-24T12:00:00.000Z');
@@ -516,7 +640,7 @@ function jobPermissions(block) {
 }
 
 for (const [file, otherJobs] of Object.entries(WORKFLOWS)) {
-  test(`${file}: the monitor job waits on every job, runs on main only, and holds only what it needs`, () => {
+  test(`${file}: the monitor job waits on every job, runs on the default branch only, and holds only what it needs`, () => {
     const text = readFileSync(resolve(import.meta.dirname, '../../../.github/workflows', file), 'utf8');
     const jobs = jobBlocks(text);
     const monitor = jobs.monitor;
@@ -528,7 +652,7 @@ for (const [file, otherJobs] of Object.entries(WORKFLOWS)) {
 
     assert.match(
       monitor,
-      /if: always\(\) && github\.ref == 'refs\/heads\/main' && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\)/,
+      /if: always\(\) && \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'workflow_dispatch' && github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)\)\)$/m,
     );
     assert.match(monitor, /^ {4}continue-on-error: true$/m);
     assert.match(monitor, /^ {4}concurrency:\n {6}group: monitor-\$\{\{ github\.workflow \}\}\n {6}cancel-in-progress: false$/m);

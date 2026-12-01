@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Turns a scheduled workflow's result into one GitHub issue (MON1).
 //
-// Red run: comment on the open issue titled `Monitor red: <workflow>`, at
-// most once per MONITOR_COMMENT_MIN_HOURS (default 6). With no open issue,
-// reopen the newest one with that title closed in the last 7 days, or open a
-// new one labelled `monitor-red`. Green run: close the open issue with one
-// comment linking the passing run.
+// Red run: keep the issue titled `Monitor red: <workflow>` open. With no open
+// issue, reopen the newest one with that title closed in the last 7 days
+// (unless a person closed it as not planned, which stops the monitor), or
+// open a new one labelled `monitor-red`. Green run: close the open issue.
+// Each red or green run changes the state, but adds a comment linking the run
+// only when the issue's newest comment is older than
+// MONITOR_COMMENT_MIN_HOURS (default 6), so a flapping check stays quiet.
 //
 // The issue is found by its exact title. The label is for people and is put
 // back when it is missing; it is never the key.
@@ -15,7 +17,8 @@
 // identifier.
 //
 // It acts on `schedule` and `workflow_dispatch` runs of the repository's
-// default branch only. When it cannot do its job it prints a `::warning::`,
+// default branch only. When it cannot do its job (an API error or timeout, a
+// default branch it cannot read) it prints a `::warning::`,
 // writes one line to the step summary and exits 1. The workflow runs it in a
 // `continue-on-error` job, so the monitor shows failed while the run keeps
 // its own result.
@@ -25,7 +28,7 @@
 //   GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_API_URL, GITHUB_RUN_ID,
 //   GITHUB_WORKFLOW, GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_STEP_SUMMARY
 //   MONITOR_RESULTS            `${{ join(needs.*.result, ',') }}`
-//   MONITOR_COMMENT_MIN_HOURS  hours between "still failing" comments
+//   MONITOR_COMMENT_MIN_HOURS  hours between comments on one issue
 
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -64,6 +67,7 @@ function toIssue(raw) {
     labels: (raw.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name)),
     createdAt: raw.created_at,
     closedAt: raw.closed_at,
+    stateReason: raw.state_reason ?? null,
     commentCount: raw.comments,
   };
 }
@@ -102,13 +106,14 @@ function createRequester({ token, repository, apiUrl, fetchImpl, timeoutMs }) {
   };
 }
 
-async function listAllIssues(call, query) {
+async function listAllIssues(call, query, log) {
   const issues = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const batch = (await call('GET', `/issues?${query}&per_page=${PER_PAGE}&page=${page}`)) ?? [];
     issues.push(...batch.filter((issue) => !issue.pull_request).map(toIssue));
-    if (batch.length < PER_PAGE) break;
+    if (batch.length < PER_PAGE) return issues;
   }
+  log(`::warning::monitor-issue: read the limit of ${MAX_PAGES * PER_PAGE} issues, so the title lookup may be incomplete.`);
   return issues;
 }
 
@@ -119,17 +124,16 @@ export function createGitHubClient({
   apiUrl = 'https://api.github.com',
   fetchImpl = fetch,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  log = console.log,
 }) {
   const call = createRequester({ token, repository, apiUrl, fetchImpl, timeoutMs });
-  const listIssues = (query) => listAllIssues(call, query);
+  const listIssues = (query) => listAllIssues(call, query, log);
 
   return {
     async getDefaultBranch() {
       return (await call('GET', ''))?.default_branch;
     },
-    listOpenIssues() {
-      return listIssues('state=open');
-    },
+    listOpenIssues: () => listIssues('state=open'),
     listRecentlyClosedIssues(sinceIso) {
       return listIssues(`state=closed&sort=updated&direction=desc&since=${encodeURIComponent(sinceIso)}`);
     },
@@ -187,13 +191,18 @@ async function restoreLabel(ctx, issue) {
   });
 }
 
-async function commentIfQuiet(ctx, issue) {
+/**
+ * One comment per window per issue, whatever it says: "still failing",
+ * "failing again" and "passing again" all count, so a check that flaps every
+ * few minutes changes the issue's state each time but comments rarely.
+ */
+async function commentIfQuiet(ctx, issue, text) {
   const newest = (await ctx.client.newestCommentAt(issue.number, issue.commentCount)) ?? issue.createdAt;
   if (newest && ctx.now - Date.parse(newest) < ctx.commentWindowMs) {
-    return ctx.log(`monitor-issue: #${issue.number} had activity within the comment window, no comment added.`);
+    ctx.log(`monitor-issue: #${issue.number} had activity within the comment window, no comment added.`);
+    return;
   }
-  await ctx.client.createComment(issue.number, `Still failing: ${ctx.runUrl}`);
-  return ctx.log(`monitor-issue: commented on #${issue.number}, ${ctx.workflow} failed again.`);
+  await ctx.client.createComment(issue.number, `${text}: ${ctx.runUrl}`);
 }
 
 async function findRecentlyClosed(ctx) {
@@ -211,7 +220,7 @@ async function openNew(ctx) {
     '',
     `Run: ${ctx.runUrl}`,
     '',
-    'Later failed runs add a comment here. The next passing run closes this issue.',
+    'Later runs comment here at most once per comment window. The next passing run closes this issue.',
   ].join('\n');
   const created = await ctx.client.createIssue({ title: ctx.title, body, labels: labelled ? [MONITOR_LABEL] : [] });
   ctx.log(`monitor-issue: opened #${created.number} for ${ctx.workflow}.`);
@@ -220,12 +229,16 @@ async function openNew(ctx) {
 async function reportRed(ctx, open) {
   if (open) {
     await restoreLabel(ctx, open);
-    return commentIfQuiet(ctx, open);
+    await commentIfQuiet(ctx, open, 'Still failing');
+    return ctx.log(`monitor-issue: ${ctx.workflow} failed again, #${open.number} stays open.`);
   }
   const recent = await findRecentlyClosed(ctx);
   if (!recent) return openNew(ctx);
+  if (recent.stateReason === 'not_planned') {
+    return ctx.log(`monitor-issue: #${recent.number} was closed as not planned, so it stays closed and no issue is opened.`);
+  }
   await ctx.client.reopenIssue(recent.number);
-  await ctx.client.createComment(recent.number, `Failing again: ${ctx.runUrl}`);
+  await commentIfQuiet(ctx, recent, 'Failing again');
   await restoreLabel(ctx, recent);
   return ctx.log(`monitor-issue: reopened #${recent.number} for ${ctx.workflow}.`);
 }
@@ -236,7 +249,7 @@ async function report(ctx) {
     .sort((a, b) => a.number - b.number)[0];
   if (ctx.outcome === 'red') return reportRed(ctx, open);
   if (!open) return ctx.log(`monitor-issue: ${ctx.workflow} passed and has no open issue.`);
-  await ctx.client.createComment(open.number, `Passing again: ${ctx.runUrl}`);
+  await commentIfQuiet(ctx, open, 'Passing again');
   await ctx.client.closeIssue(open.number);
   return ctx.log(`monitor-issue: closed #${open.number}, ${ctx.workflow} passed.`);
 }
@@ -254,6 +267,10 @@ function appendSummary(env) {
   };
 }
 
+function clientOptions(env) {
+  return { token: env.GITHUB_TOKEN, repository: env.GITHUB_REPOSITORY, apiUrl: env.GITHUB_API_URL || undefined };
+}
+
 function skipReason(env, outcome) {
   if (!ACTED_ON_EVENTS.has(env.GITHUB_EVENT_NAME)) return `${env.GITHUB_EVENT_NAME || 'unknown'} event`;
   if (outcome === 'none') return 'no job succeeded or failed';
@@ -261,7 +278,7 @@ function skipReason(env, outcome) {
 }
 
 /** Returns 0 when it reported or had nothing to report, 1 when it could not do its job. */
-export async function main({ env = process.env, client, log = console.log, writeSummary, now = Date.now() } = {}) {
+export async function main({ env = process.env, client, log = console.log, writeSummary, now = Date.now(), fetchImpl } = {}) {
   const redact = makeRedactor(env.GITHUB_TOKEN);
   const summary = writeSummary ?? appendSummary(env);
   const fail = (reason) => {
@@ -284,10 +301,9 @@ export async function main({ env = process.env, client, log = console.log, write
     const missing = REQUIRED_ENV.find((name) => !env[name]);
     if (missing) return fail(`${missing} is not set`);
 
-    const github =
-      client ??
-      createGitHubClient({ token: env.GITHUB_TOKEN, repository: env.GITHUB_REPOSITORY, apiUrl: env.GITHUB_API_URL });
+    const github = client ?? createGitHubClient({ ...clientOptions(env), log, ...(fetchImpl ? { fetchImpl } : {}) });
     const defaultBranch = await github.getDefaultBranch();
+    if (!defaultBranch) return fail(`could not read the default branch of ${env.GITHUB_REPOSITORY}`);
     if (env.GITHUB_REF !== `refs/heads/${defaultBranch}`) {
       log(`monitor-issue: ${env.GITHUB_REF} is not the default branch, nothing to report.`);
       return 0;
