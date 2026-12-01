@@ -58,6 +58,27 @@ describe("loadStudentDashboard", () => {
     assert.deepEqual(loaded.support.orientationItems, [{ id: "item-1", label: "Sign the attendance policy" }]);
   });
 
+  it("takes a student whose only goal Sage wrote down to the waiting card (FS1)", async () => {
+    counter.useFixtures({
+      ...DASHBOARD_FIXTURES,
+      // Orientation and discovery are done; no planning goal, one proposed goal.
+      "progression.findUnique": { state: JSON.stringify({ ...createInitialState(), orientationComplete: true }) },
+      "goal.count": 0,
+      "goal.groupBy": [{ level: "monthly", status: "proposed", _count: { _all: 1 } }],
+    });
+    const loaded = await loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW);
+    assert.ok(loaded.support, "the advising region failed to load");
+    const { nextStep: step } = loaded.support;
+    assert.equal(step.currentStepKey, "goal");
+    assert.equal(step.waitingOnInstructor, true);
+    assert.equal(step.title, "Your instructor will check your goal");
+    assert.equal(step.actionLink, "/goals#goal-roadmap");
+    assert.equal(step.steps.find((s) => s.key === "learn")?.status, "locked");
+    // The poll, served from the kept signals, agrees with the page.
+    const polled = await loader.readStudentSupport(student(DASHBOARD_STUDENT_ID), NOW);
+    assert.deepEqual(polled.nextStep, step);
+  });
+
   it("refuses a staff session", async () => {
     await assert.rejects(loader.loadStudentDashboard({ id: DASHBOARD_STUDENT_ID, role: "teacher" }), /student's own session/);
     await assert.rejects(loader.readStudentSupport({ id: DASHBOARD_STUDENT_ID, role: "teacher" }), /student's own session/);

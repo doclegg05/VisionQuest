@@ -59,11 +59,23 @@ before(async () => {
 });
 
 function readiness(): StudentReadinessData {
+  const part = (label: string) => ({ score: 0, max: 0, label });
   return {
     state: { ...createInitialState(), orientationComplete: true },
-    bhagCompleted: false,
+    readiness: {
+      score: 0,
+      breakdown: {
+        orientation: part("Orientation"),
+        goalPlanning: part("Goal planning"),
+        bhagAchieved: part("Big goal"),
+        certifications: part("Certifications"),
+        portfolio: part("Portfolio"),
+        consistency: part("Consistency"),
+      },
+    },
     orientationProgress: { completed: 0, total: 0 },
-  } as unknown as StudentReadinessData;
+    bhagCompleted: false,
+  };
 }
 
 describe("the next step's goal counts", () => {
@@ -73,6 +85,27 @@ describe("the next step's goal counts", () => {
       monthlyGoalCount: 3,
       proposedGoalCount: 4,
     });
+  });
+
+  it("counts nothing from an empty read", () => {
+    assert.deepEqual(nextStep.goalCountsFromGroups([]), { goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0 });
+  });
+
+  it("ignores a status that is neither planning nor proposed", () => {
+    const rows = [
+      { level: "monthly", status: "abandoned", _count: { _all: 5 } },
+      { level: "monthly", status: "something-new", _count: { _all: 2 } },
+      { level: "monthly", status: "active", _count: { _all: 1 } },
+    ];
+    assert.deepEqual(nextStep.goalCountsFromGroups(rows), { goalCount: 1, monthlyGoalCount: 1, proposedGoalCount: 0 });
+  });
+
+  it("counts a planning goal at an unexpected level as planning but not monthly", () => {
+    const rows = [
+      { level: "quarterly", status: "active", _count: { _all: 2 } },
+      { level: "quarterly", status: "proposed", _count: { _all: 1 } },
+    ];
+    assert.deepEqual(nextStep.goalCountsFromGroups(rows), { goalCount: 2, monthlyGoalCount: 0, proposedGoalCount: 1 });
   });
 
   it("reads the planning statuses plus proposed, for this student only, grouped by level and status", () => {

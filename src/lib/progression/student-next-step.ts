@@ -28,6 +28,12 @@ export interface PathStep {
   label: string;
   status: PathStepStatus;
   description: string;
+  /**
+   * Set on the Goal step only while it waits on the instructor (see
+   * `StudentNextStepResult.waitingOnInstructor`). Carried on the step too, so a
+   * card that is given only the steps can still show the waiting state.
+   */
+  waitingOnInstructor?: true;
 }
 
 export interface StudentNextStepResult {
@@ -38,6 +44,12 @@ export interface StudentNextStepResult {
   actionLabel: string;
   actionLink: string;
   steps: PathStep[];
+  /**
+   * True only when the Goal step is current and every goal the student has is
+   * one Sage wrote down: the next move is the instructor's, not the student's.
+   * The card then shows a waiting state instead of a task.
+   */
+  waitingOnInstructor: boolean;
 }
 
 export interface StudentNextStepSignals {
@@ -73,7 +85,7 @@ export interface StudentNextStepSignals {
   /**
    * Planning-status goals that are Sage proposals still awaiting instructor
    * confirmation (sourceMessageId set, never confirmed). When every planning
-   * goal is one of these, the next-step surfaces "confirm with your coach"
+   * goal is one of these, the next-step surfaces "confirm with your instructor"
    * instead of silently advancing. Phase gating (hasGoals) is unchanged.
    */
   sageProposedUnconfirmedGoalCount: number;
@@ -86,7 +98,7 @@ export interface StudentNextStepSignals {
   proposedGoalCount: number;
   /**
    * Assistant turns across the student's discovery-stage conversations.
-   * Used only to surface a "ask your coach to review" nudge when discovery
+   * Used only to surface an "ask your instructor to review" nudge when discovery
    * never completes despite a long-running conversation.
    */
   discoveryAssistantTurnCount: number;
@@ -95,14 +107,44 @@ export interface StudentNextStepSignals {
 /**
  * Assistant turns in discovery-stage conversations after which an incomplete
  * discovery is treated as stalled and the student is nudged to ask their
- * coach for a manual review.
+ * instructor for a manual review.
  */
 export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
 
-const GOAL_AWAITING_INSTRUCTOR = "Your instructor will check your goal";
+/**
+ * What the instructor does with a goal Sage wrote down. One constant, so the
+ * card title and the Goal step text always use the same verb (the owner may
+ * change "check" to "look over" later).
+ */
+const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
+
+/** The goal list's anchor on the Goals page (GoalsPageClient's "My Goal Roadmap"). */
+const GOAL_LIST_LINK = "/goals#goal-roadmap";
+
+interface WaitingCopy {
+  title: string;
+  description: string;
+  whyItMatters: string;
+  actionLabel: string;
+}
+
+/** The waiting state's words, singular or plural from the proposed-goal count. */
+function waitingOnInstructorCopy(proposedGoalCount: number): WaitingCopy {
+  const one = proposedGoalCount === 1;
+  const goals = one ? "goal" : "goals";
+  const them = one ? "it" : "them";
+  return {
+    title: `${INSTRUCTOR_GOAL_REVIEW} your ${goals}`,
+    description:
+      `Sage wrote down your ${goals}. Your instructor will look at ${them} and talk with you about ${them}. ` +
+      "You don't need to do anything else now.",
+    whyItMatters: `Your instructor helps make sure your ${goals} ${one ? "fits" : "fit"} the job you want.`,
+    actionLabel: one ? "See My Goal" : "See My Goals",
+  };
+}
 
 const DISCOVERY_STALL_NUDGE =
-  "Been chatting for a while? Ask your coach to review your discovery and mark it complete.";
+  "Been chatting for a while? Ask your instructor to review your discovery and mark it complete.";
 
 function buildStep(
   key: PathStepKey,
@@ -207,26 +249,22 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     if (signals.discoveryAssistantTurnCount >= DISCOVERY_STALL_ASSISTANT_TURNS) {
       // The discovery conversation has run long without completing —
       // usually the automatic extractor never fired. Keep chatting as the
-      // primary action, but tell the student a coach can unblock them.
+      // primary action, but tell the student an instructor can unblock them.
       description = `${description} ${DISCOVERY_STALL_NUDGE}`;
     }
   } else if (interceptForGoalConfirmation) {
     currentStepKey = "goal";
-    title = "Confirm this goal with your coach";
+    title = "Confirm this goal with your instructor";
     description =
       "Sage suggested your current goals. Ask your instructor to look them over and confirm they fit your plan.";
     whyItMatters =
-      "A quick check-in makes your plan official and keeps you and your coach working toward the same target.";
+      "A quick check-in makes your plan official. It keeps you and your instructor working toward the same target.";
     actionLabel = "Review My Goals";
     actionLink = "/goals";
   } else if (goalWaitsForInstructor) {
     currentStepKey = "goal";
-    title = GOAL_AWAITING_INSTRUCTOR;
-    description = "Sage wrote down your goal. Your instructor will look at it and talk with you about it.";
-    whyItMatters =
-      "When your instructor checks your goal, you both work toward the same job.";
-    actionLabel = "See My Goal";
-    actionLink = "/goals";
+    ({ title, description, whyItMatters, actionLabel } = waitingOnInstructorCopy(signals.proposedGoalCount));
+    actionLink = GOAL_LIST_LINK;
   } else if (!hasGoals) {
     currentStepKey = "goal";
     title = "Set and confirm your goals";
@@ -297,7 +335,9 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   const steps: PathStep[] = [
     buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
     buildStep("discover", "Discover", discoverStatus, "Explore career paths"),
-    buildStep("goal", "Goal", goalStatus, goalWaitsForInstructor ? GOAL_AWAITING_INSTRUCTOR : "Set career focus"),
+    goalWaitsForInstructor
+      ? { ...buildStep("goal", "Goal", goalStatus, waitingOnInstructorCopy(signals.proposedGoalCount).title), waitingOnInstructor: true }
+      : buildStep("goal", "Goal", goalStatus, "Set career focus"),
     buildStep("learn", "Learn", learnStatus, "Build skills"),
     buildStep("prove", "Prove", proveStatus, "Collect proof"),
     buildStep("prepare", "Prepare", prepareStatus, "Ready your resume"),
@@ -313,6 +353,7 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     actionLabel,
     actionLink,
     steps,
+    waitingOnInstructor: goalWaitsForInstructor,
   };
 }
 
