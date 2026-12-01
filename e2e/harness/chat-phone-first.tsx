@@ -7,8 +7,9 @@
  * StarterChips and the conversation list, DemoAccountProvider and DemoPrivacyNotice, and each
  * role's <main> classes, copied from its layout (chat-phone-first.test.tsx fails if they drift).
  * Stand-ins: the server (fetch below answers every request and records it), each chat page's
- * server component (its intro copy is repeated here) and the teacher layout's demo guide, whose
- * markup is repeated here with the same data-demo-guide marker.
+ * server component (its intro copy is repeated here) and the teacher layout's demo guide and its
+ * one-line note, whose markup is repeated here with the same data-demo-guide and data-demo-note
+ * markers (chat-phone-first.test.tsx checks the note's words).
  *
  * Query: `role` (student, teacher, admin, coordinator), `path`, `demo` (student or instructor)
  * and `messages` (how many messages the open conversation already has).
@@ -105,6 +106,11 @@ createRoot(document.getElementById("root")!).render(
           <p>This is a shared demo with made-up students. Start with Students, open a record, then try Sage. Other visitors can see demo notes and chats. Use made-up details only.</p>
           <p className="mt-2">Program-wide changes and account passwords are locked. Sage handles one reply at a time, so a busy demo may take over a minute. Please wait for your reply before sending again.</p>
         </aside>
+      )}
+      {demo === "instructor" && (
+        <p data-demo-note="" className="hidden px-4 pt-2 text-xs text-[var(--ink-muted)]">
+          Demo: other visitors can see these chats. Use made-up details only. A reply can take over a minute.
+        </p>
       )}
       <ChatPageFrame {...PAGES[role]}>
         <ChatWindow role={role} />
