@@ -21,6 +21,12 @@
  *
  * A red case here is the finding, not a broken test: DB2 fixes the app code.
  *
+ * DB2 adds the row-level-security cases: inside a callback the statements
+ * share one connection and the signed-in student's context, another student's
+ * row stays out of reach, no context outlives its transaction, a callback
+ * with no context is refused, and the converted array-form write and a
+ * twenty-row change roll back whole.
+ *
  * Prerequisites (auto-skipped when missing):
  *   - DATABASE_URL points at a migrated, NON-PRODUCTION Postgres on this
  *     machine, as a role that may create roles (the CI service's postgres).
@@ -44,6 +50,14 @@ const LOGIN_ROLE = "vq_db1_txn_test";
 const ROW_TYPE = "db1-transaction-test";
 /** How long the first lock holder keeps its work running, in ms. */
 const HOLD_MS = 750;
+/** CareerCampaign.targetClusters marker that makes the test trigger refuse an update. */
+const REFUSE_MARKER = "db2-refuse-update";
+/** Postgres refusing a write under row-level security. */
+const RLS_REFUSED = /violates row-level security|42501/;
+/** The test trigger's refusal, raised on the second write of recordCampaignStep. */
+const TRIGGER_REFUSAL = /db2-trigger-refusal/;
+/** How many tasks the twenty-row rollback case changes. */
+const TASK_COUNT = 20;
 
 /** The error each rollback case throws, so a different failure cannot pass for it. */
 class IntendedRollback extends Error {
@@ -62,6 +76,17 @@ function isLocalDatabase(databaseUrl: string): boolean {
     return false;
   }
 }
+
+/**
+ * A plain Error whose message matches. Prisma's own errors quote the calling
+ * source lines, which can contain the pattern text, so only an error the app
+ * code threw itself may pass.
+ */
+const guardError = (pattern: RegExp) => (error: unknown): boolean =>
+  error instanceof Error && Object.getPrototypeOf(error) === Error.prototype && pattern.test(error.message);
+
+/** Any error whose text matches: Postgres and trigger refusals arrive wrapped by Prisma. */
+const errorText = (pattern: RegExp) => (error: unknown): boolean => pattern.test(String(error));
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -111,11 +136,17 @@ if (!SHOULD_RUN) {
     let appClientLoaded = false;
     let roleCreated = false;
     let studentRowId = "";
+    let otherRowId = "";
+    let otherNotificationId = "";
+    let campaignId = "";
+    let taskIds: string[] = [];
+    let triggerCreated = false;
     let prisma: typeof import("./db").prisma;
     let prismaAdmin: typeof import("./db").prismaAdmin;
     let withAppTransaction: typeof import("./db").withAppTransaction;
     let withRlsContext: typeof import("./rls-context").withRlsContext;
     let withSubjectLock: typeof import("./sage/memory/store").withSubjectLock;
+    let recordCampaignStep: typeof import("./sage/campaign/record-campaign-step").recordCampaignStep;
 
     const outside = (): PrismaClient => {
       if (!setup) throw new Error("The setup client is not connected.");
@@ -123,6 +154,14 @@ if (!SHOULD_RUN) {
     };
     const asStudent = <T>(fn: () => Promise<T>): Promise<T> =>
       withRlsContext({ userId: studentRowId, role: "student", studentId: studentRowId }, fn);
+    const asOther = <T>(fn: () => Promise<T>): Promise<T> =>
+      withRlsContext({ userId: otherRowId, role: "student", studentId: otherRowId }, fn);
+    /** The app connection's current user setting, read inside the given scope. */
+    const currentUserSetting = async (): Promise<string | null> => {
+      const [row] = await prisma.$queryRaw<Array<{ userId: string | null }>>`
+        SELECT current_setting('app.current_user_id', true) AS "userId"`;
+      return row.userId;
+    };
     /** Rows with this title, read on the postgres role from outside any app transaction. */
     const committedRows = (title: string) =>
       outside().notification.count({ where: { type: ROW_TYPE, title } });
@@ -147,6 +186,7 @@ if (!SHOULD_RUN) {
         select: { id: true },
       });
       studentRowId = student.id;
+      await seedDb2Rows(setup);
 
       const appUrl = new URL(setupUrl);
       appUrl.username = LOGIN_ROLE;
@@ -160,7 +200,48 @@ if (!SHOULD_RUN) {
       appClientLoaded = true;
       ({ withRlsContext } = await import("./rls-context"));
       ({ withSubjectLock } = await import("./sage/memory/store"));
+      ({ recordCampaignStep } = await import("./sage/campaign/record-campaign-step"));
     });
+
+    /** A second student with one notification, twenty tasks, and a campaign whose update the trigger refuses. */
+    async function seedDb2Rows(db: PrismaClient): Promise<void> {
+      const other = await db.student.create({
+        data: { studentId: `db2-other-${run}`, displayName: "Other Student", role: "student", passwordHash: "x" },
+        select: { id: true },
+      });
+      otherRowId = other.id;
+      const note = await db.notification.create({
+        data: { studentId: otherRowId, type: ROW_TYPE, title: `other-${run}` },
+        select: { id: true },
+      });
+      otherNotificationId = note.id;
+      await db.studentTask.createMany({
+        data: Array.from({ length: TASK_COUNT }, (_, i) => ({
+          studentId: studentRowId,
+          createdById: studentRowId,
+          title: `db2-task-${run}-${i}`,
+        })),
+      });
+      const tasks = await db.studentTask.findMany({ where: { studentId: studentRowId }, select: { id: true } });
+      taskIds = tasks.map((task) => task.id);
+      const campaign = await db.careerCampaign.create({
+        data: { studentId: studentRowId, targetClusters: [REFUSE_MARKER] },
+        select: { id: true },
+      });
+      campaignId = campaign.id;
+      await db.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION visionquest.db2_refuse_campaign_update() RETURNS trigger AS $fn$
+        BEGIN
+          IF NEW."targetClusters" @> ARRAY['${REFUSE_MARKER}'] THEN
+            RAISE EXCEPTION 'db2-trigger-refusal';
+          END IF;
+          RETURN NEW;
+        END $fn$ LANGUAGE plpgsql`);
+      await db.$executeRawUnsafe(`
+        CREATE TRIGGER db2_refuse_campaign_update BEFORE UPDATE ON visionquest."CareerCampaign"
+        FOR EACH ROW EXECUTE FUNCTION visionquest.db2_refuse_campaign_update()`);
+      triggerCreated = true;
+    }
 
     after(async () => {
       const failures: unknown[] = [];
@@ -174,7 +255,12 @@ if (!SHOULD_RUN) {
       if (setup) {
         const db = setup;
         await attempt(() => db.notification.deleteMany({ where: { type: ROW_TYPE } }));
+        if (triggerCreated) {
+          await attempt(() => db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS db2_refuse_campaign_update ON visionquest."CareerCampaign"`));
+          await attempt(() => db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS visionquest.db2_refuse_campaign_update()`));
+        }
         if (studentRowId) await attempt(() => db.student.delete({ where: { id: studentRowId } }));
+        if (otherRowId) await attempt(() => db.student.delete({ where: { id: otherRowId } }));
       }
       if (appClientLoaded) {
         await attempt(() => prisma.$disconnect());
@@ -192,12 +278,15 @@ if (!SHOULD_RUN) {
     });
 
     it("the app client runs as vq_app without RLS bypass, with strict context injection", async () => {
-      const [who] = await asStudent(() =>
-        prisma.$queryRaw<Array<{ role: string; bypass: boolean; userId: string }>>`
+      // Await inside the scope: a Prisma promise is lazy, so one awaited
+      // outside would run with no RLS context.
+      const [who] = await asStudent(async () => {
+        const rows = await prisma.$queryRaw<Array<{ role: string; bypass: boolean; userId: string }>>`
           SELECT current_user::text AS role,
                  (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS bypass,
-                 current_setting('app.current_user_id', true) AS "userId"`,
-      );
+                 current_setting('app.current_user_id', true) AS "userId"`;
+        return rows;
+      });
       assert.equal(who.role, "vq_app");
       assert.equal(who.bypass, false);
       assert.equal(who.userId, studentRowId, "the student RLS context reached the connection");
@@ -277,6 +366,147 @@ if (!SHOULD_RUN) {
         ["a:enter", "a:exit", "b:enter", "b:exit"],
         "the second caller's work started while the first one still held the subject",
       );
+    });
+
+    it("case 3, exact: while the first caller holds the subject lock, another connection cannot take it", async () => {
+      const subject = `db2-subject-${run}`;
+      const tryLock = () =>
+        outside().$transaction(async (t) => {
+          const [row] = await t.$queryRaw<Array<{ got: boolean }>>`
+            SELECT pg_try_advisory_xact_lock(hashtext(${subject})::bigint) AS got`;
+          return row.got;
+        });
+      const whileHeld = await asStudent(() => withSubjectLock(subject, () => tryLock()));
+      assert.equal(whileHeld, false, "a second connection took the lock while the first caller held it");
+      assert.equal(await tryLock(), true, "the lock is free once the first caller's transaction ends");
+    });
+
+    it("inside the callback, statements share one connection, one transaction and the student's context", async () => {
+      type Probe = { pid: number; txid: string; userId: string | null; role: string | null };
+      const [first, second] = await asStudent(() =>
+        prisma.$transaction(async (tx) => {
+          const probe = () => tx.$queryRaw<Probe[]>`
+            SELECT pg_backend_pid() AS pid, txid_current()::text AS txid,
+                   current_setting('app.current_user_id', true) AS "userId",
+                   current_setting('app.current_role', true) AS role`;
+          const [a] = await probe();
+          await tx.notification.create({ data: rowData(`same-connection-${run}`), select: { id: true } });
+          const [b] = await probe();
+          return [a, b];
+        }),
+      );
+      assert.equal(first.pid, second.pid, "the two statements ran on different connections");
+      assert.equal(first.txid, second.txid, "the two statements ran in different transactions");
+      assert.equal(first.userId, studentRowId);
+      assert.equal(first.role, "student");
+    });
+
+    it("inside the callback, another student's row can be neither read nor written", async () => {
+      const seen = await asStudent(() =>
+        prisma.$transaction(async (tx) => {
+          const rows = await tx.notification.findMany({ where: { id: otherNotificationId }, select: { id: true } });
+          const updated = await tx.notification.updateMany({
+            where: { id: otherNotificationId },
+            data: { title: `taken-${run}` },
+          });
+          return { read: rows.length, updated: updated.count };
+        }),
+      );
+      assert.deepEqual(seen, { read: 0, updated: 0 });
+      await assert.rejects(
+        () =>
+          asStudent(() =>
+            prisma.$transaction(async (tx) => {
+              await tx.notification.createMany({
+                data: [{ studentId: otherRowId, type: ROW_TYPE, title: `foreign-${run}` }],
+              });
+            }),
+          ),
+        errorText(RLS_REFUSED),
+      );
+      assert.equal(await committedRows(`foreign-${run}`), 0);
+      const other = await outside().notification.findUnique({ where: { id: otherNotificationId }, select: { title: true } });
+      assert.equal(other?.title, `other-${run}`);
+    });
+
+    it("no RLS context outlives its transaction on the pooled connections", async () => {
+      await Promise.all(
+        Array.from({ length: 5 }, () =>
+          asStudent(() => prisma.$transaction(async (tx) => tx.$queryRaw`SELECT 1`)),
+        ),
+      );
+      const asOtherSeen = await Promise.all(Array.from({ length: 10 }, () => asOther(currentUserSetting)));
+      assert.deepEqual([...new Set(asOtherSeen)], [otherRowId], "a later query for another student saw a different context");
+      const inOtherTransaction = await asOther(() =>
+        prisma.$transaction(async (tx) => {
+          const [row] = await tx.$queryRaw<Array<{ userId: string | null }>>`
+            SELECT current_setting('app.current_user_id', true) AS "userId"`;
+          return row.userId;
+        }),
+      );
+      assert.equal(inOtherTransaction, otherRowId);
+
+      // With injection off for a moment, the app pool's connections run bare:
+      // any context still on one would show here.
+      process.env.RLS_CONTEXT_INJECTION = "false";
+      try {
+        const bare = await Promise.all(Array.from({ length: 10 }, currentUserSetting));
+        assert.ok(bare.every((value) => value === null || value === ""), `a pooled connection kept a context: ${bare.length}`);
+      } finally {
+        process.env.RLS_CONTEXT_INJECTION = "true";
+      }
+    });
+
+    it("a callback with no RLS context throws under strict mode and never runs", async () => {
+      let ran = false;
+      await assert.rejects(
+        () =>
+          prisma.$transaction(async () => {
+            ran = true;
+          }),
+        guardError(/no RLS context/),
+      );
+      assert.equal(ran, false);
+    });
+
+    it("the global client used inside an open callback transaction throws under strict mode", async () => {
+      await assert.rejects(
+        () => asStudent(() => prisma.$transaction(async () => prisma.notification.count({ where: { type: ROW_TYPE } }))),
+        guardError(/inside an open app transaction/),
+      );
+    });
+
+    it("a converted array-form write rolls back as a whole", async () => {
+      await assert.rejects(
+        () =>
+          asStudent(() =>
+            recordCampaignStep(campaignId, {
+              nextStage: "prep",
+              proposedActions: [],
+              stepToLog: { stage: "discover", proposedActions: [] },
+            }),
+          ),
+        errorText(TRIGGER_REFUSAL),
+      );
+      assert.equal(await outside().campaignStep.count({ where: { campaignId } }), 0, "the step committed without the campaign update");
+    });
+
+    it("twenty tasks changed in one transaction with a forced failure leaves none changed", async () => {
+      assert.equal(taskIds.length, TASK_COUNT);
+      await assert.rejects(
+        () =>
+          asStudent(() =>
+            prisma.$transaction(async (tx) => {
+              for (const id of taskIds) {
+                await tx.studentTask.update({ where: { id }, data: { status: "completed", title: `changed-${run}` } });
+              }
+              throw new IntendedRollback();
+            }),
+          ),
+        IntendedRollback,
+      );
+      const changed = await outside().studentTask.count({ where: { id: { in: taskIds }, title: `changed-${run}` } });
+      assert.equal(changed, 0, "some task changes committed on their own");
     });
   });
 }

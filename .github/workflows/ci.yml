@@ -294,7 +294,7 @@ jobs:
         # withAppTransaction and withSubjectLock hold as one transaction. A red
         # case here is the finding DB2 fixes; do not skip it to go green. Same
         # hermetic Postgres as the steps above.
-        run: node scripts/ci/check-db-suite.mjs --min 7 -- npm run test:dbtransactions
+        run: node scripts/ci/check-db-suite.mjs --min 15 -- npm run test:dbtransactions
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
