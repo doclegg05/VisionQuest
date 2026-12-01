@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createInitialState } from "./engine";
+import { readinessFromFacts } from "./fetch-readiness-data";
 import {
   DISCOVERY_STALL_ASSISTANT_TURNS,
+  nextStepFromFacts,
   nextStepShortLabel,
   resolveStudentNextStep,
   type StudentNextStepSignals,
@@ -17,6 +19,7 @@ function makeSignals(
   return {
     state: createInitialState(),
     orientationComplete: true,
+    orientationCounts: { completed: 8, pending: 0, total: 8 },
     bhagCompleted: false,
     hasCompletedDiscovery: false,
     goalCount: 0,
@@ -467,4 +470,167 @@ test("an instructor follow-up still wins the link when there is no jobs nudge", 
   );
 
   assert.equal(result.actionLink, "/appointments");
+});
+
+// FS7: when every orientation item is done or waiting on the instructor, the
+// Orientation step waits on the instructor, with FS1's waiting state. Each
+// neighbouring state is pinned, and in each the flag on the result and the
+// flag on the step agree, on one step at most.
+function waitingSteps(result: ReturnType<typeof resolveStudentNextStep>) {
+  return result.steps.filter((step) => step.waitingOnInstructor).map((step) => step.key);
+}
+
+function assertFlagsAgree(result: ReturnType<typeof resolveStudentNextStep>) {
+  const flagged = waitingSteps(result);
+  assert.ok(flagged.length <= 1, `at most one step waits, got ${flagged.join(", ")}`);
+  assert.equal(result.waitingOnInstructor, flagged.length === 1);
+  if (flagged.length === 1) assert.equal(flagged[0], result.currentStepKey);
+}
+
+const ORIENTATION_WAITING_TITLE = "Your instructor will check your orientation";
+
+test("orientation: items the student can still do keep the ordinary orientation step", () => {
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: false,
+    orientationCounts: { completed: 3, pending: 0, total: 8 },
+  }));
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.title, "Finish your orientation checklist");
+  assert.equal(result.waitingOnInstructor, false);
+  assertFlagsAgree(result);
+});
+
+test("orientation: one student item left beside pending ones is still the student's to do", () => {
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: false,
+    orientationCounts: { completed: 5, pending: 2, total: 8 },
+  }));
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.title, "Finish your orientation checklist");
+  assert.equal(result.waitingOnInstructor, false);
+  assertFlagsAgree(result);
+});
+
+test("orientation: every item done or pending waits on the instructor", () => {
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: false,
+    orientationCounts: { completed: 6, pending: 2, total: 8 },
+  }));
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(result.title, ORIENTATION_WAITING_TITLE);
+  assert.equal(
+    result.description,
+    "You did your part. Your instructor will check the steps you finished. You don't need to do anything else now.",
+  );
+  assert.equal(result.whyItMatters, "When your instructor is done, you can start your next step: talking with Sage about jobs you like.");
+  assert.equal(result.actionLabel, "See what you sent");
+  assert.equal(result.actionLink, "/orientation");
+  assert.equal(result.waitingGoalSection, null);
+  const step = result.steps.find((s) => s.key === "orientation");
+  assert.equal(step?.waitingOnInstructor, true);
+  assert.equal(step?.description, ORIENTATION_WAITING_TITLE);
+  assert.equal(step?.status, "active");
+  assert.equal(nextStepShortLabel(result), "Orientation");
+  assertFlagsAgree(result);
+});
+
+test("orientation: every item pending and none completed also waits", () => {
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: false,
+    orientationCounts: { completed: 0, pending: 8, total: 8 },
+  }));
+  assert.equal(result.waitingOnInstructor, true);
+  assertFlagsAgree(result);
+});
+
+test("orientation: nothing pending and every item complete does not wait", () => {
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: true,
+    orientationCounts: { completed: 8, pending: 0, total: 8 },
+  }));
+  assert.equal(result.currentStepKey, "discover");
+  assert.equal(result.waitingOnInstructor, false);
+  assertFlagsAgree(result);
+});
+
+test("orientation: a complete orientation never waits, even with items still pending", () => {
+  // The persisted flag is set once every REQUIRED item is complete; an
+  // optional item can still sit pending after that.
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: true,
+    orientationCounts: { completed: 7, pending: 1, total: 8 },
+  }));
+  assert.equal(result.currentStepKey, "discover");
+  assert.equal(result.waitingOnInstructor, false);
+  assert.equal(result.steps.find((s) => s.key === "orientation")?.waitingOnInstructor, undefined);
+  assertFlagsAgree(result);
+});
+
+test("orientation: FS1's goal waiting state is unchanged and only the Goal step carries the flag", () => {
+  const result = resolveStudentNextStep(makeSignals({
+    orientationComplete: true,
+    orientationCounts: { completed: 8, pending: 0, total: 8 },
+    hasCompletedDiscovery: true,
+    proposedGoalCount: 1,
+    proposedGoalSection: "roadmap",
+  }));
+  assert.equal(result.currentStepKey, "goal");
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(result.title, "Your instructor will check your goal");
+  assert.equal(result.actionLabel, "See My Goal");
+  assert.equal(result.actionLink, "/goals#goal-roadmap");
+  assert.equal(result.waitingGoalSection, "roadmap");
+  assert.deepEqual(waitingSteps(result), ["goal"]);
+  assertFlagsAgree(result);
+});
+
+test("orientation: the waiting state reaches the next step from the readiness read", () => {
+  const readinessData = readinessFromFacts({
+    progressionState: null,
+    orientationCompletedCount: 6,
+    orientationAwaitingCheckCount: 2,
+    orientationTotalCount: 8,
+    bhagCompleted: false,
+    certificationsEarned: 0,
+    portfolioItemCount: 0,
+    hasResume: false,
+    portfolioShared: false,
+  });
+  const result = nextStepFromFacts(readinessData, {
+    careerDiscoveryComplete: false, goalCount: 0, monthlyGoalCount: 0, sageProposedUnconfirmedGoalCount: 0,
+    proposedGoalCount: 0, proposedGoalSection: null, discoveryAssistantTurnCount: 0, completedMilestoneCount: 0,
+    savedJobCount: 0, applicationCount: 0, openAlertCount: 0, jobsReadyAlertCount: 0, openTaskCount: 0,
+  });
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(result.title, ORIENTATION_WAITING_TITLE);
+  assertFlagsAgree(result);
+});
+
+// The saved flag is set once every REQUIRED item is complete
+// (src/app/api/orientation/complete/route.ts); the next step counts every item.
+// When that save has not happened yet and only an optional item is pending,
+// the student is told the instructor's check is next. Pinned as today's
+// behaviour; whether an optional item should count is an owner question.
+test("today: saved flag false, every required item done, only an optional item pending reads as waiting on the instructor", () => {
+  const readinessData = readinessFromFacts({
+    progressionState: null,
+    orientationCompletedCount: 7,
+    orientationAwaitingCheckCount: 1,
+    orientationTotalCount: 8,
+    bhagCompleted: false,
+    certificationsEarned: 0,
+    portfolioItemCount: 0,
+    hasResume: false,
+    portfolioShared: false,
+  });
+  const result = nextStepFromFacts(readinessData, {
+    careerDiscoveryComplete: false, goalCount: 0, monthlyGoalCount: 0, sageProposedUnconfirmedGoalCount: 0,
+    proposedGoalCount: 0, proposedGoalSection: null, discoveryAssistantTurnCount: 0, completedMilestoneCount: 0,
+    savedJobCount: 0, applicationCount: 0, openAlertCount: 0, jobsReadyAlertCount: 0, openTaskCount: 0,
+  });
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(result.title, ORIENTATION_WAITING_TITLE);
 });

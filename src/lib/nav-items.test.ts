@@ -42,8 +42,46 @@ describe("STUDENT_NAV_ITEMS", () => {
     assert.ok(after.includes("/orientation"));
   });
 
-  it("does not expose orientation after completion because it is not a primary nav item", () => {
-    const visible = getVisibleNavItems(1);
-    assert.ok(!visible.some((item) => item.href === "/orientation"));
+  it("leaves Orientation out of the main menu once it is complete", () => {
+    for (const phase of [1, 2, 3] as const) {
+      const visible = getVisibleNavItems(phase, true);
+      assert.ok(!visible.some((item) => item.href === "/orientation"), `phase ${phase}`);
+    }
+  });
+});
+
+// FS7: orientation is a new student's first job, so it is in the main menu
+// while it is unfinished, and moves to the lower menu as an archive once done.
+describe("Orientation in the menu while it is unfinished", () => {
+  it("shows Orientation in the main menu for a brand-new student", () => {
+    const visible = getVisibleNavItems(1, false);
+    const orientation = visible.find((item) => item.href === "/orientation");
+    assert.ok(orientation, "a new student must find Orientation in the menu");
+    assert.equal(orientation?.label, "Orientation");
+    assert.ok(orientation?.icon, "Orientation must carry an icon");
+  });
+
+  it("keeps Orientation in the main menu at every phase until it is complete", () => {
+    for (const phase of [1, 2, 3] as const) {
+      const hrefs = getVisibleNavItems(phase, false).map((item) => item.href);
+      assert.ok(hrefs.includes("/orientation"), `phase ${phase}`);
+    }
+  });
+
+  it("puts Orientation after Home and Goals, so the phone bar keeps Home and Goals", () => {
+    // NavBar's phone bar takes the first two items (Home, Goals) and its More
+    // sheet leaves those two and Learning out. Orientation third lands first
+    // in the More sheet and drops nothing from the phone menu.
+    const hrefs = getVisibleNavItems(1, false).map((item) => item.href);
+    assert.deepEqual(hrefs.slice(0, 3), ["/dashboard", "/goals", "/orientation"]);
+  });
+
+  it("lists Orientation once: the main menu before completion, the lower menu after", () => {
+    for (const complete of [false, true]) {
+      const all = [...getVisibleNavItems(3, complete), ...getVisibleSecondaryNavItems(3, complete)];
+      assert.equal(all.filter((item) => item.href === "/orientation").length, 1, `complete=${complete}`);
+    }
+    assert.ok(!getVisibleSecondaryNavItems(3, false).some((item) => item.href === "/orientation"));
+    assert.ok(getVisibleSecondaryNavItems(3, true).some((item) => item.href === "/orientation"));
   });
 });

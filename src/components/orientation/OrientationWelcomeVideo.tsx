@@ -7,6 +7,16 @@ import {
   WELCOME_VIDEO_XP,
 } from "@/lib/orientation-welcome-video";
 import { fetchOrientationWizardItems } from "./OrientationWizard";
+import { WELCOME_VIDEO_COMPLETED_EVENT } from "./orientation-end-state";
+import { WELCOME_VIDEO_SECTION_ID } from "./WizardEndScreens";
+
+/**
+ * Tells the orientation wizard on this page that the video's completion is
+ * saved, so its ending is decided from that fact (FS7). Exported for tests.
+ */
+export function announceWelcomeVideoCompleted(target: EventTarget = window): void {
+  target.dispatchEvent(new Event(WELCOME_VIDEO_COMPLETED_EVENT));
+}
 
 export default function OrientationWelcomeVideo() {
   const { checkProgression } = useProgression();
@@ -44,7 +54,9 @@ export default function OrientationWelcomeVideo() {
       }
       setCompleted(true);
       setAwarded(Boolean(data.awarded));
-      await fetch("/api/orientation/complete", { method: "POST" }).catch(() => {});
+      // The wizard decides whether this finished orientation and saves the
+      // completion once; this component no longer posts it as well.
+      announceWelcomeVideoCompleted();
       await checkProgression();
     } catch {
       setError("We couldn't record your video completion. Please try again.");
@@ -55,8 +67,10 @@ export default function OrientationWelcomeVideo() {
 
   return (
     <section
+      id={WELCOME_VIDEO_SECTION_ID}
+      tabIndex={-1}
       aria-labelledby="orientation-welcome-title"
-      className="surface-section mb-6 overflow-hidden p-5 sm:p-6"
+      className="surface-section mb-6 scroll-mt-28 overflow-hidden p-5 sm:p-6"
     >
       <div className="max-w-3xl">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-info">

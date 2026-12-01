@@ -36,7 +36,7 @@ mock.module("next/navigation", {
 const prismaMock = {
   goal: { count: async () => 0 },
   progression: { findUnique: async () => { progressionReads++; return progressionRow; } },
-  orientationProgress: { count: async () => 0 },
+  orientationProgress: { count: async () => 0, groupBy: async () => [] },
   securityQuestionAnswer: {
     findMany: async () => {
       gateReads.securityQuestions++;

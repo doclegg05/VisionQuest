@@ -23,7 +23,11 @@ const prismaMock = {
     groupBy: async () => [{ level: "monthly", status: "active", _count: { _all: 1 } }],
   },
   progression: { findUnique: none },
-  orientationProgress: { count: async () => 1 },
+  orientationProgress: {
+    count: async () => 1,
+    // The shell's grouped orientation read (FS7), answering the same 1 completed item.
+    groupBy: async () => [{ completed: true, verificationStatus: null, _count: { _all: 1 } }],
+  },
   orientationItem: { count: async () => 1, findMany: async () => [] },
   certification: { count: zero, findMany: async () => [] },
   certTemplate: { findMany: async () => [] },
