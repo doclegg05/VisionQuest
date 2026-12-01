@@ -355,6 +355,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, []);
 
   const startNewChat = () => {
+    jumpNext(); // The empty chat opens at its top, on the starter chips (log-scroll.ts).
     receiptGuardRef.current.changeView();
     greetingGenerationRef.current++;
     setConversationId(null);

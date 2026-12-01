@@ -6,7 +6,7 @@ import { Command, PaperPlaneTilt, Plus, Stop } from "@phosphor-icons/react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import { AiCanBeWrongLine } from "./AiCanBeWrongLine";
 import { CommandPalette } from "./CommandPalette";
-import { fillMessageBox } from "./fill-message-box";
+import { fillMessageBox, textAfterClosingCommands } from "./fill-message-box";
 import { useDemoAccount } from "@/components/demo/DemoAccountContext";
 import { DemoPrivacyNotice } from "@/components/demo/DemoPrivacyNotice";
 import { chatRoleCanAttachFiles, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
@@ -313,8 +313,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
   return (
-    // On a phone the scroll margin keeps the box above the tab bar and its raised Sage button (SH3).
-    <div className={compact ? "p-2" : "px-1 pb-1 pt-1 sm:px-4 sm:pb-4 max-md:scroll-mb-[5.5rem]"}>
+    <div className={compact ? "p-2" : "px-1 pb-1 pt-1 sm:px-4 sm:pb-4"}>
       <div className={compact ? "" : "mx-auto max-w-3xl"}>
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -373,6 +372,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             onSelect={handleSelectCommand}
             onClose={() => {
               setPaletteOpen(false);
+              setMessage(textAfterClosingCommands);
               textareaRef.current?.focus();
             }}
           />
@@ -402,7 +402,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
               "custom-scrollbar relative w-full resize-none border-0 bg-transparent text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)]",
               // On a phone the box takes the row's spare width but never less than 8rem, so at large
               // text the buttons wrap under it; it is one 2.75rem line tall and stops at 6rem (three lines).
-              "max-md:min-w-32 max-md:flex-1 max-md:max-h-24 max-md:min-h-11 max-md:px-3 max-md:py-2.5 max-md:scroll-mb-[5.5rem]",
+              "max-md:min-w-32 max-md:flex-1 max-md:max-h-24 max-md:min-h-11 max-md:px-3 max-md:py-2.5",
               "focus:outline-none focus:ring-0 focus-visible:outline-none aria-disabled:cursor-not-allowed overflow-y-auto",
               // The fade is here and on the other buttons, not the composer, so Stop stays full strength.
               disabled ? "opacity-75" : "",

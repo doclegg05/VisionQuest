@@ -584,11 +584,23 @@ select.theme-input::placeholder {
       min-height: 100dvh;
     }
 
+    /*
+     * Anything scrolled into view lands between the fixed bars, not under them. r is the root font size.
+     * Top bar: top-3 + py-3 + a 2.75rem row (bell h-11, Log out min-h-11) + 2px border = 5r + 2px
+     * (82px at 100%, 122px at 150%); padding 5.5rem + 2px leaves 0.5r (90px, 134px).
+     * Tab bar: pt-1.5 + pb-2 + 1px border + its row, the taller of a tab (py-2.5, 22px icon, gap,
+     * 1.083r label: 2.458r + 22px) and the Sage column (2.958r) = 3.333r + 23px (76.3px, 103px).
+     * The raised Sage circle reaches 4.458r up (71.3px, 107px). Padding is the larger of the two,
+     * rounded up, plus 0.75r: max(3.35rem + 23px, 4.5rem) + 0.75rem (88.6px at 100%, 126px at 150%),
+     * plus the safe area the tab bar adds under itself.
+     */
     .app-main:has([data-chat-page]) {
       display: flex;
       flex-direction: column;
       height: 100dvh;
       min-height: 100dvh;
+      scroll-padding-top: calc(5.5rem + 2px);
+      scroll-padding-bottom: calc(max(3.35rem + 23px, 4.5rem) + 0.75rem + env(safe-area-inset-bottom, 0px));
     }
 
     .app-main:has([data-chat-page]) > [data-demo-guide] {

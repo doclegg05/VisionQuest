@@ -1,3 +1,11 @@
+/**
+ * What the box keeps when the command list closes without a choice (Close, or
+ * Escape): a lone "/" goes, so it is not sent as a message; anything else stays.
+ */
+export function textAfterClosingCommands(text: string): string {
+  return text.trim() === "/" ? "" : text;
+}
+
 /** The parts of the message box this needs, so a test can pass a stand-in. */
 export interface FillableBox {
   focus(): void;
