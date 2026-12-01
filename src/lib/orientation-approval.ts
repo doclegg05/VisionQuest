@@ -187,8 +187,11 @@ const MILESTONE_EVENT = {
  * retries without throwing, so a state still without the flag means the award
  * did not land: a new event is removed again (so the next attempt awards in
  * full) and OrientationMilestoneNotSavedError is thrown.
+ *
+ * Returns true when this call saved the milestone, false when it was already
+ * saved.
  */
-export async function awardOrientationMilestone(studentId: string): Promise<void> {
+export async function awardOrientationMilestone(studentId: string): Promise<boolean> {
   const awarded = await awardEvent({
     studentId,
     ...MILESTONE_EVENT,
@@ -197,9 +200,13 @@ export async function awardOrientationMilestone(studentId: string): Promise<void
     mutate: addOrientationMilestone,
     rethrowOnFailure: true,
   });
+  let repaired = false;
   if (!awarded) {
     const { state } = await getProgression(studentId);
-    if (!state.orientationComplete) await updateProgression(studentId, repairOrientationComplete);
+    if (!state.orientationComplete) {
+      await updateProgression(studentId, repairOrientationComplete);
+      repaired = true;
+    }
   }
   const { state } = await getProgression(studentId);
   if (!state.orientationComplete) {
@@ -210,4 +217,31 @@ export async function awardOrientationMilestone(studentId: string): Promise<void
   }
   invalidatePrefix(`progression:${studentId}`);
   invalidatePrefix(`goals:${studentId}`);
+  return awarded || repaired;
+}
+
+/** What the row naming who finished someone else's approval is filed under. */
+export const FINISH_AUDIT_ACTION = "teacher.orientation.approval_finish";
+
+/**
+ * When a call finishes an approval it did not make (another instructor's, or
+ * a backfill, demo or seed row with no approver), a second audit row names who
+ * finished it: ids and the finisher's role only. Nothing is written when the
+ * call made the approval or the milestone was already saved.
+ */
+export async function recordApprovalFinish(
+  studentId: string,
+  approval: OrientationApprovalRecord,
+  finishedNow: boolean,
+  caller: { id: string; role: string },
+): Promise<void> {
+  if (!finishedNow || approval.approvedById === caller.id) return;
+  await logAuditEvent({
+    actorId: caller.id,
+    actorRole: caller.role,
+    action: FINISH_AUDIT_ACTION,
+    targetType: "student",
+    targetId: studentId,
+    summary: "Finished an orientation approval that someone else made.",
+  });
 }

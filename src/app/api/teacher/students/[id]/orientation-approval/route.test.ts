@@ -408,6 +408,54 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     assert.equal(audits[0]?.actorRole, "teacher");
   });
 
+  const FINISH_ROW = {
+    actorId: ADMIN.id,
+    actorRole: "admin",
+    action: "teacher.orientation.approval_finish",
+    targetType: "student",
+    targetId: STUDENT,
+    summary: "Finished an orientation approval that someone else made.",
+    metadata: null,
+  };
+
+  it("writes a second audit row naming who finished someone else's approval", async () => {
+    failProgressionWrite = true;
+    assert.equal((await approve()).status, 500);
+    failProgressionWrite = false;
+    currentSession = ADMIN;
+    assert.equal((await approve()).status, 200);
+    assert.deepEqual(audits.map((a) => a.action), ["teacher.orientation.approve", "teacher.orientation.approval_finish"]);
+    assert.deepEqual(audits[1], FINISH_ROW);
+  });
+
+  it("writes no finish row when the approval was already finished", async () => {
+    await approve();
+    currentSession = ADMIN;
+    await approve();
+    assert.deepEqual(audits.map((a) => a.action), ["teacher.orientation.approve"]);
+  });
+
+  it("names who finished an approval no person made (backfill, demo, seed)", async () => {
+    approvals = [{ studentId: STUDENT, approvedById: null, source: "demo", approvedAt: new Date("2026-12-02T00:00:00Z") }];
+    currentSession = ADMIN;
+    assert.equal((await approve()).status, 200);
+    assert.deepEqual(audits, [FINISH_ROW]);
+  });
+
+  it("answers success when only the finish row fails, and logs no student id", async () => {
+    failProgressionWrite = true;
+    await approve();
+    failProgressionWrite = false;
+    currentSession = ADMIN;
+    auditFailsOnce = true;
+    const res = await approve();
+    assert.equal(res.status, 200, "the milestone is saved, so the approval is finished");
+    assert.equal(savedState().orientationComplete, true);
+    const logged = loggedErrors.find((entry) => entry.alert === "orientation_approval_finish_audit_failed");
+    assert.ok(logged);
+    assert.equal(JSON.stringify(logged).includes(STUDENT), false);
+  });
+
   it("answers success when the alert sync fails after a committed approval, and logs no student id", async () => {
     syncFails = true;
     const res = await approve();

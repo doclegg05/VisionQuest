@@ -39,6 +39,7 @@ import {
   NOT_YOUR_STUDENT,
   readApproval,
   readOrientationReadiness,
+  recordApprovalFinish,
 } from "@/lib/orientation-approval";
 
 const paramsSchema = z.object({ id: z.string().cuid() });
@@ -66,9 +67,10 @@ export const POST = withTeacherAuth(async (
   const { approval, created } = await createOrReadApproval(studentId, session.id);
   invalidateSessionCache(studentId);
 
+  let finishedNow: boolean;
   try {
     await ensureApprovalAudit(studentId, approval, created, session);
-    await awardOrientationMilestone(studentId);
+    finishedNow = await awardOrientationMilestone(studentId);
   } catch (error: unknown) {
     // The row is committed; the audit row or the milestone is not. The screen
     // offers to finish it, and a repeat call does.
@@ -78,6 +80,18 @@ export const POST = withTeacherAuth(async (
       error: errorForLog(error),
     });
     return NextResponse.json({ error: APPROVAL_NOT_FINISHED }, { status: 500 });
+  }
+
+  try {
+    await recordApprovalFinish(studentId, approval, finishedNow, session);
+  } catch (error: unknown) {
+    // The milestone is saved, so the approval is finished. A retry would find
+    // nothing to finish and write nothing, so the failure is logged here.
+    logger.error("Orientation approval finished but its finish audit row failed", {
+      alert: "orientation_approval_finish_audit_failed",
+      actorId: session.id,
+      error: errorForLog(error),
+    });
   }
 
   try {
