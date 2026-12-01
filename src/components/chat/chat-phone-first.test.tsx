@@ -9,9 +9,10 @@ import ChatInput from "./ChatInput";
 // SH3: on a phone the chat opens on the message box. Below Tailwind's md
 // breakpoint, the same one at which the app shell swaps its sidebar for the
 // phone tab bar, the page intro is kept for screen readers only, the chat
-// fills the space between the top bar and the tab bar, and the Commands
-// button and the "Enter to send" hint go. A browser measures the result in
-// e2e/chat-phone-first.spec.ts; these tests pin the rules that need no browser.
+// fills the room left between the top bar and the tab bar, and a student sees
+// no Commands button and no "Enter to send" hint. A browser measures all of
+// it in e2e/chat-phone-first.spec.ts. Of the tests here, the harness tie and
+// the slash rule pin behavior; the rest only pin class names and markup.
 
 const ROOT = process.cwd();
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
@@ -23,17 +24,11 @@ const CHAT_PAGES = [
   { page: "src/app/(coordinator)/coordinator/chat/page.tsx", layout: "src/app/(coordinator)/layout.tsx" },
 ];
 
-/** Tailwind spacing steps are a quarter rem. */
-const remOf = (step: string) => Number(step) / 4;
-
-/** The phone padding of a layout's <main>: the room it keeps for the top bar and the tab bar. */
-function mainPadding(layoutSource: string): { top: number; bottom: number } {
+/** The class list of a layout's <main>, where the shell keeps room for the top bar and the tab bar. */
+function mainClasses(layoutSource: string): string {
   const main = /<main[\s\S]*?className="([^"]*app-main[^"]*)"/.exec(layoutSource)?.[1];
   assert.ok(main, "layout has an app-main <main>");
-  const top = /(?:^|\s)pt-(\d+)(?:\s|$)/.exec(main)?.[1];
-  const bottom = /(?:^|\s)pb-(\d+)(?:\s|$)/.exec(main)?.[1];
-  assert.ok(top && bottom, `phone padding in "${main}"`);
-  return { top: remOf(top), bottom: remOf(bottom) };
+  return main;
 }
 
 /** Elements in server HTML whose class list holds `max-md:hidden`, with their text. */
@@ -84,30 +79,16 @@ describe("the chat page frame (SH3)", () => {
         <p>chat</p>
       </ChatPageFrame>,
     );
-    assert.match(html, /<div class="max-md:sr-only"><section class="page-hero">/);
+    assert.match(html, /<div class="max-md:sr-only [^"]*"><section class="page-hero">/);
     assert.match(html, /<h1 class="page-title">Talk through the next step<\/h1>/);
   });
 
-  it("sizes the chat to the room every role's shell leaves on a phone", async () => {
-    const { PHONE_CHAT_FRAME, PHONE_CHAT_HEIGHT } = await import("./ChatPageFrame");
-    const reserve = Number(/^max-md:h-\[max\(calc\(100dvh_-_([\d.]+)rem_-_env\(safe-area-inset-bottom\)\),\d+px\)\]$/.exec(PHONE_CHAT_HEIGHT)?.[1]);
-    assert.ok(reserve > 0, PHONE_CHAT_HEIGHT);
-    const shellTop = remOf(/\bmax-md:pt-(\d+)!/.exec(PHONE_CHAT_FRAME)?.[1] ?? "NaN");
-    assert.match(PHONE_CHAT_FRAME, /\bmax-md:pb-0!/, "no page padding under the chat on a phone");
-    for (const { layout } of CHAT_PAGES) {
-      const { top, bottom } = mainPadding(read(layout));
-      // The chat starts below the top bar's room and ends above the tab bar's room.
-      assert.ok(reserve >= top + shellTop + bottom, `${layout}: ${reserve}rem covers ${top} + ${shellTop} + ${bottom}`);
-    }
-    const student = mainPadding(read("src/app/(student)/layout.tsx"));
-    assert.equal(reserve, student.top + shellTop + student.bottom, "no more than the student shell needs");
-  });
-
-  it("is measured in a browser with the student layout's own <main>", () => {
-    const harness = "e2e/harness/chat-phone-first.tsx";
-    assert.ok(existsSync(join(ROOT, harness)), harness);
-    const layoutMain = /<main[\s\S]*?className="([^"]*app-main[^"]*)"/.exec(read("src/app/(student)/layout.tsx"))?.[1];
-    assert.ok(read(harness).includes(`className="${layoutMain}"`), "the harness uses the layout's main classes");
+  it("is measured in a browser inside each role's own <main>", () => {
+    const harness = read("e2e/harness/chat-phone-first.tsx");
     assert.ok(existsSync(join(ROOT, "e2e/chat-phone-first.spec.ts")), "the spec that measures it");
+    for (const { layout } of CHAT_PAGES) {
+      const main = mainClasses(read(layout));
+      assert.ok(harness.includes(`"${main}"`), `the harness carries ${layout}'s main classes: ${main}`);
+    }
   });
 });

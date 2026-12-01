@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { fillMessageBox } from "./fill-message-box";
 
 // One way to put text in the message box, used by slash commands and starter
-// chips (FS5): the text replaces what is there, focus moves to the box, and
-// the caret goes to the end so the student keeps typing.
+// chips (FS5): the text replaces what is there, focus moves to the box, the
+// caret goes to the end so the student keeps typing, and the box grows to show
+// the text. The first test changed in the SH3 review (focus moved into the tap).
 
 // Node has no requestAnimationFrame; a test that needs one installs it.
 type Rafable = { requestAnimationFrame?: (cb: () => void) => number };
@@ -23,18 +24,20 @@ function fakeTextarea() {
 }
 
 describe("fillMessageBox", () => {
-  it("replaces the text, then focuses the box with the caret at the end", () => {
+  // SH3 review: iOS opens the keyboard only for a focus made inside the tap itself, so focus is
+  // immediate. The caret and the box height wait a frame, until React has shown the new text.
+  it("focuses the box at once, then puts the caret at the end and fits the box to the text", () => {
     const frames: Array<() => void> = [];
     (globalThis as Rafable).requestAnimationFrame = (cb) => frames.push(cb);
     const set: string[] = [];
     const { el, calls } = fakeTextarea();
 
-    fillMessageBox(el, "Help me set a new goal for ", (text) => set.push(text));
+    fillMessageBox(el, "Help me set a new goal for ", (text) => set.push(text), () => calls.push("fit"));
 
     assert.deepEqual(set, ["Help me set a new goal for "]);
-    assert.deepEqual(calls, [], "focus waits for the next frame, after React shows the text");
+    assert.deepEqual(calls, ["focus"], "focus happens in the tap, before any frame");
     frames.forEach((frame) => frame());
-    assert.deepEqual(calls, ["focus", "caret 27-27"]);
+    assert.deepEqual(calls, ["focus", "caret 27-27", "fit"]);
   });
 
   it("still sets the text when the box is not on the page", () => {
