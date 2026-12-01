@@ -523,7 +523,8 @@ test("orientation: every item done or pending waits on the instructor", () => {
     result.description,
     "You did your part. Your instructor will check the steps you finished. You don't need to do anything else now.",
   );
-  assert.equal(result.actionLabel, "See Orientation");
+  assert.equal(result.whyItMatters, "When your instructor is done, you can start your next step: talking with Sage about jobs you like.");
+  assert.equal(result.actionLabel, "See what you sent");
   assert.equal(result.actionLink, "/orientation");
   assert.equal(result.waitingGoalSection, null);
   const step = result.steps.find((s) => s.key === "orientation");
@@ -605,4 +606,31 @@ test("orientation: the waiting state reaches the next step from the readiness re
   assert.equal(result.waitingOnInstructor, true);
   assert.equal(result.title, ORIENTATION_WAITING_TITLE);
   assertFlagsAgree(result);
+});
+
+// The saved flag is set once every REQUIRED item is complete
+// (src/app/api/orientation/complete/route.ts); the next step counts every item.
+// When that save has not happened yet and only an optional item is pending,
+// the student is told the instructor's check is next. Pinned as today's
+// behaviour; whether an optional item should count is an owner question.
+test("today: saved flag false, every required item done, only an optional item pending reads as waiting on the instructor", () => {
+  const readinessData = readinessFromFacts({
+    progressionState: null,
+    orientationCompletedCount: 7,
+    orientationAwaitingCheckCount: 1,
+    orientationTotalCount: 8,
+    bhagCompleted: false,
+    certificationsEarned: 0,
+    portfolioItemCount: 0,
+    hasResume: false,
+    portfolioShared: false,
+  });
+  const result = nextStepFromFacts(readinessData, {
+    careerDiscoveryComplete: false, goalCount: 0, monthlyGoalCount: 0, sageProposedUnconfirmedGoalCount: 0,
+    proposedGoalCount: 0, proposedGoalSection: null, discoveryAssistantTurnCount: 0, completedMilestoneCount: 0,
+    savedJobCount: 0, applicationCount: 0, openAlertCount: 0, jobsReadyAlertCount: 0, openTaskCount: 0,
+  });
+  assert.equal(result.currentStepKey, "orientation");
+  assert.equal(result.waitingOnInstructor, true);
+  assert.equal(result.title, ORIENTATION_WAITING_TITLE);
 });

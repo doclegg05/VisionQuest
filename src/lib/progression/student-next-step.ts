@@ -146,8 +146,10 @@ const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
 const ORIENTATION_WAITING_COPY: WaitingCopy = {
   title: `${INSTRUCTOR_GOAL_REVIEW} your orientation`,
   description: `You did your part. ${INSTRUCTOR_GOAL_REVIEW} the steps you finished. You don't need to do anything else now.`,
-  whyItMatters: "When your instructor is done, the rest of your path opens.",
-  actionLabel: "See Orientation",
+  // The step after Orientation on the path is Discover: talking with Sage
+  // about career interests (see the steps list in resolveStudentNextStep).
+  whyItMatters: "When your instructor is done, you can start your next step: talking with Sage about jobs you like.",
+  actionLabel: "See what you sent",
 };
 
 /** Each section's anchor on the Goals page (ids in GoalsPageClient). */
