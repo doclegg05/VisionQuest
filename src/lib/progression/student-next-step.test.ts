@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { createInitialState } from "./engine";
 import {
   DISCOVERY_STALL_ASSISTANT_TURNS,
-  nextStepQueries,
   nextStepShortLabel,
   resolveStudentNextStep,
   type StudentNextStepSignals,
@@ -236,11 +235,6 @@ test("the confirmation intercept still holds when a proposed goal also exists", 
   assert.equal(result.title, "Confirm this goal with your coach");
   assert.equal(stepStatus(result, "goal"), "active");
   assert.equal(stepStatus(result, "learn"), "available");
-});
-
-test("the proposed-goal count asks for the student's own proposed goals only", () => {
-  const query = nextStepQueries("student-1").proposedGoalCount;
-  assert.deepEqual(query, { where: { studentId: "student-1", status: "proposed" } });
 });
 
 test("a long discovery conversation surfaces the coach-review nudge without changing the step", () => {

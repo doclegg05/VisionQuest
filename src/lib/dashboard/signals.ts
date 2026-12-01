@@ -15,7 +15,7 @@
 import type { Certification, CertRequirement, Prisma } from "@prisma/client";
 import { withAppReadTransaction } from "@/lib/db";
 import { readinessQueries } from "@/lib/progression/fetch-readiness-data";
-import { nextStepQueries } from "@/lib/progression/student-next-step";
+import { goalCountsFromGroups, nextStepQueries } from "@/lib/progression/student-next-step";
 import { overviewQueries } from "./readers";
 import { orientationItemsQuery } from "./support";
 import { invalidate } from "@/lib/cache";
@@ -107,9 +107,11 @@ async function readReadinessSignals(tx: Tx, studentId: string) {
 async function readNextStepSignals(tx: Tx, studentId: string) {
   const q = nextStepQueries(studentId);
   const careerDiscovery = await tx.careerDiscovery.findUnique(q.careerDiscovery);
-  const monthlyGoalCount = await tx.goal.count(q.monthlyGoalCount);
+  // One read for the monthly and proposed counts. The planning count is the
+  // shell's (readShell), shared with the layout, so it is not taken from here.
+  const goalGroups = await tx.goal.groupBy(q.goalGroups);
+  const { monthlyGoalCount, proposedGoalCount } = goalCountsFromGroups(goalGroups);
   const sageProposedUnconfirmedGoalCount = await tx.goal.count(q.sageProposedUnconfirmedGoalCount);
-  const proposedGoalCount = await tx.goal.count(q.proposedGoalCount);
   const discoveryAssistantTurnCount = await tx.message.count(q.discoveryAssistantTurnCount);
   const completedMilestoneCount = await tx.goal.count(q.completedMilestoneCount);
   const orientationItems = await tx.orientationItem.findMany(orientationItemsQuery(studentId));

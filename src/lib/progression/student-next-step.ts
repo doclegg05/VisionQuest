@@ -343,6 +343,41 @@ export interface NextStepFacts {
   openTaskCount: number;
 }
 
+/** One row of the grouped goal read: how many goals share a level and a status. */
+export interface GoalGroupRow {
+  level: string;
+  status: string;
+  _count: { _all: number };
+}
+
+/** The goal counts the next step needs, from the grouped read. */
+export interface GoalCounts {
+  goalCount: number;
+  monthlyGoalCount: number;
+  proposedGoalCount: number;
+}
+
+const PLANNING_STATUS_SET: ReadonlySet<string> = new Set(GOAL_PLANNING_STATUSES);
+
+/**
+ * Splits the grouped goal read into its three counts. Pure. `goalCount` is the
+ * planning-status count `nextStepQueries(...).goalCount` asks for, so the two
+ * always agree; `monthlyGoalCount` is its monthly part; `proposedGoalCount`
+ * is the goals Sage wrote down that no instructor has checked yet.
+ */
+export function goalCountsFromGroups(rows: readonly GoalGroupRow[]): GoalCounts {
+  return rows.reduce<GoalCounts>((counts, row) => {
+    const n = row._count._all;
+    if (row.status === "proposed") return { ...counts, proposedGoalCount: counts.proposedGoalCount + n };
+    if (!PLANNING_STATUS_SET.has(row.status)) return counts;
+    return {
+      ...counts,
+      goalCount: counts.goalCount + n,
+      monthlyGoalCount: counts.monthlyGoalCount + (row.level === "monthly" ? n : 0),
+    };
+  }, { goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0 });
+}
+
 /**
  * The next step's reads, as Prisma arguments. One definition, so a caller
  * that runs them on another client (the student dashboard reads them inside
@@ -359,11 +394,15 @@ export function nextStepQueries(studentId: string) {
   return {
     careerDiscovery: { where: { studentId }, select: { status: true } },
     goalCount: { where: { studentId, status: { in: [...GOAL_PLANNING_STATUSES] } } },
-    monthlyGoalCount: { where: { studentId, level: "monthly", status: { in: [...GOAL_PLANNING_STATUSES] } } },
+    // One read for the planning, monthly and proposed counts (goalCountsFromGroups).
+    goalGroups: {
+      by: ["level", "status"],
+      where: { studentId, status: { in: [...GOAL_PLANNING_STATUSES, "proposed"] } },
+      _count: { _all: true },
+    },
     sageProposedUnconfirmedGoalCount: {
       where: { studentId, status: { in: unconfirmablePlanningStatuses }, sourceMessageId: { not: null }, confirmedAt: null },
     },
-    proposedGoalCount: { where: { studentId, status: "proposed" } },
     discoveryAssistantTurnCount: { where: { studentId, role: "assistant", conversation: { stage: "discovery" } } },
     completedMilestoneCount: { where: { studentId, level: { in: ["weekly", "task", "daily"] }, status: "completed" } },
     savedJobCount: { where: { studentId } },
@@ -372,9 +411,8 @@ export function nextStepQueries(studentId: string) {
   } satisfies {
     careerDiscovery: Prisma.CareerDiscoveryFindUniqueArgs;
     goalCount: Prisma.GoalCountArgs;
-    monthlyGoalCount: Prisma.GoalCountArgs;
+    goalGroups: Prisma.GoalGroupByArgs;
     sageProposedUnconfirmedGoalCount: Prisma.GoalCountArgs;
-    proposedGoalCount: Prisma.GoalCountArgs;
     discoveryAssistantTurnCount: Prisma.MessageCountArgs;
     completedMilestoneCount: Prisma.GoalCountArgs;
     savedJobCount: Prisma.StudentSavedJobCountArgs;
@@ -411,16 +449,14 @@ export async function getStudentNextStep(
   const q = nextStepQueries(studentId);
   // Run ALL queries in parallel, including readiness data if not preloaded.
   const [
-    readinessData, careerDiscovery, goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount,
-    proposedGoalCount, discoveryAssistantTurnCount, completedMilestoneCount, savedJobCount, applicationCount,
+    readinessData, careerDiscovery, goalGroups, sageProposedUnconfirmedGoalCount,
+    discoveryAssistantTurnCount, completedMilestoneCount, savedJobCount, applicationCount,
     openAlertCount, jobsReadyAlertCount, openTaskCount,
   ] = await Promise.all([
     preloadedReadinessData ?? fetchStudentReadinessData(studentId),
     prisma.careerDiscovery.findUnique(q.careerDiscovery),
-    prisma.goal.count(q.goalCount),
-    prisma.goal.count(q.monthlyGoalCount),
+    prisma.goal.groupBy(q.goalGroups),
     prisma.goal.count(q.sageProposedUnconfirmedGoalCount),
-    prisma.goal.count(q.proposedGoalCount),
     prisma.message.count(q.discoveryAssistantTurnCount),
     prisma.goal.count(q.completedMilestoneCount),
     prisma.studentSavedJob.count(q.savedJobCount),
@@ -431,7 +467,7 @@ export async function getStudentNextStep(
   ]);
   return nextStepFromFacts(readinessData, {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
-    goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, proposedGoalCount, discoveryAssistantTurnCount,
+    ...goalCountsFromGroups(goalGroups), sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount,
     completedMilestoneCount, savedJobCount, applicationCount, openAlertCount, jobsReadyAlertCount, openTaskCount,
   });
 }
