@@ -33,7 +33,7 @@
     "test:api": "tsx --test --experimental-test-module-mocks \"src/app/api/**/*.test.ts\" src/lib/test-helpers.test.ts",
     "test:forms:delivery": "tsx --test --experimental-test-module-mocks src/lib/spokes/forms-delivery.test.ts src/lib/spokes/forms-delivery.s3fallback.test.ts src/lib/spokes/forms-delivery.route.test.ts",
     "test:relay": "node --test scripts/__tests__/ollama-relay.test.mjs scripts/mac-relay/relay.test.mjs",
-    "test:scripts": "node --import tsx --test scripts/lib/backfill-target-guard.test.mjs scripts/lib/cert-type-backfill-planner.test.mjs scripts/lib/job-preferences-backfill-planner.test.mjs scripts/lib/memory-pseudonymize-backfill.test.mjs scripts/lib/sage-eval-prompt-layout.test.mjs scripts/fs10-preflight.test.mjs scripts/org-tree-preflight.test.mjs scripts/rls-teacher-branches.test.mjs scripts/sage-models-compare.test.mjs scripts/verify-standalone-artifact.test.mjs",
+    "test:scripts": "node --import tsx --test scripts/lib/backfill-target-guard.test.mjs scripts/lib/cert-type-backfill-planner.test.mjs scripts/lib/job-preferences-backfill-planner.test.mjs scripts/lib/layout-audit-approvals.test.mjs scripts/lib/memory-pseudonymize-backfill.test.mjs scripts/lib/sage-eval-prompt-layout.test.mjs scripts/fs10-preflight.test.mjs scripts/org-tree-preflight.test.mjs scripts/rls-teacher-branches.test.mjs scripts/sage-models-compare.test.mjs scripts/verify-standalone-artifact.test.mjs",
     "test:process-tools": "node --test scripts/memory/*.test.mjs scripts/terminal/__tests__/*.test.mjs scripts/git-hooks/__tests__/*.test.mjs scripts/ci/__tests__/*.test.mjs",
     "memory:validate": "node scripts/memory/validate-memory-file.mjs",
     "test:smoke": "node scripts/run-smoke-public-routes.mjs",

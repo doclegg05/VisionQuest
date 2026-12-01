@@ -16,6 +16,7 @@
 import { PrismaClient } from "@prisma/client";
 import { writeFile, mkdir } from "fs/promises";
 import { dirname, resolve } from "path";
+import { applyRefusal, planApprovalCleanup } from "./lib/layout-audit-approvals.mjs";
 
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes("--apply");
@@ -55,8 +56,21 @@ async function main() {
   });
   console.log(`Linked SpokesClassInstructor rows: ${linkages.length}`);
 
+  // FS10: only these accounts' own approvals are deleted. One they gave to a
+  // student who stays is that student's access.
+  const approvals = await planApprovalCleanup(prisma, candidates.map((c) => c.id));
+  console.log(`Orientation approvals of these accounts (deleted on --apply): ${approvals.ownCount}`);
+  console.log(`Orientation approvals these accounts gave to other students (must be 0): ${approvals.givenToOthersCount}`);
+
   if (!APPLY) {
     console.log("\nDry run only. Re-run with --apply to delete.");
+    return;
+  }
+
+  const refusal = applyRefusal(approvals);
+  if (refusal) {
+    console.error(refusal);
+    process.exitCode = 1;
     return;
   }
 
@@ -71,16 +85,9 @@ async function main() {
   );
   console.log(`Backup written: ${backupPath}`);
 
-  // Delete linkages and any orientation approvals naming these accounts (an
-  // approver cannot be deleted while one exists, FS10), then the accounts.
-  const approvalResult = await prisma.orientationApproval.deleteMany({
-    where: {
-      OR: [
-        { studentId: { in: candidates.map((c) => c.id) } },
-        { approvedById: { in: candidates.map((c) => c.id) } },
-      ],
-    },
-  });
+  // Delete these accounts' own orientation approvals (FS10), then linkages,
+  // then the accounts.
+  const approvalResult = await prisma.orientationApproval.deleteMany({ where: approvals.deleteWhere });
   console.log(`Deleted ${approvalResult.count} OrientationApproval row(s).`);
 
   const linkResult = await prisma.spokesClassInstructor.deleteMany({
