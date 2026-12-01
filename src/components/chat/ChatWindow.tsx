@@ -14,14 +14,8 @@ import TypingIndicator from "./TypingIndicator";
 import BrandLockup from "@/components/ui/BrandLockup";
 import { StarterChips } from "./StarterChips";
 import {
-  GoalReceipt,
-  loadGoalsForReceipts,
-  nextReceipts,
-  receiptForMessage,
-  showsGoalReceipts,
-  useScrollToNewReceipts,
-  withGoalsHeadStart,
-  type GoalReceipts,
+  GoalReceipt, createReceiptReadGuard, loadGoalsForReceipts, receiptForMessage, showsGoalReceipts,
+  startReceiptRead, useScrollToNewReceipts, withGoalsHeadStart, type GoalReceipts,
 } from "./GoalReceipt";
 import type { ChatRole } from "@/lib/chat/commands";
 import { prepareRetry } from "@/lib/chat/send-outcome";
@@ -201,8 +195,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const [streamingEvents, setStreamingEvents] = useState<AgentEventItem[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
-  /** FS4: each goal card, by the saved reply it follows; set only through nextReceipts. */
+  /** FS4: each goal card, by the saved reply it follows; set only through a guarded read. */
   const [goalReceipts, setGoalReceipts] = useState<GoalReceipts>({});
+  const receiptGuardRef = useRef(createReceiptReadGuard());
+  /** FS4: begins one goals read; the guard drops it if a newer read or another conversation wins. */
+  const beginGoalsRead = useCallback(() => startReceiptRead(receiptGuardRef.current, setGoalReceipts), []);
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
   const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
   /**
@@ -266,9 +263,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const loadConversationById = useCallback(async (id: string) => {
     try {
       // FS4: goals in time render with the history, so they are not read out again; late ones follow.
+      receiptGuardRef.current.changeView();
+      const applyGoals = beginGoalsRead();
       const goals = showsGoalReceipts(role) ? loadGoalsForReceipts() : Promise.resolve([]);
       const { history: res, goals: early } = await withGoalsHeadStart(
-        apiFetch(`/api/chat/history?conversationId=${id}`), goals, (late) => setGoalReceipts(nextReceipts(late)),
+        apiFetch(`/api/chat/history?conversationId=${id}`), goals, applyGoals,
       );
       if (res.ok) {
         const data = await res.json();
@@ -280,14 +279,14 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             content: m.content,
           }))
         );
-        if (early !== undefined) setGoalReceipts(nextReceipts(early));
+        if (early !== undefined) applyGoals(early);
         setFailedTurn(null);
       }
     } catch (err) {
       console.error("Failed to load conversation:", err instanceof Error ? err.message : "Unknown error");
     }
     setShowSidebar(false);
-  }, [role]);
+  }, [role, beginGoalsRead]);
 
   useEffect(() => {
     scrollToBottom();
@@ -354,6 +353,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, []);
 
   const startNewChat = () => {
+    receiptGuardRef.current.changeView();
     greetingGenerationRef.current++;
     setConversationId(null);
     setMessages([]);
@@ -369,8 +369,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     cancelGoalPollRef.current?.();
     // A chat response may finish after navigation has already unmounted us.
     if (!mountedRef.current || !replyId || !showsGoalReceipts(role)) return;
-    cancelGoalPollRef.current = startGoalChecks(replyId, (goals) => setGoalReceipts(nextReceipts(goals)));
-  }, [role]);
+    cancelGoalPollRef.current = startGoalChecks(replyId, beginGoalsRead);
+  }, [role, beginGoalsRead]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {

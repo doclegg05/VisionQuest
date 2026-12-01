@@ -111,6 +111,52 @@ export function nextReceipts(goals: unknown): (previous: GoalReceipts) => GoalRe
   return (previous) => (sameReceipts(previous, next) ? previous : next);
 }
 
+/**
+ * Lets the newest goals read win. Every read takes a number when it begins; its
+ * result applies only if no newer read has applied and the student is still on
+ * the conversation (the view) it began in. Like a ref: one per chat window.
+ */
+export interface ReceiptReadGuard {
+  /** The student opened another conversation or a new chat: reads begun before apply nothing. */
+  changeView(): void;
+  /** Begins a read; the returned check says whether its result may apply now, and records it if so. */
+  begin(): () => boolean;
+}
+
+export function createReceiptReadGuard(): ReceiptReadGuard {
+  let view = 0;
+  let started = 0;
+  let applied = 0;
+  return {
+    changeView() {
+      view += 1;
+    },
+    begin() {
+      const read = ++started;
+      const beganIn = view;
+      return () => {
+        if (beganIn !== view || read <= applied) return false;
+        applied = read;
+        return true;
+      };
+    },
+  };
+}
+
+/**
+ * Begins one goals read and returns where its result goes: through the one
+ * rule into the cards, unless the guard says a newer read or a new view won.
+ */
+export function startReceiptRead(
+  guard: ReceiptReadGuard,
+  setReceipts: (update: (previous: GoalReceipts) => GoalReceipts) => void,
+): (goals: unknown) => void {
+  const mayApply = guard.begin();
+  return (goals) => {
+    if (mayApply()) setReceipts(nextReceipts(goals));
+  };
+}
+
 /** A message's card. Only Sage's replies in the conversation on screen carry one. */
 export function receiptForMessage(receipts: GoalReceipts, message: { id: string; role: string }): GoalReceiptEntry | null {
   return message.role === "assistant" ? receipts[message.id] ?? null : null;

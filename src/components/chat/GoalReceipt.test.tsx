@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 
 import { composite, contrastRatio, cssTokenValue, parseColor } from "@/lib/wcag-contrast";
-import { PLAIN_LANGUAGE_MAX_GRADE, fleschKincaidGrade } from "@/lib/sage/readability";
+import { PLAIN_LANGUAGE_IDEAL_GRADE, fleschKincaidGrade } from "@/lib/sage/readability";
 import {
   INSTRUCTOR_CONFIRMED_GOAL,
   INSTRUCTOR_GOAL_REVIEW,
@@ -17,12 +17,14 @@ import {
   GOALS_HEAD_START_MS,
   GoalReceipt,
   GOAL_RECEIPT_TEXT,
+  createReceiptReadGuard,
   isNearBottom,
   loadGoalsForReceipts,
   nextReceipts,
   receiptForMessage,
   receiptsFromGoals,
   showsGoalReceipts,
+  startReceiptRead,
   withGoalsHeadStart,
   type GoalReceiptEntry,
   type GoalReceipts,
@@ -32,7 +34,7 @@ import {
 // wrote it. One rule draws the card live and after a reload.
 
 const RECEIPT = "Sage wrote down your goal. Your instructor will check it.";
-const CONFIRMED = "Your instructor confirmed this goal.";
+const CONFIRMED = "Your instructor said yes to this goal.";
 /** WCAG 1.4.3 for normal-size text (the card is text-sm, the badge text-xs bold). */
 const AA_NORMAL_TEXT = 4.5;
 /** WCAG 1.4.11 for a control's boundary (the link's border). */
@@ -140,9 +142,7 @@ describe("the goal receipt card while the goal waits", () => {
 describe("the quieter card once the instructor has confirmed the goal", () => {
   it("says the instructor confirmed it, in plain words, with a check and no waiting badge", () => {
     assert.equal(INSTRUCTOR_CONFIRMED_GOAL, CONFIRMED);
-    // Grades 7.6: under the app's ceiling of 8, over the ideal of 6 ("instructor"
-    // and "confirmed" carry the syllables). The owner's default; see the report.
-    assert.ok(fleschKincaidGrade(CONFIRMED) <= PLAIN_LANGUAGE_MAX_GRADE, `grade ${fleschKincaidGrade(CONFIRMED).toFixed(1)}`);
+    assert.ok(fleschKincaidGrade(CONFIRMED) <= PLAIN_LANGUAGE_IDEAL_GRADE, `grade ${fleschKincaidGrade(CONFIRMED).toFixed(1)}`);
     const html = render(confirmed);
     assert.ok(html.includes(CONFIRMED), html);
     assert.doesNotMatch(html, /Waiting on your instructor|Sage wrote down/);
@@ -257,7 +257,7 @@ describe("after a reply: the real checks, the one rule and the card, on a tickin
     const fetch = mock.method(globalThis, "fetch", async () => Response.json({ goals: saved }));
     let receipts: GoalReceipts = {};
     const updates = mock.fn((goals: readonly unknown[]) => { receipts = nextReceipts(goals)(receipts); });
-    const cancel = startGoalChecks("reply-1", updates);
+    const cancel = startGoalChecks("reply-1", () => updates);
 
     mock.timers.tick(3000);
     await flush();
@@ -284,7 +284,7 @@ describe("after a reply: the real checks, the one rule and the card, on a tickin
       goal({ sourceMessageId: "reply-2", content: "New goal" }),
     ] }));
     let receipts: GoalReceipts = { "reply-0": waiting };
-    const cancel = startGoalChecks("reply-2", (goals) => { receipts = nextReceipts(goals)(receipts); });
+    const cancel = startGoalChecks("reply-2", () => (goals) => { receipts = nextReceipts(goals)(receipts); });
     mock.timers.tick(3000);
     await flush();
     cancel();
@@ -368,6 +368,57 @@ describe("a card that lands while the student reads further up", () => {
   });
 });
 
+describe("the newest goals read wins", () => {
+  /** A stand-in for React's state: holds the cards and applies updaters. */
+  function cardState() {
+    let cards: GoalReceipts = {};
+    const set = mock.fn((update: (previous: GoalReceipts) => GoalReceipts) => { cards = update(cards); });
+    return { set, cards: () => cards };
+  }
+  const older = [goal({ sourceMessageId: "m1", content: "Old words" })];
+  const newer = [goal({ sourceMessageId: "m1", status: "confirmed", content: "Old words" })];
+
+  it("applies reads in the order they began", () => {
+    const guard = createReceiptReadGuard();
+    const state = cardState();
+    const first = startReceiptRead(guard, state.set);
+    first(older);
+    const second = startReceiptRead(guard, state.set);
+    second(newer);
+    assert.equal(state.cards().m1?.kind, "confirmed");
+  });
+
+  it("a slow load read that resolves after a check changes nothing", () => {
+    const guard = createReceiptReadGuard();
+    const state = cardState();
+    const loadRead = startReceiptRead(guard, state.set);
+    const checkRead = startReceiptRead(guard, state.set);
+    checkRead(newer);
+    const after = state.cards();
+    loadRead(older);
+    assert.equal(state.cards(), after);
+    assert.equal(state.set.mock.callCount(), 1);
+  });
+
+  it("a load read that resolves after the student switched conversations changes nothing", () => {
+    const guard = createReceiptReadGuard();
+    const state = cardState();
+    const loadRead = startReceiptRead(guard, state.set);
+    guard.changeView();
+    loadRead(older);
+    assert.deepEqual(state.cards(), {});
+    assert.equal(state.set.mock.callCount(), 0);
+  });
+
+  it("the same read may land once, in time or late, through one applier", () => {
+    const guard = createReceiptReadGuard();
+    const state = cardState();
+    const loadRead = startReceiptRead(guard, state.set);
+    loadRead(older);
+    assert.equal(state.cards().m1?.kind, "waiting");
+  });
+});
+
 describe("ChatWindow wiring", () => {
   const chat = source("src/components/chat/ChatWindow.tsx");
 
@@ -376,21 +427,29 @@ describe("ChatWindow wiring", () => {
     assert.doesNotMatch(chat, /goalToast/);
   });
 
-  it("sets receipts only through the one rule's updater", () => {
-    const writes = chat.match(/setGoalReceipts\([^;]*/g) ?? [];
-    assert.ok(writes.length >= 3, writes.join("\n"));
-    for (const write of writes) assert.match(write, /^setGoalReceipts\(nextReceipts\((goals|late|early)\)\)/);
+  it("sets receipts only through a guarded read", () => {
+    assert.deepEqual(chat.match(/setGoalReceipts\b[^;]*/g), ["setGoalReceipts] = useState<GoalReceipts>({})", "setGoalReceipts), [])"]);
+    assert.match(chat, /startReceiptRead\(receiptGuardRef\.current, setGoalReceipts\)/);
   });
 
-  it("checks after a reply by the id finishedTurn gives, for students only", () => {
-    assert.match(chat, /startGoalChecks\(replyId, \(goals\) => setGoalReceipts\(nextReceipts\(goals\)\)\)/);
+  it("checks after a reply by the id finishedTurn gives, for students only, each check its own read", () => {
+    assert.match(chat, /startGoalChecks\(replyId, beginGoalsRead\)/);
     assert.match(chat, /if \(!mountedRef\.current \|\| !replyId \|\| !showsGoalReceipts\(role\)\) return;/);
     assert.match(chat, /checkGoalsAfterReply\(finished\.goalCheckFor\)/);
   });
 
-  it("reads the goals beside the history, gated the same way", () => {
-    assert.match(chat, /showsGoalReceipts\(role\) \? loadGoalsForReceipts\(\) : Promise\.resolve\(\[\]\)/);
-    assert.match(chat, /withGoalsHeadStart\(/);
+  it("reads the goals beside the history, gated the same way, after marking the new view", () => {
+    const load = chat.slice(chat.indexOf("const loadConversationById"), chat.indexOf("setShowSidebar(false);\n  }, ["));
+    const order = ["receiptGuardRef.current.changeView()", "const applyGoals = beginGoalsRead()", "withGoalsHeadStart("];
+    for (const step of order) assert.ok(load.includes(step), step);
+    assert.ok(order.every((step, i) => i === 0 || load.indexOf(order[i - 1]!) < load.indexOf(step)), "in this order");
+    assert.match(load, /showsGoalReceipts\(role\) \? loadGoalsForReceipts\(\) : Promise\.resolve\(\[\]\)/);
+    assert.match(load, /if \(early !== undefined\) applyGoals\(early\)/);
+  });
+
+  it("marks a new view when the student starts a new chat", () => {
+    const start = chat.slice(chat.indexOf("const startNewChat"), chat.indexOf("const checkGoalsAfterReply"));
+    assert.match(start, /receiptGuardRef\.current\.changeView\(\)/);
   });
 
   it("follows a new card down only when the student was already at the bottom", () => {

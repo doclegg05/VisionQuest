@@ -17,7 +17,7 @@ export const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
 export const WAITING_ON_INSTRUCTOR = "Waiting on your instructor";
 
 /** The chat's quieter receipt once the goal counts toward the plan (the owner may reword it). */
-export const INSTRUCTOR_CONFIRMED_GOAL = "Your instructor confirmed this goal.";
+export const INSTRUCTOR_CONFIRMED_GOAL = "Your instructor said yes to this goal.";
 
 /** Each section's anchor on the Goals page (ids in GoalsPageClient). */
 export const GOAL_SECTION_LINKS: Readonly<Record<GoalSection, string>> = {

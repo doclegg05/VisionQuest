@@ -14,16 +14,21 @@ function namesReply(goals: readonly unknown[], replyId: string): boolean {
 /**
  * After a reply, reads the student's goals every few seconds and hands each
  * list over, so the chat can rebuild every receipt with the reload's rule.
- * Stops once a goal names the reply, or after the last check. Serial, so slow
- * responses cannot overlap or outlive their owner.
+ * Each check begins its read (`beginRead`) before it fetches, so the newest
+ * read can win. Stops once a goal names the reply, or after the last check.
+ * Serial, so slow responses cannot overlap or outlive their owner.
  */
-export function startGoalChecks(replyId: string, onGoals: (goals: readonly unknown[]) => void): () => void {
+export function startGoalChecks(
+  replyId: string,
+  beginRead: () => (goals: readonly unknown[]) => void,
+): () => void {
   const controller = new AbortController();
   let checks = 0;
   let timer: ReturnType<typeof setTimeout>;
 
   async function check() {
     checks++;
+    const applyGoals = beginRead();
     try {
       const response = await apiFetch("/api/goals", { signal: controller.signal });
       if (controller.signal.aborted) return;
@@ -31,7 +36,7 @@ export function startGoalChecks(replyId: string, onGoals: (goals: readonly unkno
         const data = await response.json();
         if (controller.signal.aborted) return;
         if (Array.isArray(data.goals)) {
-          onGoals(data.goals);
+          applyGoals(data.goals);
           if (namesReply(data.goals, replyId)) return;
         }
       }
