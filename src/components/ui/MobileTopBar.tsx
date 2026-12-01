@@ -1,5 +1,6 @@
 "use client";
 
+import type { MouseEvent } from "react";
 import BrandLockup from "./BrandLockup";
 import NotificationBell from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
@@ -9,7 +10,7 @@ interface MobileTopBarProps {
   homeHref: string;
   studentName: string;
   loggingOut: boolean;
-  onLogout: () => void;
+  onLogout: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 /**
@@ -38,7 +39,7 @@ export function MobileTopBar({ homeHref, studentName, loggingOut, onLogout }: Mo
         <LogoutButton
           pending={loggingOut}
           onClick={onLogout}
-          className="inline-flex min-h-11 w-20 shrink-0 items-center justify-center rounded-full border border-[var(--border)] px-2 py-1 text-center text-xs font-semibold leading-tight text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-overlay)] hover:text-[var(--ink-strong)] disabled:cursor-wait disabled:opacity-70"
+          className="inline-flex min-h-11 w-20 shrink-0 items-center justify-center rounded-2xl border border-[var(--border)] px-2 py-1 text-center text-xs font-semibold leading-tight text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-overlay)] hover:text-[var(--ink-strong)] disabled:cursor-wait disabled:opacity-70"
         />
       </div>
     </div>

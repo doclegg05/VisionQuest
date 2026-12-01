@@ -63,6 +63,31 @@ export function logoutNoticeFor(failure: LogoutFailure | null, place: LogoutPlac
   return failure && failure.place === place && failure.path === pathname ? failure.message : null;
 }
 
+/** How long Log out waits before it takes the failure path. A hung request must not leave "Logging out…" up. */
+export const LOGOUT_TIMEOUT_MS = 10_000;
+
+/** The sign-out request: unchanged in what it sends, but it gives up after `timeoutMs`. */
+export function requestLogout(fetchImpl: typeof fetch = fetch, timeoutMs: number = LOGOUT_TIMEOUT_MS): Promise<Response> {
+  return fetchImpl("/api/auth/session", { method: "DELETE", signal: AbortSignal.timeout(timeoutMs) });
+}
+
+export interface FailureByRoute {
+  failure: LogoutFailure | null;
+  /** The route this state was last checked against. */
+  path: string;
+}
+
+/** On a new route the failure is dropped, not just hidden, so returning to the page does not bring it back. */
+export function failureAfterRoute(state: FailureByRoute, pathname: string): FailureByRoute {
+  return state.path === pathname ? state : { failure: null, path: pathname };
+}
+
+/** Put the notice away and give focus back to the Log out button it belongs to. */
+export function dismissLogoutFailure(clear: () => void, trigger: { focus: () => void } | null): void {
+  clear();
+  trigger?.focus();
+}
+
 interface Router {
   push: (href: string) => void;
   refresh: () => void;
@@ -71,21 +96,28 @@ interface Router {
 export interface LogoutState {
   pending: boolean;
   failure: LogoutFailure | null;
-  logout: (place: LogoutPlace) => void;
+  /** `trigger` is the button tapped; focus goes back to it after Dismiss. */
+  logout: (place: LogoutPlace, trigger: HTMLElement | null) => void;
   dismiss: () => void;
 }
 
 export function useLogout(router: Router, pathname: string): LogoutState {
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<LogoutFailure | null>(null);
+  const [byRoute, setByRoute] = useState<FailureByRoute>({ failure: null, path: pathname });
   const inFlight = useRef(false);
+  const trigger = useRef<HTMLElement | null>(null);
 
-  const logout = (place: LogoutPlace) => {
+  // A route change drops the failure. Adjusted while rendering (React's pattern for state that
+  // follows a prop), not in an effect, so the stale notice never paints.
+  if (byRoute.path !== pathname) setByRoute(failureAfterRoute(byRoute, pathname));
+
+  const logout = (place: LogoutPlace, tapped: HTMLElement | null) => {
+    trigger.current = tapped;
     void runLogout({
       inFlight,
-      request: () => fetch("/api/auth/session", { method: "DELETE" }),
+      request: () => requestLogout(),
       setPending,
-      setError: (message) => setFailure(message ? { message, path: pathname, place } : null),
+      setError: (message) => setByRoute({ failure: message ? { message, path: pathname, place } : null, path: pathname }),
       onSignedOut: () => {
         router.push("/");
         router.refresh();
@@ -97,5 +129,7 @@ export function useLogout(router: Router, pathname: string): LogoutState {
     });
   };
 
-  return { pending, failure, logout, dismiss: () => setFailure(null) };
+  const dismiss = () => dismissLogoutFailure(() => setByRoute({ failure: null, path: pathname }), trigger.current);
+
+  return { pending, failure: byRoute.failure, logout, dismiss };
 }

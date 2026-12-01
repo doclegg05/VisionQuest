@@ -1,11 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { WarningCircle } from "@phosphor-icons/react";
 
 interface LogoutButtonProps {
   pending: boolean;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   className: string;
   role?: string;
   icon?: ReactNode;

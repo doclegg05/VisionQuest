@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { usePathname, useRouter } from "next/navigation";
@@ -159,7 +159,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
   const logoutState = useLogout(router, pathname);
   const loggingOut = logoutState.pending;
-  const handleLogout = () => logoutState.logout("page");
+  const handleLogout = (event: ReactMouseEvent<HTMLButtonElement>) => logoutState.logout("page", event.currentTarget);
   const noticeProps = (place: "page" | "sheet" | "menu") => ({ message: logoutNoticeFor(logoutState.failure, place, pathname), onDismiss: logoutState.dismiss });
   const sidebarNavHasMore = useMoreBelow(sidebarNavRef, primaryItems.length + secondaryItems.length);
 
@@ -313,7 +313,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
               <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
-              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={() => logoutState.logout("sheet")} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={(event) => logoutState.logout("sheet", event.currentTarget)} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
               <LogoutErrorNotice {...noticeProps("sheet")} />
             </Dialog.Content></Dialog.Portal>
           </Dialog.Root> : <button
@@ -488,7 +488,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
               {/* The menu stays open while the request runs, so "Logging out…" and any failure show here. */}
               <LogoutButton
                 pending={loggingOut}
-                onClick={() => logoutState.logout("menu")}
+                onClick={(event) => logoutState.logout("menu", event.currentTarget)}
                 role="menuitem"
                 icon={<SignOut size={16} weight="regular" />}
                 className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-white/90 transition-colors hover:bg-[var(--surface-raised)]/10 hover:text-white disabled:cursor-wait disabled:opacity-70"
