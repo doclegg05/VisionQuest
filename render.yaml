@@ -172,6 +172,13 @@ services:
         sync: false
       - key: CRON_SECRET
         generateValue: true
+      # RH2: the bearer token for GET /api/ops/status, read by the "Ops
+      # status" workflow. Its own value, 64 random hex characters, used for
+      # nothing else; the same value is the `ops-status` GitHub environment's
+      # secret. Unset or shorter than 32 characters, the route answers 503 and
+      # stays closed. No value here, so a Blueprint sync never sets or clears it.
+      - key: OPS_READ_TOKEN
+        sync: false
       # Held by the external intake automation (Power Automate). Deliberately
       # NOT CRON_SECRET: src/lib/csrf.ts has no fallback between them, so a
       # leak on the vendor side cannot reach /api/internal/*. Generated here so

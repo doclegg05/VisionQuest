@@ -1,0 +1,34 @@
+# RH2: print production's status (GET /api/ops/status) into this run's log,
+# so an agent can run `gh workflow run "Ops status"` and read the result
+# without the token ever sitting on a laptop.
+#
+# The repository is public, so this log is public. The route answers states,
+# counts, times, the commit hash, migration folder names and fixed setting and
+# job names only; src/lib/ops-status/schema.ts pins that shape with a strict
+# schema, and a failed call prints no body (curl --fail).
+#
+# OPS_READ_TOKEN is a secret of the `ops-status` environment, not of the
+# repository. The environment's deployment branch rule allows `main` only,
+# and the job checks the ref as well. The token reaches the step through
+# env:, never a run: line, and curl reads the header from stdin so the token
+# is not in its arguments. scripts/ci/__tests__/ops-status-workflow.test.mjs
+# pins all of this.
+name: Ops status
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  status:
+    if: github.ref == 'refs/heads/main'
+    environment: ops-status
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read production status
+        env:
+          OPS_READ_TOKEN: ${{ secrets.OPS_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf 'Authorization: Bearer %s\n' "$OPS_READ_TOKEN" | curl --fail --silent --show-error --max-time 30 -H @- https://visionquest.onrender.com/api/ops/status > status.json
+          jq . status.json

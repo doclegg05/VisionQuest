@@ -36,3 +36,25 @@ it("still returns 503 on database failure without leaking the error", async () =
   assert.equal(res.status, 503);
   assert.doesNotMatch(JSON.stringify(await res.json()), /private|detail/);
 });
+it("reports the deployed short commit when Render names one", async () => {
+  process.env.RENDER_GIT_COMMIT = "5C2E7F27aa11bb22cc33dd44ee55ff6677889900";
+  try {
+    const body = await (await GET()).json();
+    assert.equal(body.commit, "5c2e7f2");
+  } finally { delete process.env.RENDER_GIT_COMMIT; }
+});
+it("reports commit null when no commit is known, and never an unchecked value", async () => {
+  delete process.env.RENDER_GIT_COMMIT;
+  assert.equal((await (await GET()).json()).commit, null);
+  process.env.RENDER_GIT_COMMIT = "not a commit <script>";
+  try {
+    assert.equal((await (await GET()).json()).commit, null);
+  } finally { delete process.env.RENDER_GIT_COMMIT; }
+});
+it("reports the commit on the unhealthy answer too", async () => {
+  databaseWorks = false;
+  process.env.RENDER_GIT_COMMIT = "abcdef1234567";
+  try {
+    assert.equal((await (await GET()).json()).commit, "abcdef1");
+  } finally { delete process.env.RENDER_GIT_COMMIT; }
+});
