@@ -537,7 +537,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, [showSidebar]);
 
   return (
-    <div className="relative flex min-h-[70dvh] overflow-hidden rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-area-bg)] md:h-[72vh] md:min-h-[42rem]">
+    <div className="relative flex overflow-hidden rounded-2xl border border-[var(--chat-panel-border)] bg-[var(--chat-area-bg)] max-md:h-full md:h-[72vh] md:min-h-[42rem]">
       <div
         ref={sidebarRef}
         id="sage-conversations"
@@ -558,7 +558,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--chat-area-bg)]">
-        <div className="flex items-center gap-3 border-b border-[var(--chat-panel-border)] bg-[var(--chat-header-bg)] px-4 py-2.5 backdrop-blur">
+        <div className="flex items-center gap-3 border-b border-[var(--chat-panel-border)] bg-[var(--chat-header-bg)] px-4 py-0 backdrop-blur md:py-2.5">
           <button
             onClick={() => setShowSidebar(!showSidebar)}
             type="button"
@@ -577,7 +577,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </div>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--ink-strong)]">Sage</p>
-            <p className="text-xs text-[var(--ink-muted)]">Your SPOKES coach</p>
+            <p className="text-xs text-[var(--ink-muted)] max-md:hidden">Your SPOKES coach</p>
           </div>
           <Link
             href="/about-sage"
@@ -587,11 +587,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           </Link>
         </div>
 
-        <div ref={logRef} className="flex-1 overflow-y-auto px-4 py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
+        <div ref={logRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3 md:py-5" role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
           <div className="mx-auto max-w-3xl space-y-5">
             {messages.length === 0 && !isLoading && (
-              <div className="mt-16 text-center text-[var(--ink-muted)]">
-                <div className="mx-auto mb-5 flex justify-center">
+              <div className="mt-2 text-center text-[var(--ink-muted)] md:mt-16">
+                <div className="mx-auto mb-5 hidden justify-center md:flex">
                   <BrandLockup
                     size="md"
                     title="VisionQuest"
@@ -599,11 +599,11 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
                     align="center"
                   />
                 </div>
-                <p className="font-display text-3xl text-[var(--ink-strong)] sm:text-4xl">Chat with Sage</p>
+                <p className="font-display text-xl text-[var(--ink-strong)] md:text-4xl">Chat with Sage</p>
                 <p className="mx-auto mt-3 max-w-md text-sm leading-6">
                   Ask about goals, forms, next steps, or what feels stuck — Sage stays with you in this chat.
                 </p>
-                <div className="mt-8">
+                <div className="mt-4 md:mt-8">
                   {/* A chip starts the sentence; the student finishes it and presses Send (FS5). */}
                   <StarterChips role={role} onSelect={(prefill) => messageBoxRef.current?.fill(prefill)} />
                 </div>

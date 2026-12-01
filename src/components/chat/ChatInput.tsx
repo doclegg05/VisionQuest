@@ -313,7 +313,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
   return (
-    <div className={compact ? "p-2" : "px-3 pb-3 pt-1 sm:px-4 sm:pb-4"}>
+    <div className={compact ? "p-2" : "px-3 pb-2 pt-1 sm:px-4 sm:pb-4"}>
       <div className={compact ? "" : "mx-auto max-w-3xl"}>
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -423,7 +423,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
                 "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-semibold",
                 "text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-interactive)] hover:text-[var(--ink-strong)]",
                 "disabled:cursor-not-allowed disabled:opacity-50",
-                "min-h-11",
+                // Not on a phone, below md as the tab bar (SH3): a slash typed in the box opens the same list.
+                "min-h-11 max-md:hidden",
               ].join(" ")}
               aria-label="Open Sage commands"
             >
@@ -432,7 +433,8 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             </button>
 
             <p className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)]">
-              {uploadStatus || (compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line")}
+              {/* A phone keyboard has no Shift+Enter, so the hint is for desktop only (SH3). */}
+              {uploadStatus || <span className="max-md:hidden">{compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line"}</span>}
             </p>
 
             {disabled && onStop ? (
