@@ -9,6 +9,7 @@ import { recordStudentView } from "@/lib/audit";
 import { applyStudentOrientationCompletion } from "@/lib/orientation-completion";
 import { isVerificationRequiredItem } from "@/lib/orientation-step-resources";
 import { parseBody } from "@/lib/schemas";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 const orientationToggleSchema = z.object({
   // Not .cuid(): the canonical seed (scripts/seed-data.mjs) creates items
@@ -83,7 +84,7 @@ export const GET = withAuth(async (session, req: Request) => {
   ).length;
 
   return NextResponse.json({ items: formatted, total, done, pendingVerification });
-});
+}, OPEN_DURING_ORIENTATION);
 
 /**
  * Student "un-mark" (completed: false): clears completion AND withdraws any
@@ -213,4 +214,4 @@ export const POST = withAuth(async (session, req: Request) => {
     );
   }
   return NextResponse.json({ ok: true });
-});
+}, OPEN_DURING_ORIENTATION);

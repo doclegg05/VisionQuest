@@ -9,6 +9,12 @@
  *   const { student } = await api.post<{ student: Student }>("/api/auth/login", { studentId, password });
  */
 
+import {
+  ORIENTATION_APPROVAL_REQUIRED_CODE,
+  ORIENTATION_APPROVAL_REQUIRED_MESSAGE,
+  ORIENTATION_PATH,
+} from "./orientation-gate";
+
 // ─── Error type ─────────────────────────────────────────────────────────────
 
 export class ApiClientError extends Error {
@@ -16,9 +22,31 @@ export class ApiClientError extends Error {
     public readonly status: number,
     message: string,
     public readonly code?: string,
+    /** Where the person can go to fix it, when there is one. */
+    public readonly href?: string,
   ) {
     super(message);
     this.name = "ApiClientError";
+  }
+}
+
+/**
+ * FS10: a closed route refused a student whose orientation is not approved.
+ * The error carries the plain sentence and a link to Orientation, so no screen
+ * shows a raw 403 for it.
+ */
+export function orientationLockedError(): ApiClientError {
+  return new ApiClientError(403, ORIENTATION_APPROVAL_REQUIRED_MESSAGE, ORIENTATION_APPROVAL_REQUIRED_CODE, ORIENTATION_PATH);
+}
+
+/** Reads a 403's code without consuming the caller's body. */
+async function isOrientationRefusal(res: Response): Promise<boolean> {
+  if (res.status !== 403) return false;
+  try {
+    const body: unknown = await res.clone().json();
+    return typeof body === "object" && body !== null && (body as { code?: unknown }).code === ORIENTATION_APPROVAL_REQUIRED_CODE;
+  } catch {
+    return false;
   }
 }
 
@@ -39,6 +67,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
   }
 
   if (!res.ok) {
+    if (res.status === 403 && body?.code === ORIENTATION_APPROVAL_REQUIRED_CODE) throw orientationLockedError();
     const message = (body?.error as string) || `Request failed (${res.status})`;
     const code = (body?.code as string) || undefined;
     throw new ApiClientError(res.status, message, code);
@@ -119,5 +148,6 @@ export async function apiFetch(url: string, options?: RequestInit): Promise<Resp
     window.location.href = "/";
     throw new Error("Session expired");
   }
+  if (await isOrientationRefusal(res)) throw orientationLockedError();
   return res;
 }

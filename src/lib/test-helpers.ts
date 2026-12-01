@@ -11,14 +11,25 @@ import type { Session } from "./api-error";
 // Mock session factories
 // ---------------------------------------------------------------------------
 
+/**
+ * A student whose orientation is approved, the state every feature test
+ * assumes. FS10 locks a student whose session does not say approved, so a
+ * test of the lock itself uses mockLockedStudentSession.
+ */
 export function mockStudentSession(overrides: Partial<Session> = {}): Session {
   return {
     id: "stu-test-001",
     studentId: "testuser",
     displayName: "Test Student",
     role: "student",
+    orientationApproved: true,
     ...overrides,
   };
+}
+
+/** A student whose orientation an instructor has not approved yet (FS10). */
+export function mockLockedStudentSession(overrides: Partial<Session> = {}): Session {
+  return mockStudentSession({ orientationApproved: false, ...overrides });
 }
 
 export function mockTeacherSession(overrides: Partial<Session> = {}): Session {

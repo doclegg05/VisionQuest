@@ -4,6 +4,7 @@ import { forbidden, withAuth } from "@/lib/api-error";
 import { parseBody } from "@/lib/schemas";
 import { recordSageNoticeAcknowledgement } from "@/lib/consent";
 import { SAGE_NOTICE_VERSION } from "@/lib/about-sage/notice";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * POST /api/sage-notice { version } — the signed-in student says they read
@@ -29,4 +30,4 @@ export const POST = withAuth(async (session, req: Request) => {
   await recordSageNoticeAcknowledgement(session.id, version);
 
   return NextResponse.json({ success: true, data: { version, acknowledged: true } });
-});
+}, OPEN_DURING_ORIENTATION);

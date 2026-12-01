@@ -204,7 +204,9 @@ function sourceFiles(dir: string): string[] {
     if (entry === "node_modules" || entry.startsWith(".")) continue;
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
-    else if (EXTENSIONS.has(extname(entry)) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(entry)) out.push(path);
+    // Tests and their fixture modules (`*.test-support.ts`, imported only by
+    // tests) describe rows a stubbed database answers with; they write nothing.
+    else if (EXTENSIONS.has(extname(entry)) && !/\.(test|spec|test-support)\.[cm]?[jt]sx?$/.test(entry)) out.push(path);
   }
   return out;
 }

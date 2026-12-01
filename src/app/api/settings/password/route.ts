@@ -9,6 +9,7 @@ import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { changeOwnPassword, passwordChangeRefusal } from "@/lib/password-change";
 import { changePasswordSchema, parseBody } from "@/lib/schemas";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 interface OwnPasswordAudit {
   action: "auth.password.change" | "auth.password.change_failed";
@@ -96,4 +97,4 @@ export const POST = withAuth(async (session, req: NextRequest) => {
   });
 
   return NextResponse.json({ success: true, data: { changed: true } });
-});
+}, OPEN_DURING_ORIENTATION);

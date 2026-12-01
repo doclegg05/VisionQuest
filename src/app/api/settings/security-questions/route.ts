@@ -10,6 +10,7 @@ import { hashSecurityAnswers } from "@/lib/security-question-auth";
 import { logAuditEvent } from "@/lib/audit";
 import { isStaffRole, withAuth } from "@/lib/api-error";
 import { assertNotDemoAccount } from "@/lib/demo/guards";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 export const GET = withAuth(async (session) => {
   if (isStaffRole(session.role)) {
@@ -36,7 +37,7 @@ export const GET = withAuth(async (session) => {
     configured,
     questions: SECURITY_QUESTIONS,
   });
-});
+}, OPEN_DURING_ORIENTATION);
 
 export const POST = withAuth(async (session, req: NextRequest) => {
   // First, ahead of the staff check: a demo visitor gets the demo wording, and
@@ -90,4 +91,4 @@ export const POST = withAuth(async (session, req: NextRequest) => {
   });
 
   return Response.json({ success: true });
-});
+}, OPEN_DURING_ORIENTATION);

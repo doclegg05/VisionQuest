@@ -17,7 +17,7 @@ mock.module("@/lib/advising", { namedExports: { syncStudentAlerts: async () => {
 mock.module("@/lib/audit", { namedExports: { tryLogAuditEvent: async () => ({ audited: true }) } });
 let item: typeof import("./route");
 before(async () => { item = await import("./route"); });
-beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic" }; });
+beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic", orientationApproved: true }; });
 const get = (target: string) => item.GET(new Request(`http://localhost/api/tasks/${target}`), { params: Promise.resolve({ id: target }) });
 
 it("GET returns the owner's task", async () => {
@@ -28,7 +28,7 @@ it("GET rejects a malformed id before reading", async () => {
   assert.equal((await get("not-a-cuid")).status, 400);
 });
 it("GET hides another student's task as 404", async () => {
-  session = { id: "student-b", studentId: "student-b", role: "student", displayName: "Synthetic" };
+  session = { id: "student-b", studentId: "student-b", role: "student", displayName: "Synthetic", orientationApproved: true };
   assert.equal((await get(id)).status, 404);
 });
 it("GET requires a session", async () => {

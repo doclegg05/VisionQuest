@@ -24,7 +24,7 @@ let routes: typeof import("./route");
 let item: typeof import("./[id]/route");
 let bulk: typeof import("./bulk-status/route");
 before(async () => { routes = await import("./route"); item = await import("./[id]/route"); bulk = await import("./bulk-status/route"); });
-beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic" }; calls = 0; taskOwner = "student-a"; });
+beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic", orientationApproved: true }; calls = 0; taskOwner = "student-a"; });
 const request = (path = "", body?: unknown, method = "POST") => new Request(`http://localhost/api/tasks${path}`, body === undefined ? undefined : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 it("all task methods reject an unauthenticated request before database access", async () => {
   session = null;

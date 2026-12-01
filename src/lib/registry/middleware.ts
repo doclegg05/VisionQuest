@@ -5,7 +5,8 @@ import { getTool } from "@/lib/registry";
 import { logAuditEvent } from "@/lib/audit";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
-import { ApiError, rlsContextFor } from "@/lib/api-error";
+import { ApiError, orientationApprovalRequired, rlsContextFor } from "@/lib/api-error";
+import { isOrientationLocked } from "@/lib/orientation-gate";
 import { withRlsContext } from "@/lib/rls-context";
 import { resolvePermission } from "@/lib/rbac";
 import type { ToolDefinition } from "@/lib/registry/types";
@@ -58,6 +59,13 @@ export function withRegistry(toolId: string, handler: RegistryHandler) {
           { error: "Unauthorized", code: "UNAUTHORIZED" },
           { status: 401 },
         );
+      }
+
+      // FS10: a student whose orientation is not approved reaches only the
+      // tools flagged openDuringOrientation. Checked before the permission
+      // read and the audit row, so a refused call writes nothing.
+      if (tool.openDuringOrientation !== true && isOrientationLocked(session)) {
+        throw orientationApprovalRequired();
       }
 
       // RBAC check — query the database for granular permissions.

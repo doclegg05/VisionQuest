@@ -10,6 +10,7 @@ import {
   studentProfileAnswersToColumns,
   spokesColumnsToStudentProfileAnswers,
 } from "@/lib/spokes/student-profile-form";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * Student self-service profile fields. Currently scoped to birthDate (added
@@ -82,7 +83,7 @@ export const GET = withAuth(async (session) => {
   }
 
   return NextResponse.json({ birthDate: toIsoDate(record?.birthDate), profile });
-});
+}, OPEN_DURING_ORIENTATION);
 
 type ProfileRecordData = Partial<{
   firstName: string;
@@ -181,4 +182,4 @@ export const POST = withAuth(async (session, req: Request) => {
     updated: true,
     birthDate: toIsoDate(updated.birthDate),
   });
-});
+}, OPEN_DURING_ORIENTATION);

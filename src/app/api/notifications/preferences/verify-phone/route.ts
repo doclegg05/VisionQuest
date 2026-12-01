@@ -4,6 +4,7 @@ import { withAuth, badRequest } from "@/lib/api-error";
 import { assertNotDemoAccount } from "@/lib/demo/guards";
 import { DEMO_NO_SEND_REFUSAL } from "@/lib/demo/copy";
 import { sendVerificationCode } from "@/lib/nudges/phone-verification";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * POST /api/notifications/preferences/verify-phone
@@ -29,4 +30,4 @@ export const POST = withAuth(async (session) => {
     default:
       throw badRequest("We could not text that number. Check it and try again.");
   }
-});
+}, OPEN_DURING_ORIENTATION);

@@ -3,6 +3,7 @@ import { getXpProgress, getAchievementsWithDefs } from "@/lib/progression/engine
 import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { getRecentEvents } from "@/lib/progression/events";
 import { withAuth } from "@/lib/api-error";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * Read-only progression snapshot. The daily check-in that used to be awarded
@@ -33,4 +34,4 @@ export const GET = withAuth(async (session) => {
     readinessBreakdown: readiness.breakdown,
     recentEvents,
   });
-});
+}, OPEN_DURING_ORIENTATION);

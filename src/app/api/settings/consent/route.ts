@@ -7,6 +7,7 @@ import {
   hasActiveConsent,
   revokeConsent,
 } from "@/lib/consent";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * GET /api/settings/consent?scope=cloud_file_processing — current consent state.
@@ -22,7 +23,7 @@ export const GET = withAuth(async (session, req: Request) => {
 
   const active = await hasActiveConsent(session.id, scope.data);
   return NextResponse.json({ success: true, data: { scope: scope.data, granted: active } });
-});
+}, OPEN_DURING_ORIENTATION);
 
 const postSchema = z.object({
   scope: consentScopeSchema,
@@ -41,4 +42,4 @@ export const POST = withAuth(async (session, req: Request) => {
   }
 
   return NextResponse.json({ success: true, data: { scope, granted } });
-});
+}, OPEN_DURING_ORIENTATION);

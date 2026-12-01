@@ -6,6 +6,7 @@ import { assertNotDemoAccount } from "@/lib/demo/guards";
 import { DEMO_NO_SEND_REFUSAL } from "@/lib/demo/copy";
 import { phoneNumberInUseByAnotherStudent } from "@/lib/nudges/phone-verification";
 import { normalizedPhone } from "@/lib/nudges/sms-policy-shared";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 const preferencesSchema = z.object({
   email: z
@@ -54,7 +55,7 @@ export const GET = withAuth(async (session) => {
         }
       : { enabled: false, destination: null, consented: false },
   });
-});
+}, OPEN_DURING_ORIENTATION);
 
 // PUT — upsert email and/or SMS preferences
 export const PUT = withAuth(async (session, req: Request) => {
@@ -155,4 +156,4 @@ export const PUT = withAuth(async (session, req: Request) => {
   await Promise.all(upserts);
 
   return NextResponse.json({ ok: true });
-});
+}, OPEN_DURING_ORIENTATION);

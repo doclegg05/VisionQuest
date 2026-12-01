@@ -7,6 +7,7 @@ import {
   workProfileInputSchema,
 } from "@/lib/connect/work-profile";
 import { parseBody } from "@/lib/schemas";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * The student's own work profile — the form fallback for Sage's five-question
@@ -42,11 +43,11 @@ export const GET = withAuth(async (session: Session) => {
   requireStudent(session);
   const workProfile = await getWorkProfile(session.id);
   return NextResponse.json({ success: true, data: { workProfile } });
-});
+}, OPEN_DURING_ORIENTATION);
 
 export const PUT = withAuth(async (session: Session, req: Request) => {
   requireStudent(session);
   const body = await parseBody(req, workProfileInputSchema);
   const workProfile = await upsertWorkProfile(session.id, body, "student");
   return NextResponse.json({ success: true, data: { workProfile } });
-});
+}, OPEN_DURING_ORIENTATION);

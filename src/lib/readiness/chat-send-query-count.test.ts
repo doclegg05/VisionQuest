@@ -234,6 +234,8 @@ const counter = createQueryCounter({
   "admin:student.findUnique": {
     id: STUDENT_ID, studentId: "readiness-student", displayName: "Riley Fixture",
     role: "student", sessionVersion: 0, isActive: true, demoAccount: null,
+    // FS10: an approved student; the gate reads this from the same row.
+    orientationApprovedAt: NOW,
   },
   "admin:systemConfig.findUnique": systemConfigRow,
   $queryRaw: rawRows,

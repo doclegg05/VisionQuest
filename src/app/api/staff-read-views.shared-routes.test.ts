@@ -19,7 +19,7 @@ const STUDENT = { id: "cstudent0000000000000001", studentId: "learner1", display
 const FILE_ID = "cfile0000000000000000001";
 const GOAL_ID = "cgoal0000000000000000001";
 
-type TestSession = { id: string; studentId: string; displayName: string; role: string };
+type TestSession = { id: string; studentId: string; displayName: string; role: string; orientationApproved?: boolean };
 let session: TestSession | null = null;
 
 const auditCreates: Array<{ action: string; targetId: string | null; actorId: string | null }> = [];
@@ -98,7 +98,7 @@ before(async () => {
 });
 
 const teacher = (id: string): TestSession => ({ id, studentId: "t", displayName: "T", role: "teacher" });
-const studentSession = (): TestSession => ({ id: STUDENT.id, studentId: STUDENT.studentId, displayName: "Ada", role: "student" });
+const studentSession = (): TestSession => ({ id: STUDENT.id, studentId: STUDENT.studentId, displayName: "Ada", role: "student", orientationApproved: true });
 
 beforeEach(() => {
   auditCreates.length = 0;

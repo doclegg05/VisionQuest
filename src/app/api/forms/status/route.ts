@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, forbidden, isStaffRole, type Session } from "@/lib/api-error";
 import { assertStaffCanManageStudent } from "@/lib/classroom";
 import { recordStudentView } from "@/lib/audit";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 async function resolveTargetStudentId(session: Session, requestedStudentId?: string | null) {
   const targetStudentId = requestedStudentId?.trim() || session.id;
@@ -43,4 +44,4 @@ export const GET = withAuth(async (session, req: Request) => {
   });
 
   return NextResponse.json({ submissions });
-});
+}, OPEN_DURING_ORIENTATION);

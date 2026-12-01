@@ -1393,6 +1393,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     requiredRoles: ["student", "teacher", "admin"],
     auditLevel: "none",
     enabled: true,
+    openDuringOrientation: true,
     tags: ["notifications"],
   },
   {
@@ -1404,6 +1405,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     requiredRoles: ["student", "teacher", "admin"],
     auditLevel: "none",
     enabled: true,
+    openDuringOrientation: true,
     tags: ["notifications"],
   },
   {

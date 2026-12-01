@@ -3,6 +3,7 @@ import { withAuth } from "@/lib/api-error";
 import { checkReadinessAchievements, recordDailyCheckin } from "@/lib/progression/engine";
 import { awardEvent } from "@/lib/progression/events";
 import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * Daily check-in. An explicit POST the app shell calls once on mount
@@ -41,4 +42,4 @@ export const POST = withAuth(async (session) => {
   }
 
   return NextResponse.json({ success: true, data: { awarded, readinessAchievementsAdded } });
-});
+}, OPEN_DURING_ORIENTATION);

@@ -10,6 +10,7 @@ import { assertStaffCanManageStudent } from "@/lib/classroom";
 import { syncStudentAlerts } from "@/lib/advising";
 import { deferPerStudent } from "@/lib/after-response";
 import { safeUploadName } from "@/lib/upload-name";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 async function resolveTargetStudentId(session: Session, requestedStudentId?: string | null) {
   const targetStudentId = requestedStudentId?.trim() || session.id;
@@ -119,4 +120,4 @@ export const POST = withAuth(async (session, req: NextRequest) => {
     logger.error("Form upload error", { error: errorForLog(error) });
     return NextResponse.json({ error: "Upload failed." }, { status: 500 });
   }
-});
+}, OPEN_DURING_ORIENTATION);

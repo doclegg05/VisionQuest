@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { addConnection, writeConnection } from "@/lib/notifications";
 import { withAuth } from "@/lib/api-error";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 const HEARTBEAT_INTERVAL = 30_000; // 30 seconds
 const MAX_REPLAY_NOTIFICATIONS = 20;
@@ -79,7 +80,7 @@ export const GET = withAuth(async (session, req: Request) => {
       Connection: "keep-alive",
     },
   });
-});
+}, OPEN_DURING_ORIENTATION);
 
 /**
  * On reconnect, send any notifications created after the client's last-seen ID.

@@ -4,6 +4,7 @@ import { forbidden, withAuth } from "@/lib/api-error";
 import { parseBody } from "@/lib/schemas";
 import { recordWelcomeCompleted } from "@/lib/progression/welcome-completion";
 import { WELCOME_PATHS } from "@/lib/progression/welcome-routing";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /**
  * POST /api/welcome/complete
@@ -37,4 +38,4 @@ export const POST = withAuth(async (session, req: NextRequest) => {
   const { path } = await parseBody(req, welcomeCompleteSchema);
   await recordWelcomeCompleted(session.id, path);
   return NextResponse.json({ success: true });
-});
+}, OPEN_DURING_ORIENTATION);

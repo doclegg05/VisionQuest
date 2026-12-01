@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
 import { detectedFileType } from "@/lib/file-security";
-import { getSession } from "@/lib/auth";
+import { withAuth } from "@/lib/api-error";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 import { downloadFile, getPresignedDownloadUrl, storageObjectExists } from "@/lib/storage";
 import { canViewForm, FORMS, getFormById } from "@/lib/spokes/forms";
 
-export async function GET(req: Request) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+// Open while orientation waits for approval: the orientation forms download from here.
+export const GET = withAuth(async (session, req: Request) => {
 
   const { searchParams } = new URL(req.url);
   const formId = searchParams.get("formId");
@@ -102,4 +100,4 @@ export async function GET(req: Request) {
       "Cache-Control": "private, max-age=3600",
     },
   });
-}
+}, OPEN_DURING_ORIENTATION);

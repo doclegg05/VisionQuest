@@ -21,7 +21,7 @@ mock.module("@/lib/dashboard/student-dashboard", { namedExports: {
 } });
 let routes: { GET: (request: Request) => Promise<Response> }[];
 before(async () => { routes = await Promise.all([import("./overview/route"), import("./activity/route"), import("./support/route")]); });
-beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic" }; calls = []; unavailable = false; });
+beforeEach(() => { session = { id: "student-a", studentId: "student-a", role: "student", displayName: "Synthetic", orientationApproved: true }; calls = []; unavailable = false; });
 it("dashboard readers authenticate and reject non-student roles before reading", async () => {
   for (const role of [null, "teacher", "admin", "coordinator"] as const) {
     session = role ? { id: "staff", studentId: "staff", role, displayName: "Synthetic" } : null;

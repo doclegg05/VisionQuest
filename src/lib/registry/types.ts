@@ -60,6 +60,12 @@ export interface ToolDefinition {
   /** Whether this capability is currently enabled */
   enabled: boolean;
 
+  /**
+   * FS10: true when a student whose orientation is not approved may still use
+   * this tool through `withRegistry`. Leave unset for everything else.
+   */
+  openDuringOrientation?: true;
+
   /** What data context must be loaded before invoking */
   requiresContext?: string[];
 

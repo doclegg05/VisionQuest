@@ -26,6 +26,8 @@ export const DASHBOARD_FIXTURES: QueryFixtures = {
   "admin:student.findUnique": {
     id: DASHBOARD_STUDENT_ID, studentId: "readiness-student", displayName: "Riley Fixture",
     role: "student", sessionVersion: 0, isActive: true, demoAccount: null,
+    // FS10: the pinned student is approved, so the gate is the one session read.
+    orientationApprovedAt: DASHBOARD_NOW,
   },
   // Layout and page.
   "goal.count": 2,

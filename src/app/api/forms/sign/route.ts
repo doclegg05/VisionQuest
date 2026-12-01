@@ -12,6 +12,7 @@ import { deferPerStudent } from "@/lib/after-response";
 import { parseBody } from "@/lib/schemas";
 import { decodeSignaturePng, SIGNATURE_DATA_URL_PREFIX } from "@/lib/signature-png";
 import { fileBelongsToStudent } from "@/lib/forms/signature-files";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 // Signature is a base64 PNG data URL — body length capped to keep upstream
 // `Buffer.from(base64Data, "base64")` size bounded (existing 500_000 byte limit
@@ -143,4 +144,4 @@ export const POST = withAuth(async (session, req: NextRequest) => {
     logger.error("Signature submission error", { error: errorForLog(error) });
     return NextResponse.json({ error: "Signature submission failed." }, { status: 500 });
   }
-});
+}, OPEN_DURING_ORIENTATION);

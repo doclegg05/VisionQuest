@@ -4,6 +4,12 @@ import { getSession } from "./auth";
 import type { DemoAccountKind } from "./demo/config";
 import { errorForLog } from "./log-error";
 import { logger } from "./logger";
+import {
+  isOrientationLocked,
+  ORIENTATION_APPROVAL_REQUIRED_CODE,
+  ORIENTATION_APPROVAL_REQUIRED_MESSAGE,
+  type OrientationGateOptions,
+} from "./orientation-gate";
 import { rlsRoleFor } from "./rls-headers";
 import { withRlsContext, type RlsContext } from "./rls-context";
 import { routePattern, withheldServerEvent } from "./sentry-scrub";
@@ -66,6 +72,14 @@ export function notFound(msg = "Not found") {
 
 export function conflict(msg: string) {
   return new ApiError(409, msg, "CONFLICT");
+}
+
+/**
+ * FS10: the refusal a closed route gives a student whose orientation is not
+ * approved yet. It names no student and writes nothing.
+ */
+export function orientationApprovalRequired() {
+  return new ApiError(403, ORIENTATION_APPROVAL_REQUIRED_MESSAGE, ORIENTATION_APPROVAL_REQUIRED_CODE);
 }
 
 export function rateLimited(msg = "Too many requests, please try again later") {
@@ -177,20 +191,30 @@ export function isStaffRole(role: string) {
  * Wraps a route handler with auth + error handling.
  * The handler receives the validated session as first arg.
  *
+ * FS10: a student whose orientation is not approved is refused every route
+ * that does not pass `OPEN_DURING_ORIENTATION` (src/lib/orientation-gate.ts).
+ * The check runs before the RLS context and before the handler, so a refused
+ * call reads and writes nothing.
+ *
  * Usage:
  *   export const GET = withAuth(async (session, req) => {
  *     return NextResponse.json({ user: session.displayName });
  *   });
+ *   export const GET = withAuth(handler, OPEN_DURING_ORIENTATION);
  */
 export function withAuth<
   Args extends unknown[],
 >(
   handler: (session: Session, ...args: Args) => Promise<Response>,
+  options: OrientationGateOptions = {},
 ): (...args: Args) => Promise<Response> {
   return withErrorHandler(async (...args: Args) => {
     const session = await getSession();
     if (!session) throw unauthorized();
     const typedSession = session as Session;
+    if (options.openDuringOrientation !== true && isOrientationLocked(typedSession)) {
+      throw orientationApprovalRequired();
+    }
     return withRlsContext(rlsContextFor(typedSession), () => handler(typedSession, ...args));
   });
 }

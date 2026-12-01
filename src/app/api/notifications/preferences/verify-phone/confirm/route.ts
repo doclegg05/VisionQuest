@@ -7,6 +7,7 @@ import { DEMO_NO_SEND_REFUSAL } from "@/lib/demo/copy";
 import { confirmVerificationCode } from "@/lib/nudges/phone-verification";
 import { rateLimit } from "@/lib/rate-limit";
 import { parseBody } from "@/lib/schemas";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 const confirmSchema = z.object({
   code: z
@@ -69,4 +70,4 @@ export const POST = withAuth(async (session, req: Request) => {
     default:
       throw badRequest("That code is not right. Check it and try again.");
   }
-});
+}, OPEN_DURING_ORIENTATION);

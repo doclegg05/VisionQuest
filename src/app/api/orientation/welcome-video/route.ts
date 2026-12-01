@@ -9,6 +9,7 @@ import {
   WELCOME_VIDEO_ORIENTATION_ITEM_ID,
   WELCOME_VIDEO_XP,
 } from "@/lib/orientation-welcome-video";
+import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
 
 /** Records an ended welcome-video playback and awards its idempotent XP. */
 export const POST = withAuth(async (session) => {
@@ -47,4 +48,4 @@ export const POST = withAuth(async (session) => {
     syncStudentAlerts(session.id),
   );
   return NextResponse.json({ ok: true, awarded, xp: awarded ? WELCOME_VIDEO_XP : 0 });
-});
+}, OPEN_DURING_ORIENTATION);
