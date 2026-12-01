@@ -38,6 +38,10 @@ model Student {
   classroomConfirmedAt DateTime? // Set once Sage has confirmed the student is in the right classroom
   offboardedAt         DateTime? // Set by the admin-only manual offboarding flow — see docs/DATA_RETENTION_POLICY.md
   demoAccount          DemoAccountKind? // Non-null only for cohort demo accounts; NULL for every real person
+  /// Mirror of OrientationApproval.approvedAt (FS10). Written only by the
+  /// orientation_approval_mirror trigger; a guard trigger refuses any change
+  /// from a role under row-level security. Read by getSession.
+  orientationApprovedAt DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -105,6 +109,8 @@ model Student {
   connections             Connection[]             @relation("StudentConnections")
   proposedConnections     Connection[]             @relation("ProposedConnections")
   sentConnections         Connection[]             @relation("SentConnections")
+  orientationApproval       OrientationApproval?  @relation("OrientationApprovalStudent")
+  orientationApprovalsGiven OrientationApproval[] @relation("OrientationApprovalApprover")
 
   @@index([demoAccount, createdAt])
   @@schema("visionquest")
@@ -333,6 +339,32 @@ model OrientationItem {
 
   progress OrientationProgress[]
 
+  @@schema("visionquest")
+}
+
+enum OrientationApprovalSource {
+  instructor
+  backfill
+  seed
+  demo
+
+  @@schema("visionquest")
+}
+
+/// One row per student: an instructor approved their orientation, or the row
+/// came from the FS10 backfill, a seed, or demo creation (approvedById null).
+/// Insert-only for vq_app. Student.orientationApprovedAt mirrors it by trigger.
+model OrientationApproval {
+  id           String                    @id @default(cuid())
+  studentId    String                    @unique
+  approvedById String?
+  source       OrientationApprovalSource
+  approvedAt   DateTime                  @default(now())
+
+  student    Student  @relation("OrientationApprovalStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  approvedBy Student? @relation("OrientationApprovalApprover", fields: [approvedById], references: [id], onDelete: NoAction)
+
+  @@index([approvedById])
   @@schema("visionquest")
 }
 
