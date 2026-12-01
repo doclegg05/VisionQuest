@@ -55,7 +55,7 @@ function data(goals: GoalData[]): StudentData {
     goalEvidence: [],
     reviewQueue: [],
     formSubmissions: [],
-    orientation: { items: [], progress: [] },
+    orientation: { items: [], progress: [], approval: null },
     certification: { templates: [], cert: null },
     publicCredentialPage: null,
     applications: [],

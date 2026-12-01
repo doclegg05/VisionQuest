@@ -4,6 +4,7 @@ import type {
 } from "./types";
 import { MemoryInspectorPanel } from "./MemoryInspectorPanel";
 import { SageActivityPanel } from "./SageActivityPanel";
+import { OrientationApprovalPanel } from "./OrientationApprovalPanel";
 import {
   applicationStatusLabel,
   eventRegistrationStatusLabel,
@@ -30,6 +31,11 @@ interface ProgressTabProps {
   /** Orientation honor-system verification (P1-1) */
   orientationVerifying: string | null;
   onOrientationVerify: (itemId: string, decision: "confirm" | "decline") => void;
+  /** FS10: the approve request is running. */
+  orientationApproving: boolean;
+  /** FS10: the instructor approved during this visit. */
+  orientationApprovedThisVisit: boolean;
+  onOrientationApprove: () => void;
   /** Conversations show-all toggle */
   showAllConversations: boolean;
   onShowAllConversations: () => void;
@@ -58,6 +64,9 @@ export default function ProgressTab({
   onApplicationVerify,
   orientationVerifying,
   onOrientationVerify,
+  orientationApproving,
+  orientationApprovedThisVisit,
+  onOrientationApprove,
   showAllConversations,
   onShowAllConversations,
 }: ProgressTabProps) {
@@ -150,6 +159,15 @@ export default function ProgressTab({
             })}
           </div>
         )}
+        <OrientationApprovalPanel
+          items={orientation.items}
+          progress={orientation.progress}
+          approval={orientation.approval}
+          approving={orientationApproving}
+          approvedThisVisit={orientationApprovedThisVisit}
+          dateFormatter={dateFormatter}
+          onApprove={onOrientationApprove}
+        />
       </div>
 
       {/* Certification */}

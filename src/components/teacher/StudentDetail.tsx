@@ -140,6 +140,9 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
   const [certOutcomeVerifying, setCertOutcomeVerifying] = useState(false);
   const [applicationVerifying, setApplicationVerifying] = useState<string | null>(null);
   const [orientationVerifying, setOrientationVerifying] = useState<string | null>(null);
+  const [orientationApproving, setOrientationApproving] = useState(false);
+  const [orientationApprovedAt, setOrientationApprovedAt] = useState<number | null>(null);
+  const orientationApproveRef = useRef(false);
   const [showResetPw, setShowResetPw] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [reset, setReset] = useState<ResetState>({ kind: "idle" });
@@ -330,6 +333,41 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
       notify(outcome.notice);
     } finally {
       setOrientationVerifying((current) => releaseFlag(current, itemId));
+    }
+  }
+
+  /**
+   * FS10: approve the student's orientation. It opens the rest of VisionQuest
+   * to them and cannot be undone here, so it is confirmed first. The ref stops
+   * a second tap that lands before React re-renders the disabled button.
+   */
+  async function handleOrientationApprove() {
+    if (orientationApproveRef.current || !data) return;
+    const approved = await confirm({
+      title: "Approve this student's orientation?",
+      message: "This opens the rest of VisionQuest to the student. You cannot undo it here.",
+      confirmLabel: "Approve orientation",
+      destructive: false,
+    });
+    if (!approved || orientationApproveRef.current) return;
+    orientationApproveRef.current = true;
+    setOrientationApproving(true);
+    notify(null);
+    try {
+      const result = await sendStudentAction({
+        url: `/api/teacher/students/${encodeURIComponent(data.student.id)}/orientation-approval`,
+        method: "POST",
+        failed: "Orientation was not approved.",
+      });
+      const outcome = actionOutcome(result, "Orientation approved.");
+      if (outcome.reload) {
+        setOrientationApprovedAt(Date.now());
+        await loadData();
+      }
+      notify(outcome.notice);
+    } finally {
+      orientationApproveRef.current = false;
+      setOrientationApproving(false);
     }
   }
 
@@ -670,6 +708,9 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                 onApplicationVerify={handleApplicationVerify}
                 orientationVerifying={orientationVerifying}
                 onOrientationVerify={handleOrientationVerify}
+                orientationApproving={orientationApproving}
+                orientationApprovedThisVisit={orientationApprovedAt !== null}
+                onOrientationApprove={() => void handleOrientationApprove()}
                 showAllConversations={showAllConversations}
                 onShowAllConversations={() => setShowAllConversations(true)}
               />

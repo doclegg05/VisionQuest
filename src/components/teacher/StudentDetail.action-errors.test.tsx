@@ -34,6 +34,7 @@ const ACTION_HANDLERS = [
   "handleCertOutcomeVerify",
   "handleApplicationVerify",
   "handleOrientationVerify",
+  "handleOrientationApprove",
   "handleResetPassword",
   "toggleStudentStatus",
   "handleArchive",
@@ -356,7 +357,7 @@ function studentData(overrides: Partial<StudentData> = {}): StudentData {
     goalEvidence: [],
     reviewQueue: [],
     formSubmissions: [],
-    orientation: { items: [], progress: [] },
+    orientation: { items: [], progress: [], approval: null },
     certification: { templates: [], cert: null },
     publicCredentialPage: null,
     applications: [],
@@ -386,6 +387,7 @@ function renderProgressHtml(verificationStatus: "pending" | "declined"): string 
       progress: [
         { itemId: "item-1", completed: false, completedAt: null, verificationStatus, verifiedAt: null },
       ],
+      approval: null,
     },
   });
   return renderToString(
@@ -400,6 +402,9 @@ function renderProgressHtml(verificationStatus: "pending" | "declined"): string 
         onApplicationVerify={() => {}}
         orientationVerifying={null}
         onOrientationVerify={() => {}}
+        orientationApproving={false}
+        orientationApprovedThisVisit={false}
+        onOrientationApprove={() => {}}
         showAllConversations
         onShowAllConversations={() => {}}
       />,
@@ -429,7 +434,9 @@ describe("orientation badges read as plain words", () => {
 
   it("the declined badge shows no escape code and no dash", () => {
     const text = renderProgress("declined");
-    assert.ok(text.includes("Required Sent back to student Ready to Work"), text);
+    // FS10: the approval panel now follows the item list, so the badge is
+    // followed by its words rather than by the next section's title.
+    assert.ok(text.includes("Required Sent back to student You can approve orientation"), text);
     assert.ok(!text.includes("\\u2014"), text);
   });
 });

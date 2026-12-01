@@ -174,6 +174,53 @@ describe("GET /api/teacher/students/[id]", () => {
     mockRecordStudentView.mock.mockImplementation(async () => undefined);
   });
 
+  // FS10 slice B: the orientation review shows whether, when and by whom
+  // orientation was approved, or which backfill, seed or demo path did it.
+  it("returns the orientation approval with the approver's name and the source", async () => {
+    mockStudentFindUnique.mock.mockImplementation(async () => ({
+      ...makeStudent(),
+      orientationApproval: {
+        approvedAt: new Date("2026-12-02T15:00:00.000Z"),
+        source: "instructor",
+        approvedBy: { displayName: "Pat Teacher" },
+      },
+    }));
+    const res = await route.GET(mockRequest("/api/teacher/students/student-1", { method: "GET" }) as never, {
+      params: Promise.resolve({ id: "student-1" }),
+    } as never);
+    const body = await res.json();
+
+    const select = mockStudentFindUnique.mock.calls[0]?.arguments[0].select;
+    assert.deepEqual(select.orientationApproval, {
+      select: { approvedAt: true, source: true, approvedBy: { select: { displayName: true } } },
+    });
+    assert.deepEqual(body.orientation.approval, {
+      approvedAt: "2026-12-02T15:00:00.000Z",
+      source: "instructor",
+      approverName: "Pat Teacher",
+    });
+  });
+
+  it("returns no approval, and no approver name for a backfilled one", async () => {
+    const res = await route.GET(mockRequest("/api/teacher/students/student-1", { method: "GET" }) as never, {
+      params: Promise.resolve({ id: "student-1" }),
+    } as never);
+    assert.equal((await res.json()).orientation.approval, null);
+
+    mockStudentFindUnique.mock.mockImplementation(async () => ({
+      ...makeStudent(),
+      orientationApproval: { approvedAt: new Date("2026-03-20T10:00:00.000Z"), source: "backfill", approvedBy: null },
+    }));
+    const backfilled = await route.GET(mockRequest("/api/teacher/students/student-1", { method: "GET" }) as never, {
+      params: Promise.resolve({ id: "student-1" }),
+    } as never);
+    assert.deepEqual((await backfilled.json()).orientation.approval, {
+      approvedAt: "2026-03-20T10:00:00.000Z",
+      source: "backfill",
+      approverName: null,
+    });
+  });
+
   it("selects certType and maps certification evidence per cert, not certifications[0]", async () => {
     const req = mockRequest("/api/teacher/students/student-1", { method: "GET" });
     const ctx = { params: Promise.resolve({ id: "student-1" }) };

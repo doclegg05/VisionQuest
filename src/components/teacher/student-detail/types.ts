@@ -35,6 +35,13 @@ export interface OrientationItemData {
   required: boolean;
 }
 
+/** FS10: how a student's orientation was approved. `approverName` is null for a backfill, seed or demo row. */
+export interface OrientationApprovalData {
+  approvedAt: string;
+  source: "instructor" | "backfill" | "seed" | "demo";
+  approverName: string | null;
+}
+
 export interface OrientationProgressData {
   itemId: string;
   completed: boolean;
@@ -258,6 +265,7 @@ export interface StudentData {
   orientation: {
     items: OrientationItemData[];
     progress: OrientationProgressData[];
+    approval: OrientationApprovalData | null;
   };
   certification: {
     templates: CertTemplateData[];

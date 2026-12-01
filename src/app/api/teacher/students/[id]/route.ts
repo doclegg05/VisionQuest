@@ -95,6 +95,11 @@ export const GET = withRegistry("admin.student_detail", async (session, _req, ct
           verifiedAt: true,
         },
       },
+      // FS10: who approved orientation and when, or which backfill, seed or
+      // demo path recorded it (approvedBy is null for those).
+      orientationApproval: {
+        select: { approvedAt: true, source: true, approvedBy: { select: { displayName: true } } },
+      },
       certifications: {
         select: {
           id: true,
@@ -508,6 +513,13 @@ export const GET = withRegistry("admin.student_detail", async (session, _req, ct
     orientation: {
       items: orientationItems,
       progress: student.orientationProgress,
+      approval: student.orientationApproval
+        ? {
+            approvedAt: student.orientationApproval.approvedAt,
+            source: student.orientationApproval.source,
+            approverName: student.orientationApproval.approvedBy?.displayName ?? null,
+          }
+        : null,
     },
     certification: {
       templates: certTemplates,

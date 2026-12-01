@@ -90,6 +90,9 @@ function render(
       onApplicationVerify={(id) => calls.push(id)}
       orientationVerifying={null}
       onOrientationVerify={() => {}}
+      orientationApproving={false}
+      orientationApprovedThisVisit={false}
+      onOrientationApprove={() => {}}
       showAllConversations
       onShowAllConversations={() => {}}
       {...overrides}

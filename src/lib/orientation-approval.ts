@@ -15,17 +15,12 @@ import { recordOrientationComplete, repairOrientationComplete } from "@/lib/prog
 import { awardEvent } from "@/lib/progression/events";
 import { getProgression, updateProgression } from "@/lib/progression/service";
 import { ORIENTATION_PENDING_STATUS } from "@/lib/progression/orientation-waiting";
+import type { OrientationReadiness } from "@/lib/orientation-approval-rule";
+
+export { notReadyMessage, type OrientationReadiness } from "@/lib/orientation-approval-rule";
 
 /** The points the milestone carries. recordOrientationComplete adds the same 75 to the saved state. */
 export const ORIENTATION_COMPLETE_XP = 75;
-
-/** Where a student stands against the approval rule: every REQUIRED item has a completed row. */
-export interface OrientationReadiness {
-  /** Required items with no completed row, pending ones included. */
-  readonly missingRequired: number;
-  /** Of those, the ones the student sent for the instructor's check. */
-  readonly waitingForCheck: number;
-}
 
 export interface OrientationApprovalRecord {
   readonly approvedAt: Date;
@@ -54,21 +49,6 @@ export async function readOrientationReadiness(studentId: string): Promise<Orien
     where: { studentId, itemId: { in: missing }, verificationStatus: ORIENTATION_PENDING_STATUS },
   });
   return { missingRequired: missing.length, waitingForCheck };
-}
-
-function stepCount(count: number): string {
-  return `${count} ${count === 1 ? "step" : "steps"}`;
-}
-
-/** Why an approval cannot happen yet, with the counts, in plain words for the instructor. */
-export function notReadyMessage({ missingRequired, waitingForCheck }: OrientationReadiness): string {
-  const notDone = missingRequired - waitingForCheck;
-  const parts = ["Orientation is not ready to approve."];
-  if (waitingForCheck > 0) {
-    parts.push(`${stepCount(waitingForCheck)} still ${waitingForCheck === 1 ? "needs" : "need"} your check.`);
-  }
-  if (notDone > 0) parts.push(`The student still has ${stepCount(notDone)} to finish.`);
-  return parts.join(" ");
 }
 
 /** True when the student has an active enrollment in a class this teacher instructs. */
