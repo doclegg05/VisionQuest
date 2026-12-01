@@ -8,9 +8,14 @@
 // dedicated step that lost its flag line stays green having tested nothing.
 // This wrapper adds Node's TAP reporter through NODE_OPTIONS (reporter flags
 // placed after the file globs are ignored, and Node 24 prints the spec
-// reporter even through a pipe), streams the output, and then requires: the
-// command exited 0, no SKIPPED placeholder ran, nothing was skipped, and at
-// least <n> tests passed.
+// reporter even through a pipe), streams the output, and then requires:
+//   - the command exited 0;
+//   - no SKIPPED placeholder ran;
+//   - no test or suite line carries a TAP "# SKIP" or "# TODO" directive (a
+//     suite skipped as a whole counts as 0 tests and 0 skipped in the summary,
+//     so only its own line shows it);
+//   - the summary reports no skipped, todo, failed or cancelled tests;
+//   - at least <n> tests passed.
 import { spawn } from "node:child_process";
 
 import { judgeDbSuite, parseTapSummary } from "./test-report.mjs";

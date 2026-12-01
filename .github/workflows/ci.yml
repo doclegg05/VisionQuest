@@ -166,12 +166,19 @@ jobs:
           # every test file that produced a result, which the next step checks.
           # Reporter flags go through NODE_OPTIONS because `npm test` puts its
           # file globs last, and Node ignores reporter flags placed after them.
+          # A future test under src/ that spawns `node --test` with this
+          # NODE_OPTIONS and a cleared NODE_TEST_CONTEXT would overwrite the
+          # report file. The check then fails loudly on a short list; it never
+          # passes a dropped file. No test under src/ does this today.
           NODE_OPTIONS: >-
             --test-reporter=spec --test-reporter-destination=stdout
             --test-reporter=./scripts/ci/reported-files-reporter.mjs
             --test-reporter-destination=${{ runner.temp }}/unit-test-files.json
 
       - name: Prove every unit test file reported
+        # Runs after a red `npm test` too, so a failing run still says which
+        # files never reported.
+        if: ${{ !cancelled() }}
         # Full runs have dropped whole files without a failure. This compares
         # the files that produced a result above against every tracked
         # src/**/*.test.ts(x) and fails on any that did not.
@@ -185,10 +192,14 @@ jobs:
       #
       # Every database step below runs through scripts/ci/check-db-suite.mjs.
       # Without its flag a database suite runs one passing placeholder and the
-      # step stays green, so the wrapper fails the step on a SKIPPED
-      # placeholder, on any skipped test, or on fewer passing tests than the
-      # --min pinned here. Each --min is the suite's registered test count
-      # (2026-12-01): raise it when you add tests, lower it only with a reason.
+      # step stays green, so the wrapper fails the step when the command exits
+      # non-zero, when a SKIPPED placeholder ran, when any test or suite
+      # carries a TAP "# SKIP" or "# TODO" directive (a skipped suite counts
+      # as zero tests in the summary, so the summary alone cannot see it),
+      # when the summary reports skipped, todo, failed or cancelled tests, or
+      # when fewer tests passed than the --min pinned here. Each --min is the
+      # suite's registered test count (2026-12-01): raise it when you add
+      # tests, lower it only with a reason.
       - name: Apply migrations to RLS test database
         run: |
           npx prisma db execute --file scripts/test-support/supabase-roles.sql --schema prisma/schema.prisma

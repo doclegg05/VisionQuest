@@ -57,16 +57,17 @@ test("judgeDbSuite refuses a placeholder run even when it passes", () => {
 });
 
 test("judgeDbSuite refuses fewer passing tests than the pinned minimum", () => {
-  const summary = { tests: 3, pass: 3, fail: 0, skipped: 0, cancelled: 0, todo: 0, placeholders: [] };
+  const summary = { tests: 3, pass: 3, fail: 0, skipped: 0, cancelled: 0, todo: 0, placeholders: [], directives: [] };
   assert.deepEqual(judgeDbSuite(summary, { min: 3 }), []);
   assert.match(judgeDbSuite(summary, { min: 4 }).join("\n"), /3 passing tests, fewer than the pinned minimum of 4/);
 });
 
-test("judgeDbSuite refuses skipped, failed and cancelled tests and a missing summary", () => {
-  const base = { tests: 5, pass: 5, fail: 0, skipped: 0, cancelled: 0, todo: 0, placeholders: [] };
+test("judgeDbSuite refuses skipped, todo, failed and cancelled tests and a missing summary", () => {
+  const base = { tests: 5, pass: 5, fail: 0, skipped: 0, cancelled: 0, todo: 0, placeholders: [], directives: [] };
   assert.match(judgeDbSuite({ ...base, skipped: 2 }, { min: 1 }).join(), /2 skipped/);
   assert.match(judgeDbSuite({ ...base, fail: 1 }, { min: 1 }).join(), /1 failed/);
   assert.match(judgeDbSuite({ ...base, cancelled: 1 }, { min: 1 }).join(), /1 cancelled/);
+  assert.match(judgeDbSuite({ ...base, todo: 1 }, { min: 1 }).join(), /1 todo/);
   assert.match(judgeDbSuite(null, { min: 1 }).join(), /no TAP summary/);
 });
 
@@ -91,10 +92,43 @@ test("check-db-suite fails a placeholder-only run and passes a real one", () => 
   assert.equal(short.status, 1, short.stdout + short.stderr);
 });
 
-test("check-db-suite fails a run whose suite skipped", () => {
-  const r = run("check-db-suite.mjs", ["--min", "1", "--", process.execPath, "--test", fixture("skipped")]);
+test("check-db-suite fails a suite-level skip that the summary counts as zero", () => {
+  // Minimum 2 is met by the two real tests, so only the skip rule can fire.
+  const r = run("check-db-suite.mjs", ["--min", "2", "--", process.execPath, "--test", fixture("skipped-with-real")]);
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stdout, /skipped/);
+  assert.match(r.stdout, /::error::.*"real SQL" was skipped/);
+  assert.doesNotMatch(r.stdout, /fewer than the pinned minimum/);
+});
+
+test("check-db-suite fails a run with a todo test", () => {
+  const r = run("check-db-suite.mjs", ["--min", "1", "--", process.execPath, "--test", fixture("todo")]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /::error::.*"later" is marked todo/);
+});
+
+test("parseTapSummary names skip and todo directives at any indent", () => {
+  const summary = parseTapSummary(`TAP version 13
+ok 1 - real SQL # SKIP
+    ok 2 - nested later # TODO
+not ok 3 - flaky # TODO not yet
+ok 4 - fine
+1..4
+# tests 2
+# pass 1
+# fail 0
+# skipped 0
+# todo 0
+`);
+  assert.deepEqual(summary.directives, [
+    { name: "real SQL", directive: "SKIP" },
+    { name: "nested later", directive: "TODO" },
+    { name: "flaky", directive: "TODO" },
+  ]);
+  assert.deepEqual(judgeDbSuite(summary, { min: 1 }), [
+    '"real SQL" was skipped; a database step must run every test',
+    '"nested later" is marked todo; a database step must run every test',
+    '"flaky" is marked todo; a database step must run every test',
+  ]);
 });
 
 test("check-db-suite fails when the suite itself fails", () => {
@@ -148,8 +182,8 @@ test("the reporter plus check-test-files-reported catch a file that never report
   }
 });
 
-test("check-test-files-reported fails when the reporter wrote nothing", () => {
+test("check-test-files-reported says the unit run wrote no report when the file is missing", () => {
   const r = run("check-test-files-reported.mjs", ["--reported", path.join(tmpdir(), "no-such-report.json")]);
   assert.equal(r.status, 1);
-  assert.match(r.stdout + r.stderr, /no-such-report\.json/);
+  assert.match(r.stdout + r.stderr, /the unit run wrote no report at .*no-such-report\.json/);
 });

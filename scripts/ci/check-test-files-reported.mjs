@@ -10,7 +10,7 @@
 // directory under src/, so it misses src/proxy.test.ts and its neighbours.
 // --expected takes a newline-separated list instead, for tests.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { findUnreportedFiles } from "./test-report.mjs";
 
@@ -26,6 +26,10 @@ function lines(text) {
 }
 
 function readReported(file) {
+  if (!existsSync(file)) {
+    console.error(`::error::check-test-files-reported: the unit run wrote no report at ${file}`);
+    process.exit(1);
+  }
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     if (!Array.isArray(parsed)) throw new Error("not a JSON array");
