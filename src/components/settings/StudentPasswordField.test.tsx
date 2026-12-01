@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
 
@@ -10,6 +12,7 @@ import {
 import {
   StudentPasswordField,
   StudentPasswordFieldView,
+  hideOnFormSubmit,
   isPasswordTooShort,
   typedPasswordLength,
   type StudentPasswordFieldViewProps,
@@ -302,5 +305,77 @@ describe("StudentPasswordField: focus", () => {
     for (const control of [tag(html, "input"), tag(html, "button")]) {
       assert.doesNotMatch(control, /focus:outline-none|focus:ring-2|focus:ring-\[/u, control);
     }
+  });
+});
+
+describe("StudentPasswordField: hidden again when its form is sent", () => {
+  // A student taps Show, the sign-in fails, and the password must not stay on
+  // a shared classroom screen. Node's own EventTarget and Event stand in for
+  // the form and its submit event: there is no DOM library here.
+
+  function fakeInput(): { form: EventTarget } {
+    return { form: new EventTarget() };
+  }
+
+  function submit(form: EventTarget): Event {
+    const event = new Event("submit", { cancelable: true });
+    form.dispatchEvent(event);
+    return event;
+  }
+
+  it("hides the password when the form that owns the input is sent", () => {
+    const input = fakeInput();
+    let hidden = 0;
+    hideOnFormSubmit(input, () => (hidden += 1));
+
+    submit(input.form);
+    assert.equal(hidden, 1);
+  });
+
+  it("hides it even when the form's own handler stops the browser's submit, as sign-in does", () => {
+    const input = fakeInput();
+    input.form.addEventListener("submit", (event) => event.preventDefault());
+    let hidden = 0;
+    hideOnFormSubmit(input, () => (hidden += 1));
+
+    const event = submit(input.form);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(hidden, 1);
+  });
+
+  it("does not stop the submit or change how the form handles it", () => {
+    const input = fakeInput();
+    hideOnFormSubmit(input, () => undefined);
+
+    assert.equal(submit(input.form).defaultPrevented, false);
+  });
+
+  it("stops listening when the field goes away", () => {
+    const input = fakeInput();
+    let hidden = 0;
+    const stop = hideOnFormSubmit(input, () => (hidden += 1));
+
+    stop();
+    submit(input.form);
+    assert.equal(hidden, 0);
+  });
+
+  it("does nothing, and does not throw, for a field with no form or no input yet", () => {
+    for (const input of [{ form: null }, null]) {
+      let hidden = 0;
+      const stop = hideOnFormSubmit(input, () => (hidden += 1));
+      assert.doesNotThrow(stop);
+      assert.equal(hidden, 0);
+    }
+  });
+
+  it("is wired in the component: the effect subscribes the input and only the callback sets state", () => {
+    // renderToString runs no effects, so the wiring is read from the source.
+    const source = readFileSync(path.join(process.cwd(), "src/components/settings/StudentPasswordField.tsx"), "utf8");
+    assert.match(source, /const input = document\.getElementById\(id\);/u);
+    assert.match(
+      source,
+      /return hideOnFormSubmit\(input instanceof HTMLInputElement \? input : null, \(\) => setRevealed\(false\)\);\s*\}, \[id\]\);/u,
+    );
   });
 });

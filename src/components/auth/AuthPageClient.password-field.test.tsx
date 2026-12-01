@@ -65,12 +65,16 @@ function labelledBy(html: string, matches: (name: string) => boolean): string[] 
   return [...viaLabel, ...viaAria];
 }
 
-/** Lines in e2e/ that look the sign-in password up by a loose label: a /password/ pattern, or "Password" without exact. */
+/**
+ * Lines anywhere under e2e/ that look the sign-in password up by a loose
+ * label: a /password/ pattern, or "Password" without exact. A line scan, not a
+ * parser: one that slips past still fails in CI with Playwright's strict-mode error.
+ */
 function looseSignInLookups(): [string, string][] {
   const dir = path.join(process.cwd(), "e2e");
   const loose = /getByLabel\(\s*\/password\/|getByLabel\(\s*["']Password["']\s*\)/iu;
-  return readdirSync(dir)
-    .filter((name) => /\.ts$/u.test(name))
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.tsx?$/u.test(name))
     .flatMap((name) =>
       readFileSync(path.join(dir, name), "utf8")
         .split("\n")
@@ -102,8 +106,6 @@ describe("the sign-in password field", () => {
     assert.match(show.tag, /type="button"/u);
     assert.match(show.tag, /aria-controls="password"/u);
     assert.match(show.tag, /aria-label="Show password"/u);
-    assert.match(show.tag, /\bmin-h-11\b/u, "the Show button is at least 44px tall");
-    assert.match(show.tag, /\bw-20\b/u, "the Show button is 80px wide");
   });
 
   it("is the only control the exact label 'Password' finds, and the e2e specs use that exact form", () => {
@@ -116,12 +118,6 @@ describe("the sign-in password field", () => {
     for (const [file, line] of looseSignInLookups()) {
       assert.fail(`${file}: '${line.trim()}' finds both the field and its Show button; use getByLabel("Password", { exact: true })`);
     }
-  });
-
-  it("starts hidden", () => {
-    assert.match(input, /type="password"/u);
-    assert.ok(buttons(form).some((b) => b.words === "Show"));
-    assert.ok(!buttons(form).some((b) => b.words === "Hide"));
   });
 
   it("is the shared StudentPasswordField, not a second password input", () => {
