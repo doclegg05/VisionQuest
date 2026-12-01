@@ -332,6 +332,7 @@ if (!SHOULD_RUN) {
       // resolve other students' goal_stale alerts left by earlier CI steps.
       // Those rows are put back as they were afterwards.
       const othersBefore = await otherStudentsStaleAlerts();
+      let caseError: unknown = null;
       try {
         const keys = goalIds.map((id) => `goal_stale:${id}`);
         let finished = 0;
@@ -344,9 +345,20 @@ if (!SHOULD_RUN) {
         assert.ok(waited, "neither writer waited on the student's lock");
         assert.equal(summary.skippedStudents, 0);
         assert.equal(await alertCount(keys), keys.length);
-      } finally {
-        await restoreOtherStudentsStaleAlerts(othersBefore);
+      } catch (error) {
+        caseError = error;
       }
+      // The restore has its own catch, so a failed restore cannot replace the
+      // case's own failure: when both fail, both are reported.
+      try {
+        await restoreOtherStudentsStaleAlerts(othersBefore);
+      } catch (restoreError) {
+        if (caseError) {
+          throw new AggregateError([caseError, restoreError], "The case failed, and restoring other students' alerts failed too.");
+        }
+        throw restoreError;
+      }
+      if (caseError) throw caseError;
       assert.deepEqual(await otherStudentsStaleAlerts(), othersBefore, "another student's goal_stale alerts changed");
     });
   });
