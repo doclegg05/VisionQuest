@@ -7,6 +7,7 @@ import { errorForLog } from "./log-error";
 import { logger } from "./logger";
 import { withStudentRlsContext } from "./rls-context";
 import { studentLogKey } from "@/lib/log-keys";
+import { deferAfterResponse } from "./after-response";
 import type { BookingAudience } from "@/lib/demo/guards";
 export { buildStudentAlertDescriptors } from "./advising-alerts";
 export {
@@ -171,10 +172,63 @@ export interface SyncStudentAlertsOptions {
   notify?: boolean;
 }
 
+/**
+ * How long the one retry of a skipped sync waits. A skip means another writer
+ * held the student's alert-sync lock for ALERT_SYNC_LOCK_TIMEOUT_MS (3 s);
+ * a few seconds later it has normally committed.
+ */
+export const ALERT_SYNC_RETRY_DELAY_MS = 5_000;
+
 export async function syncStudentAlerts(
   studentId: string,
   { notify = true }: SyncStudentAlertsOptions = {},
 ) {
+  await runStudentAlertSync(studentId, notify, "first");
+}
+
+type SyncPlan = ReturnType<typeof import("./advising-sync").buildStudentAlertSyncPlan>;
+
+/** The intervention nudges for the alerts a sync found. A failure is logged, never thrown. */
+async function sendSyncNudges(
+  studentId: string,
+  studentSignals: NonNullable<SyncPlan["studentSignals"]>,
+  plan: Pick<SyncPlan, "desiredAlerts" | "goalEvidenceEntries" | "goalReviewItems">,
+  now: Date,
+): Promise<void> {
+  try {
+    await syncInterventionNotifications({
+      studentId,
+      studentName: studentSignals.displayName,
+      studentLabel: studentSignals.studentId,
+      studentEmail: studentSignals.email,
+      alerts: plan.desiredAlerts,
+      evidenceEntries: plan.goalEvidenceEntries,
+      reviewQueue: plan.goalReviewItems,
+      now,
+    });
+  } catch (error) {
+    logger.error("Failed to sync intervention notifications", {
+      student: studentLogKey(studentId),
+      error: errorForLog(error),
+    });
+  }
+}
+
+/**
+ * One alert sync. When its write is skipped because the student's alert-sync
+ * lock stayed busy, the writer holding the lock may have built its plan
+ * before the change this sync carried, so the first attempt schedules ONE
+ * retry: it waits ALERT_SYNC_RETRY_DELAY_MS, reads the student's state again
+ * and rebuilds the plan. The retry never schedules another; a skipped retry
+ * is logged once by applyStudentAlertSyncPlan (surface "alert_sync_retry"),
+ * and the next sync or the daily sweep catches up. A skipped sync sends no
+ * nudges; the retry that runs sends them.
+ *
+ * deferAfterResponse runs the retry after the response inside a request, and
+ * at once, detached, where there is none (the scheduled sweep and job
+ * handlers). Either way it keeps the caller's RLS context.
+ */
+async function runStudentAlertSync(studentId: string, notify: boolean, attempt: "first" | "retry"): Promise<void> {
   const [{ loadStudentAlertSyncContext }, { applyStudentAlertSyncPlan, buildStudentAlertSyncPlan }] =
     await Promise.all([import("./advising-sync-context"), import("./advising-sync")]);
   const now = new Date();
@@ -191,31 +245,25 @@ export async function syncStudentAlerts(
     context,
   });
 
-  await applyStudentAlertSyncPlan({
+  const { skipped } = await applyStudentAlertSyncPlan({
     studentId,
     now,
     existing,
     desiredAlerts,
+    surface: attempt === "first" ? "alert_sync" : "alert_sync_retry",
   });
-
-  if (notify && studentSignals) {
-    try {
-      await syncInterventionNotifications({
-        studentId,
-        studentName: studentSignals.displayName,
-        studentLabel: studentSignals.studentId,
-        studentEmail: studentSignals.email,
-        alerts: desiredAlerts,
-        evidenceEntries: goalEvidenceEntries,
-        reviewQueue: goalReviewItems,
-        now,
-      });
-    } catch (error) {
-      logger.error("Failed to sync intervention notifications", {
-        student: studentLogKey(studentId),
-        error: errorForLog(error),
+  if (skipped) {
+    if (attempt === "first") {
+      deferAfterResponse(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, ALERT_SYNC_RETRY_DELAY_MS));
+        await runStudentAlertSync(studentId, notify, "retry");
       });
     }
+    return;
+  }
+
+  if (notify && studentSignals) {
+    await sendSyncNudges(studentId, studentSignals, { desiredAlerts, goalEvidenceEntries, goalReviewItems }, now);
   }
 }
 
