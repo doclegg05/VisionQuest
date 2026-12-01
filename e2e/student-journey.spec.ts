@@ -193,15 +193,16 @@ test.describe("Day-1 student journey", () => {
       await expect(nextStepBadge).toHaveCount(1);
       await expect(nextStepBadge).toBeVisible();
 
-      // ...with an actionable CTA. The journey engine puts orientation at
-      // step 0, and the seeded student's orientation is deliberately kept
-      // incomplete (one item pending teacher verification), so the one
-      // next step must be orientation with its CTA pointing at /orientation.
+      // ...with an actionable CTA. FS10: the established student's
+      // orientation is done and approved (the seed asserts it), so the one
+      // next step is past orientation: a real link inside the app, and not
+      // back to Orientation. Which step it is belongs to the next-step
+      // engine's own tests.
       const cta = main.getByTestId("current-target-cta");
       // Same transient-duplicate guard as the secondary-page loop below.
       await expect(cta).toHaveCount(1, { timeout: 20_000 });
       await expect(cta).toBeVisible();
-      await expect(cta).toHaveAttribute("href", "/orientation");
+      await expect(cta).toHaveAttribute("href", /^\/(?!orientation(?:$|[?#/]))/u);
       await expect(cta).not.toHaveText(/^\s*$/);
     } finally {
       await page.close();

@@ -585,7 +585,7 @@ jobs:
         #
         # The two seeds are safe to run together because their delete scopes
         # are disjoint by construction: seed-cohort scopes every deleteMany to
-        # `{ startsWith: "cbench" }`, and seed-e2e-users to its three e2e-*
+        # `{ startsWith: "cbench" }`, and seed-e2e-users to its four e2e-*
         # logins plus the e2e class code. Neither can reach the other's rows.
         #
         # Ordering: after `migrate deploy` so it meets a real schema, and

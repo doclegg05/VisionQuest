@@ -19,10 +19,12 @@ import { createPrisma } from "./helpers/db";
  * are split so Playwright stays out of the benchmark runner (the shape
  * e2e/bench-connect-journey.spec.ts established).
  *
- * WHY A CASE NOTE AND NOT A VERIFICATION. Confirming the seeded pending
- * orientation claim is the other candidate action, and it is a better story —
- * but it consumes the fixture: the second run finds nothing pending and the
- * measurement silently becomes a different, shorter loop. A case note is a real
+ * WHY A CASE NOTE AND NOT A VERIFICATION. The established student it walks is
+ * approved with orientation done (FS10), and sits in the queue for a
+ * deliberate signal the seed asserts: a confirmed big goal with no pathway.
+ * Confirming a pending orientation claim (the waiting student has one) would
+ * be a better story, but it consumes the fixture: the second run finds
+ * nothing pending and the measurement silently becomes a shorter loop. A case note is a real
  * recorded action (POST /api/teacher/students/[id]/notes, audit-logged) that
  * can be taken again tomorrow, so this number stays comparable across runs.
  *
@@ -130,7 +132,7 @@ test("Teacher loop: queue → student → one recorded action → back to the qu
       await expect(noteBody).toBeVisible({ timeout: 30_000 });
       await noteBody.click();
       teacherTaps += 1;
-      await noteBody.fill("Checked in about the pending orientation item.");
+      await noteBody.fill("Checked in about a pathway for the big goal.");
       await page.getByRole("button", { name: /^add note$/iu }).click();
       teacherTaps += 1;
       await expect(page.getByText("Case note saved.")).toBeVisible({ timeout: 30_000 });

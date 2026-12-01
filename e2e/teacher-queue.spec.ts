@@ -7,6 +7,10 @@ import { loginContext } from "./helpers/auth";
  * overview keeps appointments and the roster, and every control on a queue
  * row is a 44px touch target at phone width.
  *
+ * The established student's row is there for a deliberate signal the seed
+ * asserts: a confirmed big goal with no pathway. Their orientation is done and
+ * approved (FS10).
+ *
  * Requires the fixture seed: npx tsx scripts/seed-e2e-users.ts
  */
 test("teacher home shows one queue, keeps appointments and the roster, with 44px controls at 375px", async ({ browser }) => {

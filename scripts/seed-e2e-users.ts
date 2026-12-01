@@ -47,10 +47,14 @@ import {
   E2E_JOURNEY_STUDENT,
   E2E_STUDENT,
   E2E_TEACHER,
+  E2E_WAITING_STUDENT,
 } from "../e2e/fixtures";
 import { resetStudentToDayOne } from "../e2e/helpers/db";
 import { acknowledgeSageNoticeForFixture } from "../src/lib/about-sage/notice-fixture";
-import { approveOrientationForFixture } from "../src/lib/orientation-approval-fixture";
+import {
+  approveOrientationForFixture,
+  removeOrientationApprovalForFixture,
+} from "../src/lib/orientation-approval-fixture";
 import { assertSafeE2eSeedTarget } from "../src/lib/e2e-seed-guard";
 
 // Already-set process env always wins over .env.local — @next/env never
@@ -79,6 +83,38 @@ const MARKER_ITEMS = [
     description: "E2E fixture — instructor-led honor-system step.",
   },
 ] as const;
+
+/**
+ * The states the teacher and student specs rely on, checked after seeding so a
+ * drifted seed fails here, with a reason, not as a puzzling spec failure.
+ *   established: approved, no orientation item left undone, and a confirmed
+ *     big goal with no pathway (its deliberate queue signal);
+ *   waiting: not approved, and at least one item waiting on the teacher.
+ */
+async function assertFixtureStates(
+  prisma: PrismaClient,
+  ids: { established: string; waiting: string },
+): Promise<void> {
+  const problems: string[] = [];
+  if (!(await prisma.orientationApproval.findUnique({ where: { studentId: ids.established } }))) {
+    problems.push("the established student is not approved");
+  }
+  if ((await prisma.orientationProgress.count({ where: { studentId: ids.established, completed: false } })) > 0) {
+    problems.push("the established student has an orientation item not complete");
+  }
+  const unmatchedGoal = await prisma.goal.count({
+    where: { studentId: ids.established, level: "bhag", status: "confirmed", pathwayId: null },
+  });
+  if (unmatchedGoal === 0) problems.push("the established student has no confirmed big goal without a pathway");
+  if (await prisma.orientationApproval.findUnique({ where: { studentId: ids.waiting } })) {
+    problems.push("the waiting student is approved");
+  }
+  const pending = await prisma.orientationProgress.count({
+    where: { studentId: ids.waiting, completed: false, verificationStatus: "pending" },
+  });
+  if (pending === 0) problems.push("the waiting student has no step waiting on the teacher");
+  if (problems.length > 0) throw new Error(`E2E fixtures are not in the states the specs need: ${problems.join("; ")}`);
+}
 
 async function main() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -120,6 +156,7 @@ async function main() {
         E2E_TEACHER.login,
         E2E_STUDENT.login,
         E2E_JOURNEY_STUDENT.login,
+        E2E_WAITING_STUDENT.login,
       ];
       const fixtureStudents = await prisma.student.findMany({
         where: { studentId: { in: fixtureLogins } },
@@ -218,6 +255,24 @@ async function main() {
       },
     });
 
+    const waitingStudent = await prisma.student.upsert({
+      where: { studentId: E2E_WAITING_STUDENT.login },
+      update: {
+        email: E2E_WAITING_STUDENT.email,
+        displayName: E2E_WAITING_STUDENT.displayName,
+        passwordHash: (await hashPassword(E2E_WAITING_STUDENT.password)).hash,
+        role: "student",
+        isActive: true,
+        mustChangePassword: false,
+      },
+      create: {
+        studentId: E2E_WAITING_STUDENT.login,
+        email: E2E_WAITING_STUDENT.email,
+        displayName: E2E_WAITING_STUDENT.displayName,
+        passwordHash: (await hashPassword(E2E_WAITING_STUDENT.password)).hash,
+      },
+    });
+
     // ── Recovery questions ───────────────────────────────────────────────
     // The (student) layout forces /recovery-setup before ANY student page
     // when the 3-question recovery set is missing, so seeded users need a
@@ -228,7 +283,7 @@ async function main() {
       elementary_school: "Test Elementary",
       favorite_teacher: "Testy",
     });
-    for (const user of [teacher, student, journeyStudent]) {
+    for (const user of [teacher, student, journeyStudent, waitingStudent]) {
       for (const answer of recoveryAnswers) {
         await prisma.securityQuestionAnswer.upsert({
           where: {
@@ -249,7 +304,7 @@ async function main() {
 
     // The student layout sends a student to /sage-notice until the current
     // notice is acknowledged. Staff never see that gate.
-    for (const user of [student, journeyStudent]) {
+    for (const user of [student, journeyStudent, waitingStudent]) {
       await acknowledgeSageNoticeForFixture(prisma, user.id);
     }
 
@@ -273,7 +328,7 @@ async function main() {
       create: { classId: spokesClass.id, instructorId: teacher.id },
     });
 
-    for (const enrollee of [student, journeyStudent]) {
+    for (const enrollee of [student, journeyStudent, waitingStudent]) {
       await prisma.studentClassEnrollment.upsert({
         where: {
           classId_studentId: { classId: spokesClass.id, studentId: enrollee.id },
@@ -284,8 +339,8 @@ async function main() {
     }
 
     // ── Orientation items ────────────────────────────────────────────────
-    // The established student needs >= 2 items for their progress pair (one
-    // complete, one pending teacher verification).
+    // The waiting student needs >= 2 items: every one complete but one, which
+    // waits on the teacher's check.
     let items = await prisma.orientationItem.findMany({
       orderBy: { sortOrder: "asc" },
       select: { id: true, label: true },
@@ -310,38 +365,41 @@ async function main() {
 
     if (items.length < 2) {
       throw new Error(
-        "Could not establish two orientation items — the established student's progress pair needs both.",
+        "Could not establish two orientation items: the waiting student needs one done and one waiting on a check.",
       );
     }
 
-    // ── Established student: orientation progress + confirmed goal ───────
-    const [firstItem, secondItem] = items;
+    // ── Established student: every item complete, plus a confirmed goal ──
+    // FS10: approved below, so every item is complete first. An approval with
+    // a step still waiting on the teacher is a state the app refuses to make.
+    const secondItem = items[1];
     const now = new Date();
+    const done = { completed: true, completedAt: now, verificationStatus: null, verifiedBy: null, verifiedAt: null };
+    for (const item of items) {
+      await prisma.orientationProgress.upsert({
+        where: { studentId_itemId: { studentId: student.id, itemId: item.id } },
+        update: done,
+        create: { studentId: student.id, itemId: item.id, completed: true, completedAt: now },
+      });
+    }
 
-    await prisma.orientationProgress.upsert({
-      where: { studentId_itemId: { studentId: student.id, itemId: firstItem.id } },
-      update: { completed: true, completedAt: now },
-      create: { studentId: student.id, itemId: firstItem.id, completed: true, completedAt: now },
-    });
-
-    // Pending teacher verification — renders the "Student marked done —
-    // verify" surface on the teacher's Progress tab (#orientation-review).
-    await prisma.orientationProgress.upsert({
-      where: { studentId_itemId: { studentId: student.id, itemId: secondItem.id } },
-      update: {
-        completed: false,
-        completedAt: null,
-        verificationStatus: "pending",
-        verifiedBy: null,
-        verifiedAt: null,
-      },
-      create: {
-        studentId: student.id,
-        itemId: secondItem.id,
-        completed: false,
-        verificationStatus: "pending",
-      },
-    });
+    // ── Waiting student: one step waiting on the teacher's check ─────────
+    // Every other item complete; the second sent for checking. That renders
+    // the "Student says done" surface on the teacher's Progress tab
+    // (#orientation-review), and the student stays locked until approval.
+    for (const item of items) {
+      const waiting = item.id === secondItem.id;
+      await prisma.orientationProgress.upsert({
+        where: { studentId_itemId: { studentId: waitingStudent.id, itemId: item.id } },
+        update: waiting
+          ? { completed: false, completedAt: null, verificationStatus: "pending", verifiedBy: null, verifiedAt: null }
+          : done,
+        create: waiting
+          ? { studentId: waitingStudent.id, itemId: item.id, completed: false, verificationStatus: "pending" }
+          : { studentId: waitingStudent.id, itemId: item.id, completed: true, completedAt: now },
+      });
+    }
+    await removeOrientationApprovalForFixture(prisma, waitingStudent.id);
 
     // Goal has no natural unique key — find-by-marker-content, else create.
     const goalContent = "E2E: Land a stable IT support job";
@@ -352,7 +410,8 @@ async function main() {
     if (existingGoal) {
       await prisma.goal.update({
         where: { id: existingGoal.id },
-        data: { status: "confirmed", confirmedAt: now, confirmedBy: teacher.id },
+        // No pathway, on purpose: the unmatched goal keeps this student in the queue.
+        data: { status: "confirmed", confirmedAt: now, confirmedBy: teacher.id, pathwayId: null },
       });
     } else {
       await prisma.goal.create({
@@ -372,6 +431,7 @@ async function main() {
     // instructor has not approved. The established student stands for one who
     // has been in the program a while, so it is approved, with the milestone.
     await approveOrientationForFixture(prisma, student.id, "seed");
+    await assertFixtureStates(prisma, { established: student.id, waiting: waitingStudent.id });
 
     // ── Journey student: reset to true day-1 state ───────────────────────
     // The dashboard sends a student to the welcome tour only while they have
@@ -401,6 +461,7 @@ async function main() {
     console.log(`  teacher    ${E2E_TEACHER.login} (${teacher.id})`);
     console.log(`  student    ${E2E_STUDENT.login} (${student.id})`);
     console.log(`  journey    ${E2E_JOURNEY_STUDENT.login} (${journeyStudent.id})`);
+    console.log(`  waiting    ${E2E_WAITING_STUDENT.login} (${waitingStudent.id})`);
     console.log(`  class      ${E2E_CLASS.code} (${spokesClass.id})`);
     console.log(`  orientation items: ${items.length}`);
     console.log(`  login rate-limit buckets cleared: ${rl.count}`);

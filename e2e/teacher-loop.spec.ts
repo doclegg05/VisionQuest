@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { E2E_CLASS, E2E_STUDENT, E2E_TEACHER } from "./fixtures";
+import { E2E_CLASS, E2E_TEACHER, E2E_WAITING_STUDENT } from "./fixtures";
 import { loginContext } from "./helpers/auth";
 
 /**
@@ -10,9 +10,11 @@ import { loginContext } from "./helpers/auth";
  *
  *   npx tsx scripts/seed-e2e-users.ts
  *
- * The seeded student is guaranteed queue-worthy: incomplete orientation
- * contributes urgency, and one orientation item sits in "pending teacher
- * verification" — the exact surface this loop must reach. The dashboard is
+ * The seeded waiting student (E2E_WAITING_STUDENT) is queue-worthy for a real
+ * reason: they finished every orientation step they can, one step sits in
+ * "pending teacher verification" (the exact surface this loop must reach),
+ * and orientation is not approved, so it counts toward urgency. The seed
+ * asserts that state. They are locked (FS10) until an instructor approves. The dashboard is
  * scoped to the fixture class (?classId=) so the flow stays deterministic
  * on shared databases.
  */
@@ -44,8 +46,8 @@ test("teacher works the loop: queue → student detail → anchors → verificat
     const { queue } = (await queueResponse.json()) as {
       queue: Array<{ studentId: string; publicStudentId: string; urgencyScore: number }>;
     };
-    const seeded = queue.find((entry) => entry.publicStudentId === E2E_STUDENT.login);
-    expect(seeded, `${E2E_STUDENT.login} should be in the intervention queue`).toBeTruthy();
+    const seeded = queue.find((entry) => entry.publicStudentId === E2E_WAITING_STUDENT.login);
+    expect(seeded, `${E2E_WAITING_STUDENT.login} should be in the intervention queue`).toBeTruthy();
     expect(seeded!.urgencyScore).toBeGreaterThan(0);
     const studentDbId = seeded!.studentId;
 
@@ -62,7 +64,7 @@ test("teacher works the loop: queue → student detail → anchors → verificat
       .filter({ hasText: "Needs attention" })
       .first();
     const studentLink = queuePanel
-      .getByRole("link", { name: new RegExp(E2E_STUDENT.displayName, "i") })
+      .getByRole("link", { name: new RegExp(E2E_WAITING_STUDENT.displayName, "i") })
       .first();
     await expect(studentLink).toBeVisible({ timeout: 20_000 });
 
