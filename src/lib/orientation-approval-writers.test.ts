@@ -8,7 +8,7 @@
  * select, a `where` filter, `row.orientationApprovedAt`.
  *
  * How a write is told from a read. Every .ts, .tsx, .js and .mjs file under
- * src/ and scripts/ (tests excepted) is parsed with the TypeScript compiler,
+ * src/, scripts/ and e2e/ (tests excepted) is parsed with the TypeScript compiler,
  * and each mention of the name is classified by where it sits:
  *   - an object key under a write argument (data, create, update, ...) is a
  *     write, whatever its value;
@@ -21,8 +21,13 @@
  *     which passes a read value on;
  *   - `x.orientationApprovedAt` or `x["orientationApprovedAt"]` is a read,
  *     unless it is the target of an assignment;
- *   - a string or template that names the column next to UPDATE, INSERT or
- *     SET is raw SQL writing it.
+ *   - any string or template that names the column is treated as raw SQL
+ *     that may write it, whatever verb is near it, because a query can split
+ *     the verb and the name across literals or interpolate the name. Only
+ *     the files in STRING_ALLOW_LIST may name it in a string, and each of
+ *     them only reads it.
+ * The scan covers src/, scripts/ and e2e/. A separate check refuses an
+ * UPDATE or INSERT naming the column in any migration but the two FS10 ones.
  * What this cannot see: a key built at run time (a computed name, or an
  * object spread from somewhere this file cannot follow). The trigger covers
  * those.
@@ -30,12 +35,21 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import ts from "typescript";
 
 const COLUMN = "orientationApprovedAt";
-const ROOTS = ["src", "scripts"];
+const ROOTS = ["src", "scripts", "e2e"];
+
+/**
+ * Files that may name the column in a string. Each must only read it:
+ * the FS10 preflight's counts are SELECTs run in a read-only transaction.
+ */
+const STRING_ALLOW_LIST = new Set(["scripts/lib/fs10-preflight.mjs"]);
+
+/** The two migrations that create and fill the column; no other may write it. */
+const FS10_MIGRATIONS = new Set(["20261202120000_add_orientation_approval", "20261202120100_backfill_orientation_approval"]);
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs"]);
 
 /** Prisma argument keys whose contents are written. */
@@ -94,8 +108,17 @@ function isAssignmentTarget(node: ts.Node): boolean {
   );
 }
 
-function sqlWritesColumn(text: string): boolean {
-  return text.includes(COLUMN) && /\b(UPDATE|INSERT|SET)\b/i.test(text);
+/**
+ * A string literal that is really a key or an access, not text sent anywhere:
+ * `{ "orientationApprovedAt": x }` and `row["orientationApprovedAt"]`, which
+ * the object-key and access rules already classify.
+ */
+function isKeyOrAccess(node: ts.Node): boolean {
+  const parent = node.parent;
+  return (
+    (ts.isPropertyAssignment(parent) && parent.name === node) ||
+    (ts.isElementAccessExpression(parent) && parent.argumentExpression === node)
+  );
 }
 
 /** Every place in `source` that writes the column. */
@@ -103,6 +126,7 @@ export function findWrites(source: string, fileName = "file.ts"): Finding[] {
   const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : fileName.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS;
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
   const findings: Finding[] = [];
+  const stringsAllowed = STRING_ALLOW_LIST.has(fileName);
   const at = (node: ts.Node, kindName: Finding["kind"]) =>
     findings.push({ line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1, kind: kindName });
 
@@ -121,12 +145,14 @@ export function findWrites(source: string, fileName = "file.ts"): Finding[] {
       if (isAssignmentTarget(node)) at(node, "assignment");
     } else if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-      sqlWritesColumn(node.text)
+      node.text.includes(COLUMN) &&
+      !isKeyOrAccess(node) &&
+      !stringsAllowed
     ) {
       at(node, "raw SQL");
-    } else if (ts.isTemplateExpression(node)) {
+    } else if (ts.isTemplateExpression(node) && !stringsAllowed) {
       const text = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join(" ");
-      if (sqlWritesColumn(text)) at(node, "raw SQL");
+      if (text.includes(COLUMN)) at(node, "raw SQL");
     }
     ts.forEachChild(node, visit);
   };
@@ -146,7 +172,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("Student.orientationApprovedAt has no application writer (FS10)", () => {
-  it("finds no write under src/ or scripts/", () => {
+  it("finds no write under src/, scripts/ or e2e/", () => {
     const writes: string[] = [];
     let mentions = 0;
     for (const root of ROOTS) {
@@ -154,7 +180,7 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
         const source = readFileSync(path, "utf8");
         if (!source.includes(COLUMN)) continue;
         mentions += 1;
-        for (const finding of findWrites(source, path)) {
+        for (const finding of findWrites(source, relative(process.cwd(), path))) {
           writes.push(`${relative(process.cwd(), path)}:${finding.line} (${finding.kind})`);
         }
       }
@@ -162,6 +188,19 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
     assert.deepEqual(writes, [], `only the orientation_approval_mirror trigger may write ${COLUMN}`);
     // The session's account select names it, so a scan that read nothing is broken.
     assert.ok(mentions >= 1, "the scan found no file naming the column at all");
+  });
+
+  it("no migration but the two FS10 ones names the column in an UPDATE or INSERT", () => {
+    const dir = join(process.cwd(), "prisma", "migrations");
+    const offenders = readdirSync(dir)
+      .filter((folder) => !FS10_MIGRATIONS.has(folder) && statSync(join(dir, folder)).isDirectory())
+      .filter((folder) => {
+        const sqlPath = join(dir, folder, "migration.sql");
+        // A folder with no migration.sql writes nothing.
+        if (!existsSync(sqlPath)) return false;
+        return readFileSync(sqlPath, "utf8").split(";").some((statement) => statement.includes(COLUMN) && /\b(UPDATE|INSERT)\b/i.test(statement));
+      });
+    assert.deepEqual(offenders, []);
   });
 
   describe("the classifier", () => {
@@ -172,7 +211,6 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["a nested where", `prisma.student.findMany({ where: { OR: [{ ${COLUMN}: null }] } });`],
       ["a property read", `const approved = row.${COLUMN} !== null;`],
       ["an element read", `const approved = row["${COLUMN}"] !== null;`],
-      ["a raw select", `db.$queryRaw\`SELECT count(*) FROM "Student" WHERE "${COLUMN}" IS NOT NULL\`;`],
       ["a value read and passed on", `buildAlerts({ signals: { ${COLUMN}: row.${COLUMN} } });`],
     ];
     for (const [label, code] of reads) {
@@ -190,9 +228,20 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["an element assignment", `row["${COLUMN}"] = new Date();`, "assignment"],
       ["raw SQL", `db.$executeRawUnsafe('UPDATE "Student" SET "${COLUMN}" = now() WHERE id = $1', id);`, "raw SQL"],
       ["a raw template", `db.$executeRaw\`UPDATE "Student" SET "${COLUMN}" = \${at} WHERE id = \${id}\`;`, "raw SQL"],
+      // Any string naming the column is flagged outside the allow list: SQL can
+      // split the verb and the name across literals, or interpolate the name.
+      ["a raw select outside the allow list", `db.$queryRaw\`SELECT count(*) FROM "Student" WHERE "${COLUMN}" IS NOT NULL\`;`, "raw SQL"],
+      ["the verb and the name in different literals", `db.$executeRawUnsafe('UPDATE "Student" SET ' + '"${COLUMN}" = now()');`, "raw SQL"],
+      ["a name kept for interpolation", `const col = "${COLUMN}"; db.$executeRawUnsafe(\`UPDATE "Student" SET "\${col}" = now()\`);`, "raw SQL"],
     ];
     for (const [label, code, kind] of writes) {
       it(`flags ${label}`, () => assert.deepEqual(findWrites(code).map((f) => f.kind), [kind]));
     }
+
+    it("lets an allow-listed file name the column in a read-only query", () => {
+      const query = `export const SQL = \`SELECT count(*) FROM "Student" WHERE "${COLUMN}" IS NOT NULL\`;`;
+      assert.deepEqual(findWrites(query, "scripts/lib/fs10-preflight.mjs"), []);
+      assert.equal(findWrites(query, "scripts/lib/other.mjs").length, 1);
+    });
   });
 });
