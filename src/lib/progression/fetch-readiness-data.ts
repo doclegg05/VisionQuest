@@ -21,7 +21,7 @@ export interface StudentReadinessData {
  * object on (Sage's snapshot and context bundle) sees a new field.
  */
 export interface PerStudentReadinessData extends StudentReadinessData {
-  orientationPendingCount: number;
+  orientationAwaitingCheckCount: number;
 }
 
 /** One row of the grouped orientation read: how many of a student's items share a completed flag and a check status. */
@@ -36,7 +36,7 @@ export interface OrientationCounts {
   /** Items with a completed row: the count `orientationProgress.count({ completed: true })` gave. */
   completedCount: number;
   /** Items not completed whose claim waits on the instructor (`verificationStatus` "pending"). */
-  pendingCount: number;
+  awaitingCheckCount: number;
 }
 
 /**
@@ -50,9 +50,9 @@ export function orientationCountsFromGroups(rows: readonly OrientationGroupRow[]
   return rows.reduce<OrientationCounts>((counts, row) => {
     const n = row._count._all;
     if (row.completed) return { ...counts, completedCount: counts.completedCount + n };
-    if (row.verificationStatus === ORIENTATION_PENDING_STATUS) return { ...counts, pendingCount: counts.pendingCount + n };
+    if (row.verificationStatus === ORIENTATION_PENDING_STATUS) return { ...counts, awaitingCheckCount: counts.awaitingCheckCount + n };
     return counts;
-  }, { completedCount: 0, pendingCount: 0 });
+  }, { completedCount: 0, awaitingCheckCount: 0 });
 }
 
 /**
@@ -67,7 +67,7 @@ export function orientationCountsFromGroups(rows: readonly OrientationGroupRow[]
 export interface ReadinessFacts {
   progressionState: string | null;
   orientationCompletedCount: number;
-  orientationPendingCount: number;
+  orientationAwaitingCheckCount: number;
   orientationTotalCount: number;
   bhagCompleted: boolean;
   certificationsEarned: number;
@@ -117,7 +117,7 @@ export function readinessFromFacts(facts: ReadinessFacts): PerStudentReadinessDa
     readiness: snapshot.readiness,
     orientationProgress: snapshot.orientationProgress,
     bhagCompleted: facts.bhagCompleted,
-    orientationPendingCount: facts.orientationPendingCount,
+    orientationAwaitingCheckCount: facts.orientationAwaitingCheckCount,
   };
 }
 
@@ -138,7 +138,7 @@ export async function fetchStudentReadinessData(studentId: string): Promise<PerS
   return readinessFromFacts({
     progressionState: progression?.state ?? null,
     orientationCompletedCount: orientation.completedCount,
-    orientationPendingCount: orientation.pendingCount,
+    orientationAwaitingCheckCount: orientation.awaitingCheckCount,
     orientationTotalCount,
     bhagCompleted: Boolean(bhagGoal),
     certificationsEarned,

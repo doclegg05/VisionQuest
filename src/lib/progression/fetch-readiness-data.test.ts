@@ -268,7 +268,7 @@ describe("fetchReadinessDataForStudents", () => {
       ]);
       // The per-student read also carries the pending count (FS7); every
       // shared field must still agree.
-      const { orientationPendingCount: _pending, ...shared } = single;
+      const { orientationAwaitingCheckCount: _pending, ...shared } = single;
       assert.deepEqual(batched.get(id), shared, `${id} disagreed between batched and per-student`);
     }
   });
@@ -294,10 +294,10 @@ describe("fetchStudentReadinessData orientation counts", () => {
   it("keeps the completed count the old count gave, and adds the pending count beside it", async () => {
     const s1 = await fetchStudentReadinessData("s1");
     assert.deepEqual(s1.orientationProgress, { completed: 6, total: ORIENTATION_TOTAL });
-    assert.equal(s1.orientationPendingCount, 2);
+    assert.equal(s1.orientationAwaitingCheckCount, 2);
     const s2 = await fetchStudentReadinessData("s2");
     assert.deepEqual(s2.orientationProgress, { completed: 0, total: ORIENTATION_TOTAL });
-    assert.equal(s2.orientationPendingCount, 0);
+    assert.equal(s2.orientationAwaitingCheckCount, 0);
   });
 });
 
@@ -306,30 +306,30 @@ describe("orientationCountsFromGroups", () => {
     ({ completed, verificationStatus, _count: { _all: n } });
 
   it("counts nothing from no rows", () => {
-    assert.deepEqual(orientationCountsFromGroups([]), { completedCount: 0, pendingCount: 0 });
+    assert.deepEqual(orientationCountsFromGroups([]), { completedCount: 0, awaitingCheckCount: 0 });
   });
 
   it("counts completed rows of every check status as completed", () => {
     const rows = [row(true, null, 3), row(true, "verified", 2)];
-    assert.deepEqual(orientationCountsFromGroups(rows), { completedCount: 5, pendingCount: 0 });
+    assert.deepEqual(orientationCountsFromGroups(rows), { completedCount: 5, awaitingCheckCount: 0 });
   });
 
   it("counts not-completed pending rows as pending", () => {
-    assert.deepEqual(orientationCountsFromGroups([row(false, "pending", 4)]), { completedCount: 0, pendingCount: 4 });
+    assert.deepEqual(orientationCountsFromGroups([row(false, "pending", 4)]), { completedCount: 0, awaitingCheckCount: 4 });
   });
 
   it("counts both from a mixed read", () => {
     const rows = [row(true, null, 3), row(false, "pending", 2), row(true, "verified", 1)];
-    assert.deepEqual(orientationCountsFromGroups(rows), { completedCount: 4, pendingCount: 2 });
+    assert.deepEqual(orientationCountsFromGroups(rows), { completedCount: 4, awaitingCheckCount: 2 });
   });
 
   it("counts a not-completed row with any other status as neither", () => {
     const rows = [row(false, null, 1), row(false, "declined", 2), row(false, "something-new", 3)];
-    assert.deepEqual(orientationCountsFromGroups(rows), { completedCount: 0, pendingCount: 0 });
+    assert.deepEqual(orientationCountsFromGroups(rows), { completedCount: 0, awaitingCheckCount: 0 });
   });
 
   it("counts a row that is completed and still marked pending as completed only, as the old count did", () => {
     // The schema allows it: nothing clears verificationStatus when a row is completed.
-    assert.deepEqual(orientationCountsFromGroups([row(true, "pending", 2)]), { completedCount: 2, pendingCount: 0 });
+    assert.deepEqual(orientationCountsFromGroups([row(true, "pending", 2)]), { completedCount: 2, awaitingCheckCount: 0 });
   });
 });

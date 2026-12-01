@@ -588,7 +588,7 @@ test("orientation: the waiting state reaches the next step from the readiness re
   const readinessData = readinessFromFacts({
     progressionState: null,
     orientationCompletedCount: 6,
-    orientationPendingCount: 2,
+    orientationAwaitingCheckCount: 2,
     orientationTotalCount: 8,
     bhagCompleted: false,
     certificationsEarned: 0,

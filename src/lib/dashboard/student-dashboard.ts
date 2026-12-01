@@ -53,7 +53,7 @@ export function readinessOf({ shell, slow, globals }: ReadinessInputs): PerStude
   return readinessFromFacts({
     progressionState: shell.progressionState,
     orientationCompletedCount: shell.orientationCompletedCount,
-    orientationPendingCount: shell.orientationPendingCount,
+    orientationAwaitingCheckCount: shell.orientationAwaitingCheckCount,
     orientationTotalCount: globals.orientationTotalCount,
     bhagCompleted: slow.bhagCompleted,
     certificationsEarned: slow.certificationsEarned,

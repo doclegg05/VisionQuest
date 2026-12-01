@@ -30,7 +30,7 @@ export interface StudentShell {
   readonly progressionState: string | null;
   readonly orientationCompletedCount: number;
   /** Orientation items waiting on the instructor; read with the completed count, in the same grouped read. */
-  readonly orientationPendingCount: number;
+  readonly orientationAwaitingCheckCount: number;
 }
 
 /** The facts that change only when the student, staff or a job writes them. */
@@ -65,7 +65,7 @@ async function readShell(tx: Tx, studentId: string): Promise<StudentShell> {
   const orientation = orientationCountsFromGroups(orientationGroups);
   return {
     goalPlanningCount, progressionState: progression?.state ?? null,
-    orientationCompletedCount: orientation.completedCount, orientationPendingCount: orientation.pendingCount,
+    orientationCompletedCount: orientation.completedCount, orientationAwaitingCheckCount: orientation.awaitingCheckCount,
   };
 }
 

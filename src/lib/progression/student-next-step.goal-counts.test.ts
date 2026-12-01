@@ -75,7 +75,7 @@ function readiness(): PerStudentReadinessData {
     },
     orientationProgress: { completed: 0, total: 0 },
     bhagCompleted: false,
-    orientationPendingCount: 0,
+    orientationAwaitingCheckCount: 0,
   };
 }
 

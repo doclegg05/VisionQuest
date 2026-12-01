@@ -541,7 +541,7 @@ export function nextStepFromFacts(readinessData: PerStudentReadinessData, facts:
     orientationComplete,
     orientationCounts: {
       completed: orientationProgress.completed,
-      pending: readinessData.orientationPendingCount,
+      pending: readinessData.orientationAwaitingCheckCount,
       total: orientationProgress.total,
     },
     bhagCompleted,
