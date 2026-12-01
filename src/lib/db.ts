@@ -194,20 +194,54 @@ function warnMissingRlsContext(model: string | undefined, operation: string): vo
   });
 }
 
+/** How often one call site may log the out-of-band warning below. */
+const OUT_OF_BAND_WARN_INTERVAL_MS = 10 * 60 * 1000;
+/** When each call site (model and operation) last logged it. */
+const outOfBandWarnedAt = new Map<string, number>();
+
+/**
+ * Log one warning per call site per interval: the model and the operation,
+ * never an id or an argument.
+ */
+function warnOncePerCallSite(message: string, model: string, operation: string): void {
+  const site = `${model}.${operation}`;
+  const now = Date.now();
+  const last = outOfBandWarnedAt.get(site);
+  if (last !== undefined && now - last < OUT_OF_BAND_WARN_INTERVAL_MS) return;
+  outOfBandWarnedAt.set(site, now);
+  logger.warn(message, { model, operation });
+}
+
 /**
  * The global `prisma` was used while an app transaction was open on this
- * async path. Strict mode throws; development warns; production stays silent
- * and lets the query run as it always has, on its own connection.
+ * async path. That query runs on a second pooled connection, outside the
+ * transaction, and does not roll back with it. Strict mode throws. Elsewhere,
+ * production included, it runs as it always has and warns once per call site.
  */
 function refuseOutsideTransaction(model: string | undefined, operation: string): void {
-  if (process.env.NODE_ENV === "production") return;
-  const label = `prisma.${model ?? "(client)"}.${operation}`;
-  const hint = "Use the transaction's `tx`: the global client runs on another connection and does not roll back with it.";
-  if (process.env.RLS_CONTEXT_STRICT === "true") {
-    throw new Error(`${label} ran on the global client inside an open app transaction. ${hint}`);
+  const label = model ?? "(client)";
+  if (process.env.NODE_ENV !== "production" && process.env.RLS_CONTEXT_STRICT === "true") {
+    throw new Error(
+      `prisma.${label}.${operation} ran on the global client inside an open app transaction. Use the transaction's \`tx\`: the global client runs on another connection and does not roll back with it.`,
+    );
   }
-  if (process.env.DISABLE_RLS_CONTEXT_WARN === "true") return;
-  logger.warn("prisma query ran on the global client inside an open app transaction", { model: model ?? "(client)", operation, hint });
+  if (process.env.NODE_ENV !== "production" && process.env.DISABLE_RLS_CONTEXT_WARN === "true") return;
+  warnOncePerCallSite("prisma query ran on the global client inside an open app transaction", label, operation);
+}
+
+/**
+ * The array form of `$transaction` on the app client is not one transaction
+ * under injection: each element goes through the RLS wrapper as its own batch
+ * and commits alone. Lint bans the literal form; this catches a variable, an
+ * alias or a script. Strict mode throws, development warns, production runs it
+ * as before.
+ */
+function refuseArrayTransaction(): void {
+  if (process.env.RLS_CONTEXT_INJECTION !== "true" || process.env.NODE_ENV === "production") return;
+  const message =
+    "The array form of prisma.$transaction is not one transaction on the app client: each element commits on its own. Use the callback form.";
+  if (process.env.RLS_CONTEXT_STRICT === "true") throw new Error(message);
+  warnOncePerCallSite(message, "(client)", "$transaction[]");
 }
 
 /** Set the three RLS settings for the rest of `tx`'s transaction, and no longer. */
@@ -448,6 +482,13 @@ async function transactionContext(): Promise<RlsContext | null> {
  * no statement runs before the context and the context never outlives the
  * transaction. Every statement on `tx` runs on that connection and rolls back
  * with it. The isolation level is the caller's, read committed by default.
+ *
+ * The identity is fixed when the transaction opens. Statements on `tx` do not
+ * read the RLS context again, so a `withRlsContext` or `withStudentRlsContext`
+ * wrapped around statements inside the callback changes nothing: they still
+ * run as the identity the transaction opened with. (Before DB2, each
+ * statement took the context at the moment it ran.) To act as someone else,
+ * open a separate transaction outside this one.
  */
 async function runCallbackTransaction<R>(
   fn: TransactionCallback<R>,
@@ -464,9 +505,18 @@ async function runCallbackTransaction<R>(
   );
 }
 
-/** A callback transaction's options with this file's wait and run limits as defaults. */
+/**
+ * A callback transaction's options with this file's wait and run limits as
+ * defaults. An option passed as `undefined` keeps the default: a plain spread
+ * would let it replace the default, and Prisma would then use its own 2 s
+ * wait or 5 s run limit.
+ */
 export function transactionOptionsWithDefaults(options?: CallbackTransactionOptions): CallbackTransactionOptions {
-  return { maxWait: TRANSACTION_MAX_WAIT_MS, timeout: TRANSACTION_TIMEOUT_MS, ...options };
+  return {
+    maxWait: options?.maxWait ?? TRANSACTION_MAX_WAIT_MS,
+    timeout: options?.timeout ?? TRANSACTION_TIMEOUT_MS,
+    ...(options?.isolationLevel !== undefined ? { isolationLevel: options.isolationLevel } : {}),
+  };
 }
 
 function isTransactionCallback(arg: unknown): arg is TransactionCallback<unknown> {
@@ -480,7 +530,14 @@ function isTransactionCallback(arg: unknown): arg is TransactionCallback<unknown
  * the app client outside this file (eslint.config.mjs, appArrayTransaction).
  */
 function appTransaction(arg: unknown, options?: CallbackTransactionOptions): Promise<unknown> {
-  if (Array.isArray(arg)) return extendedAppClient.$transaction(arg, options);
+  if (Array.isArray(arg)) {
+    try {
+      refuseArrayTransaction();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return extendedAppClient.$transaction(arg, options);
+  }
   if (isTransactionCallback(arg)) return runCallbackTransaction(arg, options);
   return Promise.reject(new TypeError("prisma.$transaction takes an array of queries or a callback."));
 }

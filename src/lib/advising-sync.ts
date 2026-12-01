@@ -9,6 +9,7 @@ import { parseState } from "./progression/engine";
 import { toGoalResourceLinkView } from "./goal-resource-links";
 import { buildPlacementAlertDescriptors } from "./placement-bridge";
 import { buildStudentStatusSignals } from "./student-status";
+import { ADVISORY_LOCK_CLASS } from "./nudges/sms-policy-shared";
 import type { loadStudentAlertSyncContext } from "./advising-sync-context";
 
 type StudentAlertSyncContext = Awaited<ReturnType<typeof loadStudentAlertSyncContext>>;
@@ -334,17 +335,25 @@ export async function applyStudentAlertSyncPlan({
   const existingByKey = new Map(existing.map((alert) => [alert.alertKey, alert]));
 
   const unreadKeys = desiredAlerts.map((alert) => alert.alertKey).filter((key) => !existingByKey.has(key));
+  const staleNonDismissedIds = existing
+    .filter((alert) => !desiredKeys.has(alert.alertKey) && alert.status !== "dismissed")
+    .map((alert) => alert.id);
+  if (desiredAlerts.length === 0 && staleNonDismissedIds.length === 0) return;
 
   await prisma.$transaction(async (tx) => {
+    // The whole sync is one transaction, so every StudentAlert row it writes
+    // stays locked until commit. Two syncs for one student whose plans differ
+    // would take those row locks in different orders and deadlock (40P01).
+    // This per-student lock, taken first, makes the second sync wait for the
+    // first instead. Class 3 in the two-key registry, so it cannot meet the
+    // memory lock (one-key form) or the nudge locks; released at COMMIT or
+    // ROLLBACK (review findings DB2).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_CLASS.alertSync}::int, hashtext(${studentId}))`;
     const resolvedKeys = await findResolvedKeys(tx, studentId, unreadKeys);
     for (const alert of desiredAlerts) {
       const prev = existingByKey.get(alert.alertKey);
       await writeSyncAlert(tx, studentId, prev, resolvedKeys.has(alert.alertKey), alert, now);
     }
-
-    const staleNonDismissedIds = existing
-      .filter((alert) => !desiredKeys.has(alert.alertKey) && alert.status !== "dismissed")
-      .map((alert) => alert.id);
 
     if (staleNonDismissedIds.length > 0) {
       await tx.studentAlert.updateMany({

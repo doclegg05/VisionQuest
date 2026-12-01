@@ -190,10 +190,14 @@ async function hashFresh(db: MemoryDb, candidates: MemoryCandidate[]): Promise<{
 }
 
 /**
- * The hash pre-check and the embedding call, both BEFORE any lock: the
- * embedding is a network call, and a transaction must not stay open across
- * it. The locked phase repeats the hash check, so a row a concurrent writer
- * stored in between is still caught.
+ * The hash pre-check and the embedding call, both BEFORE the subject lock.
+ * On the inline path (no caller transaction) that also means before any
+ * transaction opens, so none stays open across the embedding's network call.
+ * On the durable path (src/lib/sage/memory/jobs.ts) the caller's admin
+ * transaction is already open and holds the job row, so the embedding call
+ * still runs inside it; only the subject lock comes after. The locked phase
+ * repeats the hash check, so a row a concurrent writer stored in between is
+ * still caught.
  */
 async function prepareCandidates(
   db: MemoryDb,
@@ -303,10 +307,12 @@ async function writePrepared(db: MemoryDb, batch: PreparedBatch, semanticDedupe:
  * the same subjectType/subjectId — the advisory lock and the hash pre-check
  * are both scoped to that single subject.
  *
- * With `transaction`, everything runs on the caller's transaction, which
- * takes the subject lock here. Without it, the hash pre-check and the
- * embedding run first, unlocked, and the writes then run on one
- * lock-holding transaction (withSubjectLock).
+ * With `transaction` (the durable job path), everything runs on the
+ * caller's transaction, which is already open: the identity lookup and the
+ * embedding call happen inside it, and the subject lock is taken here before
+ * the writes. Without it (the inline path), the identity lookup, the hash
+ * pre-check and the embedding run first with no transaction open, and the
+ * writes then run on one lock-holding transaction (withSubjectLock).
  *
  * Throws only on unexpected DB failure; callers decide whether that is fatal
  * (it never is, in practice — memory is best-effort everywhere).
@@ -324,8 +330,8 @@ export async function storeMemoryCandidates(
 
   // De-identify BEFORE the lock, the hash, the embedding and the insert, so
   // the stored row, its source hash and its vector all describe the same
-  // text — and so a network hiccup on the identity lookup does not happen
-  // while a subject lock is held.
+  // text, and so a slow identity lookup never runs while the subject lock is
+  // held. (On the durable path the caller's transaction is open regardless.)
   const candidates = await pseudonymizeCandidates(rawCandidates, usage.studentId);
   const batch = await prepareCandidates(transaction ?? prisma, candidates, usage);
   if (batch.items.length === 0) return { stored: 0, deduped: batch.deduped };
