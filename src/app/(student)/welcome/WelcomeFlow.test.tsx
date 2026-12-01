@@ -1,8 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -11,11 +9,14 @@ import { TOUR_AGAIN_RETURN } from "./tour-again";
 import WelcomeFlow, {
   TOUR_COMPLETION_PATH,
   TOUR_DESTINATION,
+  TourControls,
+  TourHeader,
   TourStopPanel,
   createTourEnd,
   createTourFinisher,
   postWelcomeCompletion,
   tourReducer,
+  type TourEndSource,
   type TourMode,
   type TourState,
   type TourStatus,
@@ -25,9 +26,11 @@ import WelcomeFlow, {
  * The welcome tour (FS2). No DOM library is installed, so, as elsewhere in
  * this repo, the screen is rendered to a string and the behaviour lives in
  * pure functions (the reducer and the finisher) that are tested directly.
+ * TourHeader and TourControls use no hooks, so they are also called as plain
+ * functions and their real buttons' onClick handlers fired.
  */
 
-function withAppRouter(node: React.ReactNode) {
+function withAppRouter(node: ReactNode) {
   const router = {
     push: () => {},
     replace: () => {},
@@ -56,12 +59,19 @@ function fetchStub(
 
 const noop = () => {};
 
-function renderPanel(index: number, status: TourStatus = "idle", mode: TourMode = "first"): string {
+interface PanelOptions {
+  status?: TourStatus;
+  mode?: TourMode;
+  source?: TourEndSource | null;
+}
+
+function renderPanel(index: number, { status = "idle", mode = "first", source = null }: PanelOptions = {}): string {
   return renderToString(
     <TourStopPanel
       stops={TOUR_STOPS}
       index={index}
       status={status}
+      source={source}
       mode={mode}
       onNext={noop}
       onBack={noop}
@@ -74,7 +84,7 @@ function renderPanel(index: number, status: TourStatus = "idle", mode: TourMode 
 function buttons(html: string): { attrs: string; text: string }[] {
   return [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map((match) => ({
     attrs: match[1] ?? "",
-    text: (match[2] ?? "").replace(/<[^>]+>/g, "").replace(/<!-- -->/g, "").trim(),
+    text: (match[2] ?? "").replace(/<[^>]+>/g, "").trim(),
   }));
 }
 
@@ -82,14 +92,37 @@ function buttonNamed(html: string, name: string) {
   return buttons(html).find((button) => button.text === name);
 }
 
+/** Every element in a React tree, depth first. */
+function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement(node)) return [];
+  const element = node as ReactElement<Record<string, unknown>>;
+  return [element, ...elements(element.props.children as ReactNode)];
+}
+
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (isValidElement(node)) return textOf((node.props as { children?: ReactNode }).children);
+  return "";
+}
+
+/** The button in a hook-free component's output whose text is `label`. */
+function buttonElement(tree: ReactNode, label: string) {
+  const found = elements(tree).find((element) => element.type === "button" && textOf(element).trim() === label);
+  assert.ok(found, `no button labelled "${label}"`);
+  return found as ReactElement<{ onClick: () => void }>;
+}
+
 const LAST = TOUR_STOPS.length - 1;
+const COUNT = TOUR_STOPS.length;
 
 describe("the tour on screen", () => {
   it("opens on the first stop, orientation, with its count", () => {
     const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
 
     assert.ok(html.includes(TOUR_STOPS[0].heading), "the first stop's heading is shown");
-    assert.ok(html.includes(`1 of ${TOUR_STOPS.length}`));
+    assert.ok(html.includes(`>Step 1 of ${COUNT}<`), "the visible count reads Step 1 of N");
     assert.ok(buttonNamed(html, "Next"), "Next is offered");
     assert.ok(buttonNamed(html, "Skip the tour"), "Skip the tour is offered");
     assert.equal(buttonNamed(html, "Back"), undefined, "there is nothing to go back to");
@@ -107,10 +140,16 @@ describe("the tour on screen", () => {
       assert.ok(html.includes(stop.heading), `stop ${index + 1} heading`);
       assert.ok(html.includes(stop.body.replace(/'/g, "&#x27;")), `stop ${index + 1} body`);
       assert.ok(html.includes("<svg"), `stop ${index + 1} icon`);
-      assert.ok(html.includes(`${index + 1} of ${TOUR_STOPS.length}`), `stop ${index + 1} count`);
-      // One heading per stop.
+      assert.ok(html.includes(`>Step ${index + 1} of ${COUNT}<`), `stop ${index + 1} count`);
       assert.equal(html.match(/<h1\b/g)?.length, 1, `stop ${index + 1} has one heading`);
     });
+  });
+
+  it("puts the step count inside the heading for screen readers, since focus moves there", () => {
+    const html = renderPanel(2);
+    const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
+    assert.match(heading, /<span class="sr-only">Step 3 of 6: <\/span>/);
+    assert.ok(heading.includes(TOUR_STOPS[2].heading));
   });
 
   it("offers Back from the second stop on", () => {
@@ -125,30 +164,9 @@ describe("the tour on screen", () => {
     assert.equal(buttonNamed(html, "Skip the tour"), undefined);
   });
 
-  it("shows an alert and keeps every control when the save failed", () => {
-    const html = renderPanel(LAST, "failed");
-    assert.match(html, /role="alert"/);
-    assert.match(html, /did not save/i);
-    const start = buttonNamed(html, "Start orientation");
-    assert.ok(start, "the student can try again");
-    assert.doesNotMatch(start.attrs, /\sdisabled=""/);
-  });
-
   it("shows no alert while nothing has failed", () => {
     assert.doesNotMatch(renderPanel(0), /role="alert"/);
     assert.doesNotMatch(renderPanel(LAST), /role="alert"/);
-  });
-
-  it("disables the finish buttons while the save is in flight", () => {
-    const last = renderPanel(LAST, "saving");
-    const start = buttons(last).find((button) => /saving/i.test(button.text));
-    assert.ok(start, "the closing button says it is saving");
-    assert.match(start.attrs, /\sdisabled=""/);
-    assert.match(start.attrs, /aria-busy="true"/);
-
-    const skip = buttonNamed(renderPanel(0, "saving"), "Skip the tour");
-    assert.ok(skip);
-    assert.match(skip.attrs, /\sdisabled=""/);
   });
 
   it("gives every button a 44px touch target", () => {
@@ -160,9 +178,165 @@ describe("the tour on screen", () => {
   });
 
   it("uses no emoji", () => {
-    for (let index = 0; index < TOUR_STOPS.length; index += 1) {
+    for (let index = 0; index < COUNT; index += 1) {
       assert.doesNotMatch(renderPanel(index), /\p{Extended_Pictographic}/u);
     }
+  });
+});
+
+describe("a failed save names the control that started it", () => {
+  it("after Skip the tour, the alert says to tap Skip the tour again", () => {
+    const html = renderPanel(1, { status: "failed", source: "leave" });
+    assert.match(html, /role="alert"/);
+    assert.ok(html.includes("That did not save. Check your internet, then tap &#x27;Skip the tour&#x27; again."));
+    const skip = buttonNamed(html, "Skip the tour");
+    assert.ok(skip, "Skip is offered again");
+    assert.doesNotMatch(skip.attrs, /\sdisabled=""/);
+  });
+
+  it("after Start orientation, the alert says to tap Start orientation again", () => {
+    const html = renderPanel(LAST, { status: "failed", source: "finish" });
+    assert.ok(html.includes("That did not save. Check your internet, then tap &#x27;Start orientation&#x27; again."));
+    const start = buttonNamed(html, "Start orientation");
+    assert.ok(start, "the student can try again");
+    assert.doesNotMatch(start.attrs, /\sdisabled=""/);
+  });
+});
+
+describe("while the save is in flight", () => {
+  it("Skip the tour itself reads Saving..., and Next waits", () => {
+    const html = renderPanel(0, { status: "saving", source: "leave" });
+    const skip = buttonNamed(html, "Saving...");
+    assert.ok(skip, "the control that started the save says so");
+    assert.match(skip.attrs, /\sdisabled=""/);
+    assert.match(skip.attrs, /aria-busy="true"/);
+    assert.match(buttonNamed(html, "Next")?.attrs ?? "", /\sdisabled=""/);
+  });
+
+  it("the closing button reads Saving... and is disabled", () => {
+    const html = renderPanel(LAST, { status: "saving", source: "finish" });
+    const start = buttonNamed(html, "Saving...");
+    assert.ok(start);
+    assert.match(start.attrs, /\sdisabled=""/);
+    assert.match(start.attrs, /aria-busy="true"/);
+  });
+
+  it("keeps the main button at full colour, so Saving... stays readable", () => {
+    for (const html of [renderPanel(LAST, { status: "saving", source: "finish" }), renderPanel(0)]) {
+      for (const button of buttons(html).filter((b) => b.attrs.includes("primary-button"))) {
+        assert.doesNotMatch(button.attrs, /disabled:opacity/, `"${button.text}" fades when disabled`);
+        assert.match(button.attrs, /disabled:cursor-wait/);
+      }
+    }
+  });
+
+  it("still fades Back while saving", () => {
+    assert.match(buttonNamed(renderPanel(LAST), "Back")?.attrs ?? "", /disabled:opacity-60/);
+  });
+});
+
+describe("the polite live region", () => {
+  function liveText(html: string): string | undefined {
+    return html.match(/<p[^>]*aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)?.[1];
+  }
+
+  it("is on every stop and empty when nothing is happening", () => {
+    assert.equal(liveText(renderPanel(0)), "");
+    assert.equal(liveText(renderPanel(LAST)), "");
+  });
+
+  it("says Saving..., then that the save worked", () => {
+    assert.equal(liveText(renderPanel(LAST, { status: "saving", source: "finish" })), "Saving...");
+    assert.equal(liveText(renderPanel(LAST, { status: "saved", source: "finish" })), "Saved. Opening orientation.");
+  });
+
+  it("leaves a failure to the alert, so it is read once", () => {
+    assert.equal(liveText(renderPanel(LAST, { status: "failed", source: "finish" })), "");
+  });
+});
+
+describe("the progress bar and layout", () => {
+  it("draws 8px segments in tokens that show on the card in both themes", () => {
+    const html = renderPanel(2);
+    const segments = [...html.matchAll(/<li class="([^"]*)"/g)].map((match) => match[1] ?? "");
+    assert.equal(segments.length, COUNT);
+    for (const segment of segments) assert.match(segment, /\bh-2\b/);
+    const filled = segments.slice(0, 3);
+    const empty = segments.slice(3);
+    for (const segment of filled) {
+      assert.match(segment, /bg-\[var\(--accent-strong\)\]/);
+      assert.match(segment, /dark:bg-\[var\(--accent\)\]/);
+    }
+    for (const segment of empty) assert.match(segment, /bg-\[var\(--border\)\]/);
+  });
+
+  it("steps the heading down on phones and lets long words break", () => {
+    const heading = renderPanel(0).match(/<h1\b[^>]*class="([^"]*)"/)?.[1] ?? "";
+    assert.match(heading, /\btext-2xl\b/);
+    assert.match(heading, /\bsm:text-3xl\b/);
+    assert.match(heading, /\bbreak-words\b/);
+    assert.doesNotMatch(heading, /outline-none/);
+  });
+
+  it("centres the tour in a tall box only from the sm breakpoint up", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
+    const root = html.match(/^<div class="([^"]*)"/)?.[1] ?? "";
+    assert.doesNotMatch(root, /(^|\s)min-h-\[80vh\]/);
+    assert.match(root, /sm:min-h-\[80vh\]/);
+  });
+
+  it("gives Back the main button's corner, not a pill", () => {
+    const back = buttonNamed(renderPanel(1), "Back");
+    assert.ok(back);
+    assert.match(back.attrs, /rounded-\[var\(--radius-md\)\]/);
+    assert.doesNotMatch(back.attrs, /rounded-full/);
+  });
+});
+
+describe("the rendered buttons reach the finisher", () => {
+  it("the closing button sends finish", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourControls({
+      index: LAST,
+      isLast: true,
+      saving: false,
+      finishLabel: "Start orientation",
+      onNext: noop,
+      onBack: noop,
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Start orientation").props.onClick();
+    assert.deepEqual(calls, ["finish"]);
+  });
+
+  it("Skip the tour sends leave", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourHeader({
+      stops: TOUR_STOPS,
+      index: 0,
+      saving: false,
+      savingFrom: null,
+      leaveLabel: "Skip the tour",
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Skip the tour").props.onClick();
+    assert.deepEqual(calls, ["leave"]);
+  });
+
+  it("Next and Back never finish the tour", () => {
+    const calls: string[] = [];
+    const tree = TourControls({
+      index: 2,
+      isLast: false,
+      saving: false,
+      finishLabel: "Start orientation",
+      onNext: () => calls.push("next"),
+      onBack: () => calls.push("back"),
+      onFinish: () => calls.push("finish"),
+    });
+    buttonElement(tree, "Next").props.onClick();
+    buttonElement(tree, "Back").props.onClick();
+    assert.deepEqual(calls, ["next", "back"]);
   });
 });
 
@@ -174,7 +348,7 @@ describe("the tour taken again from Help", () => {
   });
 
   it("ends on one button, Done, and never says Start orientation", () => {
-    const html = renderPanel(LAST, "idle", "again");
+    const html = renderPanel(LAST, { mode: "again" });
     assert.ok(buttonNamed(html, "Done"));
     assert.equal(buttonNamed(html, "Start orientation"), undefined);
     assert.equal(buttonNamed(html, "Next"), undefined);
@@ -182,7 +356,7 @@ describe("the tour taken again from Help", () => {
   });
 
   it("still offers Next and Back on the stops between", () => {
-    const html = renderPanel(2, "idle", "again");
+    const html = renderPanel(2, { mode: "again" });
     assert.ok(buttonNamed(html, "Next"));
     assert.ok(buttonNamed(html, "Back"));
     assert.ok(buttonNamed(html, "Close the tour"));
@@ -208,7 +382,8 @@ describe("createTourEnd", () => {
           return true;
         },
         navigate: (href: string) => events.push(`go ${href}`),
-        onSaving: () => events.push("saving"),
+        onSaving: (source: TourEndSource) => events.push(`saving ${source}`),
+        onSaved: () => events.push("saved"),
         onFailed: () => events.push("failed"),
       },
     };
@@ -218,20 +393,27 @@ describe("createTourEnd", () => {
     const r = recorder();
     const end = createTourEnd("first", r.deps);
 
-    await end();
+    await end("finish");
 
     assert.equal(r.saves(), 1);
-    assert.deepEqual(r.events, ["saving", `go ${TOUR_DESTINATION}`]);
+    assert.deepEqual(r.events, ["saving finish", "saved", `go ${TOUR_DESTINATION}`]);
+  });
+
+  it("on the first run, Skip saves too and says where it came from", async () => {
+    const r = recorder();
+    await createTourEnd("first", r.deps)("leave");
+    assert.deepEqual(r.events, ["saving leave", "saved", `go ${TOUR_DESTINATION}`]);
   });
 
   it("on a replay, writes nothing and returns to Help", async () => {
     const r = recorder();
     const end = createTourEnd("again", r.deps);
 
-    await end();
+    await end("finish");
+    await end("leave");
 
     assert.equal(r.saves(), 0, "a replay writes no completion");
-    assert.deepEqual(r.events, [`go ${TOUR_AGAIN_RETURN}`]);
+    assert.deepEqual(r.events, [`go ${TOUR_AGAIN_RETURN}`, `go ${TOUR_AGAIN_RETURN}`]);
   });
 
   it("sends a replay back to the Help page", () => {
@@ -240,8 +422,8 @@ describe("createTourEnd", () => {
 });
 
 describe("tourReducer", () => {
-  const start: TourState = { index: 0, status: "idle" };
-  const count = TOUR_STOPS.length;
+  const start: TourState = { index: 0, status: "idle", source: null };
+  const count = COUNT;
 
   it("Next moves forward one stop and stops at the last", () => {
     let state = start;
@@ -255,24 +437,32 @@ describe("tourReducer", () => {
     assert.equal(tourReducer(start, { type: "back" }, count).index, 0);
   });
 
-  it("does not move while the save is in flight", () => {
-    const saving = tourReducer({ index: 2, status: "idle" }, { type: "finish-start" }, count);
-    assert.deepEqual(saving, { index: 2, status: "saving" });
+  it("remembers which control started the save, and does not move while saving", () => {
+    const saving = tourReducer({ index: 2, status: "idle", source: null }, { type: "finish-start", source: "leave" }, count);
+    assert.deepEqual(saving, { index: 2, status: "saving", source: "leave" });
     assert.deepEqual(tourReducer(saving, { type: "next" }, count), saving);
     assert.deepEqual(tourReducer(saving, { type: "back" }, count), saving);
   });
 
   it("a failed save keeps the student on the same stop", () => {
-    const saving: TourState = { index: count - 1, status: "saving" };
+    const saving: TourState = { index: count - 1, status: "saving", source: "finish" };
     assert.deepEqual(tourReducer(saving, { type: "finish-failed" }, count), {
       index: count - 1,
       status: "failed",
+      source: "finish",
     });
   });
 
+  it("a saved tour stays put while the page changes", () => {
+    const saving: TourState = { index: count - 1, status: "saving", source: "finish" };
+    const saved = tourReducer(saving, { type: "finish-saved" }, count);
+    assert.deepEqual(saved, { index: count - 1, status: "saved", source: "finish" });
+    assert.deepEqual(tourReducer(saved, { type: "back" }, count), saved);
+  });
+
   it("moving on after a failure clears the alert", () => {
-    const failed: TourState = { index: 1, status: "failed" };
-    assert.deepEqual(tourReducer(failed, { type: "back" }, count), { index: 0, status: "idle" });
+    const failed: TourState = { index: 1, status: "failed", source: "leave" };
+    assert.deepEqual(tourReducer(failed, { type: "back" }, count), { index: 0, status: "idle", source: null });
   });
 
   it("returns a new object and never changes the one it was given", () => {
@@ -367,17 +557,6 @@ describe("where the tour ends", () => {
     assert.equal(TOUR_COMPLETION_PATH, "orientation");
     assert.equal(TOUR_DESTINATION, "/orientation");
     assert.equal(TOUR_STOPS[0].route, TOUR_DESTINATION);
-  });
-
-  it("sends Skip the tour and Start orientation through the same finish", () => {
-    const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "WelcomeFlow.tsx"),
-      "utf8",
-    );
-    const finishButtons = [...source.matchAll(/onClick=\{onFinish\}/g)];
-    assert.equal(finishButtons.length, 2, "both Skip and the closing button call onFinish");
-    assert.doesNotMatch(source, /Recommended/);
-    assert.doesNotMatch(source, /QuickWin/);
   });
 });
 

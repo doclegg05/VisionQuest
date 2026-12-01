@@ -68,8 +68,10 @@ before(async () => {
   WelcomePage = (await import("./page")).default;
 });
 
-async function renderPage(tour?: string): Promise<string> {
-  return renderToString(await WelcomePage({ searchParams: Promise.resolve(tour ? { tour } : {}) }));
+async function renderPage(tour?: string | string[]): Promise<string> {
+  return renderToString(
+    await WelcomePage({ searchParams: Promise.resolve(tour === undefined ? {} : { tour }) }),
+  );
 }
 
 describe("welcome page demo privacy notice", () => {
@@ -138,5 +140,49 @@ describe("taking the tour again", () => {
     await renderPage();
 
     assert.equal(dbCalls, 0);
+  });
+});
+
+describe("only an exact ?tour=again is a replay", () => {
+  beforeEach(() => {
+    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    dbCalls = 0;
+  });
+
+  for (const [label, value] of [
+    ["a different case", "Again"],
+    ["a repeated value", ["again", "again"]],
+    ["an empty value", ""],
+  ] as const) {
+    it(`treats ${label} as a first run: a finished student still goes home`, async () => {
+      welcomeCompletedAt = new Date("2026-11-01T00:00:00Z");
+      await assert.rejects(renderPage(value as string | string[]), (error: unknown) => {
+        assert.ok(error instanceof RedirectSignal);
+        assert.equal(error.message, "/dashboard");
+        return true;
+      });
+    });
+
+    it(`treats ${label} as a first run for a new student`, async () => {
+      welcomeCompletedAt = null;
+      const html = await renderPage(value as string | string[]);
+      assert.ok(html.includes("first-run"));
+    });
+  }
+});
+
+describe("the flow is keyed on its mode", () => {
+  it("remounts when a first run becomes a replay, so it cannot keep the first run's ending", async () => {
+    session = { id: "stu-1", displayName: "Test Student", role: "student" };
+    welcomeCompletedAt = null;
+    const firstRun = await WelcomePage({ searchParams: Promise.resolve({}) });
+    const replay = await WelcomePage({ searchParams: Promise.resolve({ tour: "again" }) });
+    const keyOf = (tree: unknown) => {
+      const children = (tree as { props: { children: unknown[] } }).props.children;
+      const flow = children.find((child) => (child as { key?: string } | null)?.key != null) as { key: string } | undefined;
+      return flow?.key;
+    };
+    assert.equal(keyOf(firstRun), "first");
+    assert.equal(keyOf(replay), "again");
   });
 });

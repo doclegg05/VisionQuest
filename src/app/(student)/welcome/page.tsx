@@ -35,7 +35,13 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           <DemoPrivacyNotice />
         </div>
       )}
-      <WelcomeFlow studentName={session.displayName} tourAgain={tourAgain} />
+      {/* Keyed on the mode: a first run that becomes a replay without a
+          remount would keep the first run's ending. */}
+      <WelcomeFlow
+        key={tourAgain ? "again" : "first"}
+        studentName={session.displayName}
+        tourAgain={tourAgain}
+      />
     </>
   );
 }
