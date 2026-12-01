@@ -160,6 +160,13 @@ export interface Session {
   role: string;
   /** Set only on demo accounts, and only while the demo switch is on. */
   demoAccount?: DemoAccountKind;
+  /**
+   * FS10: true once an instructor (or the backfill, a seed or demo creation)
+   * has approved this student's orientation. getSession always sets it; a
+   * session built by hand leaves it undefined, and anything gating on it must
+   * treat undefined as not approved. Never default it to true.
+   */
+  orientationApproved?: boolean;
 }
 
 export function isStaffRole(role: string) {

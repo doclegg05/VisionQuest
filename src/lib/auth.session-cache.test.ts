@@ -24,6 +24,7 @@ interface StudentRow {
   demoAccount: "student" | "instructor" | null;
   mustChangePassword: boolean;
   passwordHash: string | null;
+  orientationApprovedAt: Date | null;
 }
 
 const students = new Map<string, StudentRow>();
@@ -103,6 +104,7 @@ function freshStudent(overrides: Partial<StudentRow> = {}): StudentRow {
     demoAccount: null,
     mustChangePassword: false,
     passwordHash: PASSWORD_HASH,
+    orientationApprovedAt: null,
     ...overrides,
   };
   students.set(id, row);
@@ -231,6 +233,7 @@ describe("the session cache window", () => {
       isActive: true,
       demoAccount: null,
       mustChangePassword: true,
+      orientationApproved: false,
     });
     assert.equal(JSON.stringify(stored).includes(PASSWORD_HASH), false);
   });
@@ -278,6 +281,7 @@ describe("sign-in primes the cache", () => {
       studentId: row.studentId,
       displayName: row.displayName,
       role: "student",
+      orientationApproved: false,
     });
     assert.equal(accountLookup.mock.callCount(), 0);
   });
@@ -475,5 +479,50 @@ describe("the demo switch", () => {
 
     assert.equal(await sessionFor(token), null);
     assert.equal(accountLookup.mock.callCount(), 0, "the refusal did not need a fresh read");
+  });
+});
+
+describe("the orientation approval (FS10)", () => {
+  it("reads the approval mirror in the session's one account read", async () => {
+    const row = freshStudent();
+    await sessionFor(tokenFor(row));
+    assert.equal(accountLookup.mock.callCount(), 1);
+    const args = accountLookup.mock.calls[0].arguments[0] as { select?: Record<string, boolean> };
+    assert.equal(args.select?.orientationApprovedAt, true);
+  });
+
+  it("reports a student with no approval as not approved", async () => {
+    const row = freshStudent();
+    const session = await sessionFor(tokenFor(row));
+    assert.equal(session?.orientationApproved, false);
+  });
+
+  it("reports a student with an approval as approved", async () => {
+    const row = freshStudent({ orientationApprovedAt: new Date("2026-12-02T12:00:00Z") });
+    const session = await sessionFor(tokenFor(row));
+    assert.equal(session?.orientationApproved, true);
+  });
+
+  it("sees a new approval on the next request once the cache is dropped", async () => {
+    const row = freshStudent();
+    const token = tokenFor(row);
+    assert.equal((await sessionFor(token))?.orientationApproved, false);
+
+    writeRow(row.id, { orientationApprovedAt: new Date("2026-12-02T12:00:00Z") });
+    auth.invalidateSessionCache(row.id);
+
+    assert.equal((await sessionFor(token))?.orientationApproved, true);
+  });
+
+  it("keeps the approval when sign-in primes the cache", async () => {
+    const row = freshStudent({ orientationApprovedAt: new Date("2026-12-02T12:00:00Z") });
+    const prime = auth.sessionCachePrimer();
+    prime(row);
+    resetLookupCounts();
+
+    const session = await sessionFor(tokenFor(row));
+
+    assert.equal(accountLookup.mock.callCount(), 0, "the primed row answered");
+    assert.equal(session?.orientationApproved, true);
   });
 });

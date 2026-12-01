@@ -233,6 +233,9 @@ const SESSION_ACCOUNT_SELECT = {
   demoAccount: true,
   mustChangePassword: true,
   passwordHash: true,
+  // FS10: the orientation approval's mirror, set only by a database trigger.
+  // One more scalar on this read, so the gate costs no query of its own.
+  orientationApprovedAt: true,
 } as const;
 
 type SessionAccountRow = Prisma.StudentGetPayload<{ select: typeof SESSION_ACCOUNT_SELECT }>;
@@ -252,6 +255,7 @@ function sessionAccountFrom(row: SessionAccountRow) {
     isActive: row.isActive,
     demoAccount: row.demoAccount,
     mustChangePassword: passwordChangeRequired(row),
+    orientationApproved: row.orientationApprovedAt !== null,
   };
 }
 
@@ -346,6 +350,9 @@ function sessionFrom(claims: SessionClaims, student: SessionAccount | null) {
     ...(student.demoAccount ? { demoAccount: student.demoAccount } : {}),
     // Set only while the session is held to the change-password screen.
     ...(student.mustChangePassword ? { mustChangePassword: true as const } : {}),
+    // FS10. True once an orientation approval exists for this account. A
+    // session built any other way leaves it undefined, which reads as locked.
+    orientationApproved: student.orientationApproved,
   };
 }
 
@@ -356,7 +363,8 @@ let sessionCacheInvalidations = 0;
  * Drop an account's cached session row. Call it straight after ANY write that
  * changes a column the session reads (SESSION_ACCOUNT_SELECT): the session
  * version, the role, `isActive`, the password or its must-change flag, the
- * login or the name. Call it once the write has committed, never inside its
+ * login or the name, and an orientation approval (its trigger sets
+ * `orientationApprovedAt`). Call it once the write has committed, never inside its
  * transaction: a request that read the row between an early call and the
  * commit would put the old row back for the whole window.
  */
