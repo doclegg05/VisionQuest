@@ -141,6 +141,8 @@ test("buildStudentAlertDescriptors adds inactivity and career momentum alerts", 
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-1",
       studentCreatedAt: new Date("2026-02-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-02-26T15:00:00.000Z"),
@@ -168,6 +170,8 @@ test("buildStudentAlertDescriptors escalates inactivity stages at 30, 60, and 90
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-30",
       studentCreatedAt: new Date("2026-01-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-03-15T12:00:00.000Z"),
@@ -182,6 +186,8 @@ test("buildStudentAlertDescriptors escalates inactivity stages at 30, 60, and 90
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-60",
       studentCreatedAt: new Date("2026-01-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-02-14T12:00:00.000Z"),
@@ -196,6 +202,8 @@ test("buildStudentAlertDescriptors escalates inactivity stages at 30, 60, and 90
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-90",
       studentCreatedAt: new Date("2025-12-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-01-01T12:00:00.000Z"),
@@ -218,6 +226,8 @@ test("buildStudentAlertDescriptors flags certifications that have stalled", () =
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-2",
       studentCreatedAt: new Date("2026-01-20T12:00:00.000Z"),
       lastActivityAt: new Date("2026-03-10T12:00:00.000Z"),
@@ -247,6 +257,8 @@ test("buildStudentAlertDescriptors flags missing and stale goal reliability stat
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: true,
+      orientationApprovedAt: null,
       studentId: "student-goals",
       studentCreatedAt: new Date("2026-04-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-04-19T12:00:00.000Z"),
@@ -279,6 +291,8 @@ test("buildStudentAlertDescriptors flags Sage-proposed goals awaiting confirmati
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: true,
+      orientationApprovedAt: null,
       studentId: "student-proposed",
       studentCreatedAt: new Date("2026-03-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-04-19T12:00:00.000Z"),
@@ -356,6 +370,8 @@ test("buildStudentAlertDescriptors flags missing monthly goal separately from co
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: true,
+      orientationApprovedAt: null,
       studentId: "student-monthly",
       studentCreatedAt: new Date("2026-04-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-04-19T12:00:00.000Z"),
@@ -388,6 +404,8 @@ test("buildStudentAlertDescriptors adds orientation follow-up alerts from shared
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-3",
       studentCreatedAt: new Date("2026-03-01T12:00:00.000Z"),
       lastActivityAt: new Date("2026-03-12T12:00:00.000Z"),

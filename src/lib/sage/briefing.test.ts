@@ -28,18 +28,23 @@ mock.module("@/lib/rls-context", {
 // Mutable so one test can hand the briefing an oversized bundle without
 // changing what every other test sees.
 let bundleGoals: string[] = ["finish resume"];
+let bundleAlerts: Array<{ type: string; title: string }> | undefined;
 mock.module("@/lib/sage/context-bundle", {
-  namedExports: { assembleStudentContextBundle: async () => ({ goals: bundleGoals }) },
+  namedExports: {
+    assembleStudentContextBundle: async () => ({ goals: bundleGoals, ...(bundleAlerts ? { alerts: bundleAlerts } : {}) }),
+  },
 });
 // Identity, but it RECORDS what it was handed. An identity mock that records
 // nothing cannot tell slice-then-sanitize from sanitize-then-slice — both
 // produce the same prompt — so the ordering this file's call sites depend on
 // was untestable until the mock observed its own input.
 const sanitizeInputLengths: number[] = [];
+const sanitizeInputs: string[] = [];
 mock.module("@/lib/sage/system-prompts", {
   namedExports: {
     sanitizeForPrompt: (text: string) => {
       sanitizeInputLengths.push(text.length);
+      sanitizeInputs.push(text);
       return text;
     },
   },
@@ -142,7 +147,24 @@ describe("runDailyBriefing", () => {
   afterEach(() => {
     delete process.env.SAGE_AUTOPILOT_ENABLED;
     bundleGoals = ["finish resume"];
+    bundleAlerts = undefined;
     sanitizeInputLengths.length = 0;
+    sanitizeInputs.length = 0;
+  });
+
+  // The briefing is written for the student, so the staff queue's alerts must
+  // not reach its prompt (FS10: "Orientation ready for your approval" is the
+  // instructor's to do). Only student-visible alert types pass, as in chat.
+  it("hands the briefing prompt only the alerts a student may read", async () => {
+    bundleAlerts = [
+      { type: "orientation_ready_for_approval", title: "Orientation ready for your approval" },
+      { type: "overdue_task", title: "A task is overdue" },
+    ];
+    await briefing.runDailyBriefing("student-a");
+    const handed = sanitizeInputs[0] ?? "";
+    assert.ok(handed.includes("overdue_task"), handed);
+    assert.equal(handed.includes("orientation_ready_for_approval"), false, handed);
+    assert.equal(handed.includes("Orientation ready for your approval"), false, handed);
   });
 
   it("caps the context bundle BEFORE sanitizing it, not after", async () => {

@@ -28,6 +28,7 @@ import {
 import type { AIProvider } from "@/lib/ai/types";
 import { logger } from "@/lib/logger";
 import { assembleStudentContextBundle } from "@/lib/sage/context-bundle";
+import { studentVisibleAlerts } from "@/lib/chat/student-visible-alerts";
 import { sanitizeForPrompt } from "@/lib/sage/system-prompts";
 import { logSageAction } from "@/lib/sage/audit";
 import { agentMode } from "@/lib/sage/agent/flags";
@@ -195,7 +196,14 @@ export async function runDailyBriefing(
   // observing the length the sanitizer is actually handed. An earlier version
   // of this comment claimed every other caller already capped first; it did not
   // check, and both of them were doing the opposite.
-  const sanitizedBundle = sanitizeForPrompt(JSON.stringify(bundle).slice(0, 4000));
+  //
+  // The briefing is written for the student, so only the alerts a student may
+  // read go in, as in chat (studentVisibleAlerts). The bundle's alerts are
+  // built from the staff queue's descriptors: inactivity stages, certification
+  // stalls and "Orientation ready for your approval" (FS10) are the
+  // instructor's business.
+  const studentBundle = { ...bundle, alerts: studentVisibleAlerts(bundle.alerts) };
+  const sanitizedBundle = sanitizeForPrompt(JSON.stringify(studentBundle).slice(0, 4000));
 
   // AI audit: the run is autonomous, so the actor is the autopilot sentinel
   // with role "system" (same reasoning as AUTOPILOT_ACTOR above — nobody

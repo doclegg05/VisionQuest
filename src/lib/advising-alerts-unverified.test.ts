@@ -21,6 +21,8 @@ function alertsFor(certification: {
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: false,
+      orientationApprovedAt: null,
       studentId: "student-1",
       // Recent activity so inactivity/orientation alerts stay quiet.
       studentCreatedAt: new Date("2026-07-19T12:00:00.000Z"),

@@ -52,10 +52,17 @@ export interface AlertInputs {
     }[];
     lastConversationAt?: Date | null;
     orientationComplete?: boolean;
-    /** The student has any orientation progress: a step completed or sent for a check. */
-    orientationStarted?: boolean;
-    /** FS10: when an orientation approval was recorded (Student's mirror column), or null. */
-    orientationApprovedAt?: Date | null;
+    /**
+     * The student has any orientation progress: a step completed or sent for
+     * a check. Required, so no caller can leave it out by accident.
+     */
+    orientationStarted: boolean;
+    /**
+     * FS10: when an orientation approval was recorded (Student's mirror
+     * column), or null. Required: a caller that left it out would raise
+     * "ready for approval" for students already approved.
+     */
+    orientationApprovedAt: Date | null;
     birthDate?: Date | null;
     requirementCompliance?: {
       requiredCount: number;

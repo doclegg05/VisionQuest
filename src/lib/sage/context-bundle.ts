@@ -199,6 +199,9 @@ export async function assembleStudentContextBundle(
         role: true,
         classroomConfirmedAt: true,
         createdAt: true,
+        // FS10: a scalar for the alert builder, which must not raise "ready
+        // for approval" for a student already approved.
+        orientationApprovedAt: true,
         // birthDate lives on SpokesRecord, not Student. Pulled in here
         // so we can pass it through to buildStudentAlertDescriptors,
         // which needs it for the profile_birthdate_missing alert.
@@ -388,7 +391,10 @@ export async function assembleStudentContextBundle(
             }
           : null,
       orientationStatus: statusSignals,
-      orientationComplete: orientation.complete,
+      // The approval flag, as the alert sync passes it (advising-sync.ts).
+      orientationComplete: readiness.state.orientationComplete,
+      orientationStarted: orientationProgress.some((p) => p.completed || p.verificationStatus !== null),
+      orientationApprovedAt: student.orientationApprovedAt,
       birthDate: student.spokesRecord?.birthDate ?? null,
     },
   });

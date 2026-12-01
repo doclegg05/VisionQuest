@@ -28,6 +28,8 @@ function goalStaleAlertsFor(goal: {
     tasks: [],
     appointments: [],
     signals: {
+      orientationStarted: true,
+      orientationApprovedAt: null,
       studentId: "student-1",
       // Recent activity so inactivity/orientation alerts stay quiet.
       studentCreatedAt: daysAgo(1),
