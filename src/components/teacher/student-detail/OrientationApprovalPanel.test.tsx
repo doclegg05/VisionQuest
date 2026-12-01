@@ -95,11 +95,23 @@ describe("orientationApprovalView", () => {
     assert.equal(line("demo"), "Approved for the demo.");
   });
 
-  it("offers to finish an approval whose milestone did not save", () => {
+  const UNFINISHED = "The approval is saved and the student can get in, but their progress still shows orientation as not done.";
+
+  it("offers to finish an approval whose milestone did not save, and says who approved it", () => {
     assert.deepEqual(view({ approval: approval({ milestoneSaved: false }) }), {
       kind: "unfinished",
-      text: "The approval is saved, but the student's progress did not update.",
+      text: `${UNFINISHED} Press Finish the approval.`,
+      line: "Approved by Pat Teacher on Dec 2, 2026.",
       canFinish: true,
+    });
+  });
+
+  it("tells a viewer who cannot finish it whom to ask", () => {
+    assert.deepEqual(view({ approval: approval({ milestoneSaved: false }), canApprove: false, cannotApproveReason: "x" }), {
+      kind: "unfinished",
+      text: `${UNFINISHED} Ask the student's instructor or an admin to finish it.`,
+      line: "Approved by Pat Teacher on Dec 2, 2026.",
+      canFinish: false,
     });
   });
 });
@@ -141,8 +153,16 @@ describe("OrientationApprovalPanel", () => {
     assert.match(render({ approving: true, approval: approval({ milestoneSaved: false }) }), /<button[^>]*disabled=""[^>]*>Finishing…<\/button>/);
   });
 
-  it("offers Finish the approval for an approval that did not finish", () => {
-    assert.match(render({ approval: approval({ milestoneSaved: false }) }), /<button[^>]*>Finish the approval<\/button>/);
+  it("offers Finish the approval for an approval that did not finish, under who approved it", () => {
+    const html = render({ approval: approval({ milestoneSaved: false }) });
+    assert.match(html, /<button[^>]*>Finish the approval<\/button>/);
+    assert.match(html, /Approved by Pat Teacher on Dec 2, 2026\./);
+  });
+
+  it("shows no Finish button to a viewer who cannot finish it", () => {
+    const html = render({ approval: approval({ milestoneSaved: false }), canApprove: false, cannotApproveReason: "x" });
+    assert.doesNotMatch(html, /<button/);
+    assert.match(html, /Ask the student&#x27;s instructor or an admin to finish it\./);
   });
 
   it("shows an Orientation approved heading with a check icon, focusable for the move after approving", () => {
@@ -151,7 +171,7 @@ describe("OrientationApprovalPanel", () => {
     assert.match(html, /<svg[^>]*aria-hidden="true"/);
     assert.match(html, /<h4[^>]*tabindex="-1"[^>]*>Orientation approved<\/h4>/);
     assert.match(html, /Approved by Pat Teacher on Dec 2, 2026\./);
-    assert.match(html, /It can take up to a minute to reach the student\./);
+    assert.match(html, /The student will see it within a minute\./);
   });
 
   it("uses design tokens, not raw palette colours", () => {

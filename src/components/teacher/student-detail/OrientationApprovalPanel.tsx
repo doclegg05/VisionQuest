@@ -19,7 +19,7 @@ export type ApprovalView =
   | { kind: "ready"; text: string }
   | { kind: "blocked"; text: string }
   | { kind: "noAccess"; text: string }
-  | { kind: "unfinished"; text: string; canFinish: boolean }
+  | { kind: "unfinished"; text: string; line: string; canFinish: boolean }
   | { kind: "approved"; line: string; reachNote: boolean };
 
 interface ViewInput {
@@ -37,6 +37,7 @@ interface ViewInput {
 const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 const NO_ACCESS = "Only the student's instructor or an admin can approve orientation.";
+const UNFINISHED = "The approval is saved and the student can get in, but their progress still shows orientation as not done.";
 
 function approvedLine(approval: OrientationApprovalData): string {
   const date = DATE.format(new Date(approval.approvedAt));
@@ -61,7 +62,10 @@ export function orientationApprovalView(input: ViewInput): ApprovalView {
   const { items, progress, approval, canApprove, cannotApproveReason, approvedThisVisit } = input;
   if (approval?.milestoneSaved) return { kind: "approved", line: approvedLine(approval), reachNote: approvedThisVisit };
   if (approval) {
-    return { kind: "unfinished", text: "The approval is saved, but the student's progress did not update.", canFinish: canApprove };
+    // The lock reads the approval, so the student can get in; only their
+    // progress still says orientation is not done.
+    const next = canApprove ? "Press Finish the approval." : "Ask the student's instructor or an admin to finish it.";
+    return { kind: "unfinished", text: `${UNFINISHED} ${next}`, line: approvedLine(approval), canFinish: canApprove };
   }
   if (!canApprove) return { kind: "noAccess", text: cannotApproveReason ?? NO_ACCESS };
   const readiness = readinessFromItems(items, progress);
@@ -98,7 +102,7 @@ function ApprovedSection({ line, reachNote, focusOnMount }: { line: string; reac
         </h4>
       </div>
       <p className={`mt-1 ${NOTE}`}>{line}</p>
-      {reachNote && <p className={`mt-1 ${NOTE}`}>It can take up to a minute to reach the student.</p>}
+      {reachNote && <p className={`mt-1 ${NOTE}`}>The student will see it within a minute.</p>}
     </section>
   );
 }
@@ -119,6 +123,7 @@ export function OrientationApprovalPanel({ approving, onApprove, ...input }: Ori
   return (
     <section className="mt-4 flex flex-col gap-2 border-t border-[var(--border)] pt-4">
       <h4 className={HEADING}>Orientation approval</h4>
+      {unfinished && <p className={NOTE}>{view.line}</p>}
       <p id={reasonId} className={NOTE}>
         {view.text}
       </p>
