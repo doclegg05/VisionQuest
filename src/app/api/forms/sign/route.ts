@@ -13,6 +13,7 @@ import { parseBody } from "@/lib/schemas";
 import { decodeSignaturePng, SIGNATURE_DATA_URL_PREFIX } from "@/lib/signature-png";
 import { fileBelongsToStudent } from "@/lib/forms/signature-files";
 import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
+import { assertFormOpenDuringOrientation } from "@/lib/orientation-gate-forms";
 
 // Signature is a base64 PNG data URL — body length capped to keep upstream
 // `Buffer.from(base64Data, "base64")` size bounded (existing 500_000 byte limit
@@ -47,6 +48,8 @@ async function resolveTargetStudentId(session: Session, requestedStudentId?: str
 export const POST = withAuth(async (session, req: NextRequest) => {
   try {
     const { formId, signature, fileId, studentId } = await parseBody(req, formsSignSchema);
+    // FS10: while orientation is locked, only orientation's forms.
+    assertFormOpenDuringOrientation(session, formId);
 
     // Validate formId
     const formDef = FORMS.find((f) => f.id === formId);

@@ -1,8 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { PrismaClient } from "@prisma/client";
+import { createPrisma } from "./helpers/db";
 import { randomBytes, scryptSync } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { acknowledgeSageNoticeForFixture } from "../src/lib/about-sage/notice-fixture";
 
@@ -41,16 +39,9 @@ function hashPassword(password: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
-function databaseUrlFromEnvLocal(): string {
-  const envPath = path.join(__dirname, "..", ".env.local");
-  const line = readFileSync(envPath, "utf8")
-    .split(/\r?\n/)
-    .find((candidate) => candidate.startsWith("DATABASE_URL="));
-  if (!line) throw new Error("DATABASE_URL not found in .env.local");
-  return line.slice("DATABASE_URL=".length);
-}
-
-const prisma = new PrismaClient({ datasourceUrl: databaseUrlFromEnvLocal() });
+// Built through the guarded helper: it refuses any database that does not look
+// local or CI-scoped, and on the owner's machine .env.local is production.
+const prisma = createPrisma();
 
 let studentId: string;
 let profileItemId: string;

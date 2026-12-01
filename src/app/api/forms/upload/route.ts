@@ -11,6 +11,7 @@ import { syncStudentAlerts } from "@/lib/advising";
 import { deferPerStudent } from "@/lib/after-response";
 import { safeUploadName } from "@/lib/upload-name";
 import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
+import { assertFormOpenDuringOrientation } from "@/lib/orientation-gate-forms";
 
 async function resolveTargetStudentId(session: Session, requestedStudentId?: string | null) {
   const targetStudentId = requestedStudentId?.trim() || session.id;
@@ -37,6 +38,8 @@ export const POST = withAuth(async (session, req: NextRequest) => {
       || (requestedStudentId !== null && typeof requestedStudentId !== "string")) {
       return NextResponse.json({ error: "File and formId are required." }, { status: 400 });
     }
+    // FS10: while orientation is locked, only orientation's forms.
+    assertFormOpenDuringOrientation(session, formId);
 
     const targetStudentId = await resolveTargetStudentId(session, requestedStudentId);
 

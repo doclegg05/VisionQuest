@@ -224,3 +224,58 @@ describe("FS10 gate through withCoordinatorAuth", () => {
     }
   });
 });
+
+// The form routes are open while locked, but only for orientation's forms.
+describe("FS10 gate: the form routes serve a locked student only orientation's forms", () => {
+  const download = (formId: string): RouteCase => ({
+    name: `download ${formId}`,
+    load: async () => (await import("@/app/api/forms/download/route")).GET as Handler,
+    method: "GET",
+    url: `/api/forms/download?formId=${formId}`,
+  });
+  const sign = (formId: string): RouteCase => ({
+    name: `sign ${formId}`,
+    // Typed for NextRequest; the test hands it a plain Request, which the route reads the same way.
+    load: async () => (await import("@/app/api/forms/sign/route")).POST as unknown as Handler,
+    method: "POST",
+    url: "/api/forms/sign",
+    body: { formId, signature: "data:image/png;base64,AAAA" },
+  });
+
+  async function upload(formId: string): Promise<{ status: number; code?: string }> {
+    // Typed for NextRequest; a plain Request carries the same form body.
+    const handler = (await import("@/app/api/forms/upload/route")).POST as unknown as Handler;
+    const form = new FormData();
+    form.set("formId", formId);
+    form.set("file", new File([new Uint8Array([37, 80, 68, 70])], "x.pdf", { type: "application/pdf" }));
+    const res = await handler(new Request("http://localhost/api/forms/upload", { method: "POST", body: form }), NO_PARAMS);
+    let body: { code?: string } = {};
+    try {
+      body = (await res.clone().json()) as typeof body;
+    } catch {
+      body = {}; // not JSON: not a refusal
+    }
+    return { status: res.status, code: body.code };
+  }
+
+  it("refuses a form no orientation step names, on all three routes, before any database call", async () => {
+    session = mockLockedStudentSession();
+    assert.equal(isGateRefusal(await call(download("dfa-wvw-70"))), true, "download");
+    assert.equal(isGateRefusal(await call(sign("dfa-wvw-70"))), true, "sign");
+    assert.equal(isGateRefusal(await upload("dfa-wvw-70")), true, "upload");
+    assert.deepEqual(dbCalls, []);
+  });
+
+  it("serves orientation's forms", async () => {
+    session = mockLockedStudentSession();
+    assert.equal(isGateRefusal(await call(download("attendance-contract"))), false, "download");
+    assert.equal(isGateRefusal(await call(sign("attendance-contract"))), false, "sign");
+    assert.equal(isGateRefusal(await upload("attendance-contract")), false, "upload");
+  });
+
+  it("does not limit an approved student", async () => {
+    session = mockStudentSession();
+    assert.equal(isGateRefusal(await call(download("dfa-wvw-70"))), false);
+    assert.equal(isGateRefusal(await upload("dfa-wvw-70")), false);
+  });
+});

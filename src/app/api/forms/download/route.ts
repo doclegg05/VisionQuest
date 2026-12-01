@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { detectedFileType } from "@/lib/file-security";
 import { withAuth } from "@/lib/api-error";
 import { OPEN_DURING_ORIENTATION } from "@/lib/orientation-gate";
+import { assertFormOpenDuringOrientation } from "@/lib/orientation-gate-forms";
 import { downloadFile, getPresignedDownloadUrl, storageObjectExists } from "@/lib/storage";
 import { canViewForm, FORMS, getFormById } from "@/lib/spokes/forms";
 
@@ -40,6 +41,9 @@ export const GET = withAuth(async (session, req: Request) => {
       { status: 404 },
     );
   }
+
+  // FS10: while orientation is locked, only orientation's forms.
+  assertFormOpenDuringOrientation(session, form.id);
 
   if (!canViewForm(form, session.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

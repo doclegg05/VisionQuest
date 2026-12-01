@@ -142,6 +142,35 @@ CREATE TRIGGER "orientation_approval_set_approved_at"
   FOR EACH ROW EXECUTE FUNCTION visionquest.orientation_approval_set_approved_at();
 
 -- ---------------------------------------------------------------------
+-- A `demo` approval belongs only to a demo student: one whose demoAccount
+-- is 'student'. Checked on insert and on any change of source or student,
+-- whoever writes it, so no path can let a real student in as a demo one.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION visionquest.orientation_approval_demo_source_check()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = visionquest, pg_temp
+AS $fn$
+BEGIN
+  IF NEW."source" = 'demo' AND NOT EXISTS (
+    SELECT 1 FROM visionquest."Student" s
+     WHERE s."id" = NEW."studentId" AND s."demoAccount" = 'student'
+  ) THEN
+    RAISE EXCEPTION 'a demo orientation approval is only for a demo student'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION visionquest.orientation_approval_demo_source_check() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "orientation_approval_demo_source_check" ON "visionquest"."OrientationApproval";
+CREATE TRIGGER "orientation_approval_demo_source_check"
+  BEFORE INSERT OR UPDATE OF "source", "studentId" ON "visionquest"."OrientationApproval"
+  FOR EACH ROW EXECUTE FUNCTION visionquest.orientation_approval_demo_source_check();
+
+-- ---------------------------------------------------------------------
 -- The mirror. SECURITY DEFINER, owned by the owner of Student, so its
 -- update runs as a role that is not under row-level security and the guard
 -- below lets it through. Insert sets the mirror once; delete clears it.

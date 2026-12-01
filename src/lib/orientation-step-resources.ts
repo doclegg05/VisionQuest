@@ -250,6 +250,15 @@ const STEP_DEFINITIONS: OrientationStepDefinition[] = [
   },
 ];
 
+/**
+ * FS10: every form some orientation step names. While orientation waits on an
+ * instructor, the form routes serve these and no others
+ * (src/lib/orientation-gate-forms.ts).
+ */
+export const ORIENTATION_STEP_FORM_IDS: ReadonlySet<string> = new Set(
+  STEP_DEFINITIONS.flatMap((definition) => definition.formIds ?? []),
+);
+
 function buildDetail(definition: OrientationStepDefinition | undefined): OrientationStepDetail {
   const forms = (definition?.formIds ?? [])
     .map((formId) => getFormById(formId))

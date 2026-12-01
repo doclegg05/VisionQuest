@@ -114,3 +114,22 @@ describe("removeOrientationApprovalForFixture", () => {
     assert.equal(db.progression.has("s1"), false);
   });
 });
+
+describe("approveOrientationForFixture and a state already marked complete", () => {
+  it("adds only the approval for a student the backfill marked complete: no event, no points", async () => {
+    const db = fakeClient();
+    db.progression.set("demo-1", { state: JSON.stringify({ orientationComplete: true }), version: 2 });
+    await approveOrientationForFixture(db.client, "demo-1", "demo");
+    assert.equal(db.approvals.get("demo-1"), "demo");
+    assert.equal(db.events.size, 0, "an event here would record points the state never got");
+    assert.deepEqual(db.progression.get("demo-1"), { state: JSON.stringify({ orientationComplete: true }), version: 2 });
+  });
+
+  it("saves the event and the points together for a student not yet complete", async () => {
+    const db = fakeClient();
+    db.progression.set("s1", { state: JSON.stringify({ xp: 10 }), version: 0 });
+    await approveOrientationForFixture(db.client, "s1", "seed");
+    assert.equal(db.events.size, 1);
+    assert.equal(parseState(db.progression.get("s1")!.state).xp, 85);
+  });
+});

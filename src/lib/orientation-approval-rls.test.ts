@@ -457,6 +457,28 @@ if (!SHOULD_RUN) {
       assert.equal(await db.orientationApproval.count({ where: { studentId: ids.SC } }), 0);
     });
 
+    it("a demo approval is refused for a student who is not a demo student, even from the admin client", async () => {
+      await assert.rejects(
+        db.orientationApproval.createMany({ data: [approval(ids.SC, null, "demo")] }),
+        /only for a demo student/,
+      );
+      await assert.rejects(
+        db.orientationApproval.createMany({ data: [approval(ids.TA, null, "demo")] }),
+        /only for a demo student/,
+      );
+      assert.equal(await db.orientationApproval.count({ where: { studentId: { in: [ids.SC, ids.TA] } } }), 0);
+      const demo = await db.student.create({
+        data: { studentId: `demo-${suffix}`, displayName: "FS10 demo", role: "student", demoAccount: "student" },
+        select: { id: true },
+      });
+      try {
+        await db.orientationApproval.createMany({ data: [approval(demo.id, null, "demo")] });
+        assert.equal(await db.orientationApproval.count({ where: { studentId: demo.id, source: "demo" } }), 1);
+      } finally {
+        await db.student.deleteMany({ where: { id: demo.id } });
+      }
+    });
+
     // ---- deletes ----
 
     it("deleting a student who has an approval works and takes the approval with it", async () => {

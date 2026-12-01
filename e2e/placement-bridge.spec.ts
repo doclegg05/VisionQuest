@@ -1,9 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { PrismaClient } from "@prisma/client";
 import { randomBytes, scryptSync } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { approveOrientationForFixture } from "../src/lib/orientation-approval-fixture";
+import { createPrisma } from "./helpers/db";
 
 /**
  * E2E: Phase 0A placement bridge, full loop.
@@ -15,7 +12,7 @@ import { approveOrientationForFixture } from "../src/lib/orientation-approval-fi
  * with application provenance while the queue item auto-resolves.
  *
  * Self-sufficient: seeds its own demo teacher/student/opportunity (never real
- * records) against the DATABASE_URL in .env.local, turns the pilot flag on
+ * records) against the guarded e2e database (createPrisma), turns the pilot flag on
  * for the run, and cleans up after itself — including restoring the previous
  * placement_bridge_classes value.
  */
@@ -40,20 +37,9 @@ function hashPassword(password: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
-function databaseUrlFromEnvLocal(): string {
-  const envPath = path.join(__dirname, "..", ".env.local");
-  const line = readFileSync(envPath, "utf8")
-    .split(/\r?\n/)
-    .find((candidate) => candidate.startsWith("DATABASE_URL="));
-  if (!line) throw new Error("DATABASE_URL not found in .env.local");
-  // dotenv-style values may be quoted ("..." or '...'); the quotes are not
-  // part of the URL.
-  const raw = line.slice("DATABASE_URL=".length).trim();
-  const quoted = raw.match(/^(["'])(.*)\1$/);
-  return quoted ? quoted[2] : raw;
-}
-
-const prisma = new PrismaClient({ datasourceUrl: databaseUrlFromEnvLocal() });
+// Built through the guarded helper: it refuses any database that does not look
+// local or CI-scoped, and on the owner's machine .env.local is production.
+const prisma = createPrisma();
 
 let teacherId: string;
 let studentId: string;
@@ -84,10 +70,6 @@ test.beforeAll(async () => {
     },
   });
   studentId = student.id;
-  // FS10: a student with an accepted job is past orientation. Approved with
-  // the milestone, so the orientation approval alert stays out of the queue
-  // this spec reads. Deleting the student removes the row with it.
-  await approveOrientationForFixture(prisma, studentId, "seed");
 
   const opportunity = await prisma.opportunity.create({
     data: {

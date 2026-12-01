@@ -16,11 +16,19 @@
  * a connection that is not under row-level security, because a seed opens
  * its own connection and must not load `@/lib/db`, and the demo writes the
  * approval inside the transaction that creates the account.
- * orientation-approval.ts re-exports both functions; the onboarded guard
- * (orientation-approval.onboarded.test.ts) allows the milestone here too.
+ * Nothing in the app imports this file: orientation-approval-fixture.callers.test.ts
+ * pins its callers to the seeds, the demo and the e2e day-one reset. The
+ * onboarded guard (orientation-approval.onboarded.test.ts) allows the
+ * milestone here too.
  */
 import type { Prisma } from "@prisma/client";
-import { addOrientationMilestone, createInitialState, parseState, repairOrientationComplete } from "./progression/engine";
+import {
+  addOrientationMilestone,
+  createInitialState,
+  parseState,
+  repairOrientationComplete,
+  type ProgressionState,
+} from "./progression/engine";
 
 /** The sources a seed or the demo may write. `instructor` and `backfill` are not among them. */
 export type FixtureApprovalSource = "seed" | "demo";
@@ -36,6 +44,13 @@ export type FixtureApprovalClient = Pick<Prisma.TransactionClient, "orientationA
 /**
  * Approves a fixture student's orientation and saves the milestone. Safe to
  * run again: a second run inserts nothing and changes no state.
+ *
+ * The saved progression is read first. A student already marked complete (a
+ * demo student the backfill marked, which sets only the flag) gets the
+ * approval row and nothing else: inserting the milestone event then would
+ * record 75 points the saved state never got. Otherwise the event and the
+ * milestone with its points are saved together; an event that already exists
+ * gets the flag back without a second award.
  */
 export async function approveOrientationForFixture(
   client: FixtureApprovalClient,
@@ -43,24 +58,30 @@ export async function approveOrientationForFixture(
   source: FixtureApprovalSource,
 ): Promise<void> {
   await client.orientationApproval.createMany({ data: [{ studentId, source }], skipDuplicates: true });
+  const row = await client.progression.findUnique({ where: { studentId }, select: { state: true, version: true } });
+  const saved = row ? parseState(row.state) : createInitialState();
+  if (row && saved.orientationComplete) return;
   const event = await client.progressionEvent.createMany({
     data: [{ studentId, ...MILESTONE_EVENT, sourceId: studentId, xp: MILESTONE_XP }],
     skipDuplicates: true,
   });
-  const row = await client.progression.findUnique({ where: { studentId }, select: { state: true, version: true } });
-  const state = row ? parseState(row.state) : createInitialState();
-  if (row && state.orientationComplete) return;
-  // A new event carries the points; an event already there counted them once.
-  if (event.count > 0) addOrientationMilestone(state);
-  else repairOrientationComplete(state);
+  const next = withMilestone(saved, event.count > 0);
   if (!row) {
-    await client.progression.create({ data: { studentId, state: JSON.stringify(state) } });
+    await client.progression.create({ data: { studentId, state: JSON.stringify(next) } });
     return;
   }
   await client.progression.update({
     where: { studentId, version: row.version },
-    data: { state: JSON.stringify(state), version: { increment: 1 } },
+    data: { state: JSON.stringify(next), version: { increment: 1 } },
   });
+}
+
+/** A copy of the state with the milestone: with its points when the event is new, the flag alone when not. */
+function withMilestone(state: ProgressionState, newEvent: boolean): ProgressionState {
+  const next = structuredClone(state);
+  if (newEvent) addOrientationMilestone(next);
+  else repairOrientationComplete(next);
+  return next;
 }
 
 /**
