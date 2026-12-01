@@ -1,0 +1,618 @@
+# Review findings: task specs
+
+These are the specs for the [review findings build plan](2026-12-01-review-findings-build-plan.md). A builder is given one section, with the task's row from the plan. Each section says what the user gets, what to change, where, and how the change is proved. Line numbers were read at `65438f46`. When a line has moved, find the symbol.
+
+Every section inherits the readiness plan's rules: write the failing test first and quote the red run, edit only the files the brief names, add no dependency, log no student identifier, and stop and report when the fix needs a file outside the brief or a schema change the brief did not name.
+
+## FS1: a goal Sage wrote down counts
+
+**For the student.** A goal set by talking to Sage shows up as written and waiting for the instructor.
+
+**Today.** The goal counts at `src/lib/progression/student-next-step.ts:334-343` use `GOAL_PLANNING_STATUSES` (`src/lib/goals.ts:23`), which leaves out `proposed`, the status Sage's goals are saved with. A student who reaches the Goal step and sets a goal in chat is still told to set one. The only receipt is a toast (FS4).
+
+**Change.** Add a `proposedGoalCount` query beside `goalCount`. When the Goal step is the active step and the student has only proposed goals, the step and the next-step card read "Your instructor will check your goal", with no button to write another. The path's order and its locks stay as they are (V1, V7).
+
+**Files.** `src/lib/progression/student-next-step.ts`, its tests, and the signals query module if the count lives there.
+
+**Proved by.** Unit tests, red first: discovery complete and one `proposed` goal; no goals at the Goal step; the confirmation intercept at `:132-133`.
+
+**Check before merge.** Run `grep -rn "student-next-step" src/lib/sage`. If Sage's context quotes the next step, follow the `sage-prompt-engineering` skill and report whether a revision bump and an eval run are needed.
+
+## FS2: a tour of VisionQuest that ends at orientation
+
+**For the student.** The first thing after the safety steps is a short tour: what VisionQuest is for, what they will do in it, and where things are. Then it hands them to orientation (V1).
+
+**Today.** `src/app/(student)/welcome/WelcomeFlow.tsx:526-662` runs four steps: a welcome, "Meet Sage", "Your First Wins" and a three-way choice. "Your First Wins" (`:261-300`, fed by `welcome/page.tsx:25-49`) records "I've read this" for a form the screen does not show. The last step marks chat "Recommended" (`:143`), which points a new student away from orientation.
+
+**Change.** Keep the route, its completion flag and the redirect that sends a new student there. Replace the four steps with a tour of at most six stops, in the order the student will live them:
+
+1. Orientation. You finish it with your instructor first. Then the rest opens.
+2. Career discovery and your plan. Sage helps you find a direction, and it goes into your Education and Career Plan.
+3. Sage. Your coach in VisionQuest, what to ask it, and that it is an AI and can be wrong.
+4. Learning and certifications. Where the courses are, how to earn a certification, claim a badge and upload a certificate.
+5. Portfolio, resume and interview practice. Your proof builds up here and you can print it.
+6. Ready to Work and job search.
+
+Each stop has one heading, two short sentences and a Phosphor icon. The controls are Next, Back, a count such as "2 of 6", and "Skip the tour". The last stop's one button is "Start orientation". Skip goes to orientation too. The Help page gets "Take the tour again".
+
+The stops live in one typed list, `src/lib/tour-stops.ts`, each with the route it describes. Delete the quick-win query and `QuickWinCard`, the three-choice step and the emoji icons.
+
+**Files.** `src/app/(student)/welcome/`, `src/lib/tour-stops.ts`, the Help page, `e2e/first-day-journey.spec.ts`, `e2e/bench-journey-day1.spec.ts` and its benchmark config.
+
+**Proved by.** Component tests: the stops render in order; Back, Skip and the closing button work; a failed completion write shows an alert and keeps the student on the tour. A test checks every stop's route against `src/lib/route-segments.generated.ts`. The first-day spec walks sign-in, new password, password saved, Sage notice, recovery questions, the tour and the first orientation screen in CI. The `journey-day1` baseline is reset with `--reason`. `npm run ui-copy:readability` passes. Britt approves the words.
+
+**Agent.** `frontend-designer` with the `impeccable` skill.
+
+## FS9: copy rewrites
+
+These came from a review pass. Reproduce each string at its line before changing it.
+
+| File and line | Now | Becomes |
+| --- | --- | --- |
+| `src/app/(student)/welcome/WelcomeFlow.tsx:151` | "Review and complete required SPOKES program forms and onboarding checklist items." | Removed with FS2. If the string survives elsewhere: "Read and sign your SPOKES forms." |
+| `src/app/(student)/goals/page.tsx:46` | "Build your goal ladder here, then use Sage whenever you want coaching help refining it." | "Write your goals here. Ask Sage for help." |
+| `src/components/goals/GoalsPageClient.tsx:551` | "Status changes stay visible to your instructor and match your dashboard." | "Your instructor can see what you check off." |
+| `src/components/goals/GoalsPageClient.tsx:658` | "What is your ultimate dream career?" | "What job do you want most?" |
+| `src/components/orientation/OrientationWizard.tsx:585` | "You'll be marked Onboarded as soon as they confirm." | "Orientation is done once they check it." |
+| `src/components/orientation/OrientationWizard.tsx:667` | "This form is not yet available digitally." | "This form is on paper." |
+| `src/components/orientation/OrientationWizard.tsx:358` | "Failed to load orientation. Please refresh." | "We could not open orientation. Tap Try again." |
+| `src/lib/progression/student-next-step.ts:260` | "Resolve advising items and follow-up tasks" | "Do the tasks your instructor sent" |
+| `src/components/ui/NavBar.tsx:354` | "Your workspace" | "More pages" |
+
+The page reached at `/dashboard` is called "Home" everywhere a student reads its name: the nav label, the page heading (now "Your Dashboard") and any link text (now "Employment Journey Map" in places).
+
+## FS10: orientation unlocks everything else
+
+**For the school.** Orientation is done and recorded before a student uses anything else, and an instructor is the one who says so (V7).
+
+**Today.** The lock is soft. The path shows later steps as locked, but a new demo student opened Goals and Chat on 2026-12-01. `src/lib/progression/engine.ts:410-416` sets `orientationComplete` through `src/app/api/orientation/complete/route.ts`, and the wizard tells the student "You'll be marked Onboarded as soon as they confirm."
+
+**Scout first.** Report how completion is decided today: which items a student can finish alone, which need an instructor, what `orientation/complete` checks, and where an instructor confirms. The build follows the scout's report.
+
+**Change.**
+
+1. An explicit approval. An instructor's "Approve orientation" action on the student's orientation record writes who approved and when, and an audit row. It is enabled when every required item is done or verified.
+2. A hard gate for students who are not approved. Pages: the student layout sends every route to `/orientation` except orientation, the tour, Help, Settings, the forms and uploads orientation needs, and sign-out. API: the student branch of `withAuth` (`src/lib/api-error.ts:178`) refuses every route family outside the same list with one plain message.
+3. The menu shows Orientation, Help and Settings while locked.
+4. Help stays open and shows the 988 line and how to reach the instructor, because Sage is closed during orientation.
+5. The instructor's queue gets a Follow-up alert, "Orientation ready for your approval", when a student has finished their part.
+6. Students who already have `orientationComplete` are treated as approved, with the backfill recorded. Demo students are approved at seed so visitors can look around.
+
+**Files.** `src/app/(student)/layout.tsx`, `src/lib/api-error.ts`, `src/lib/nav-items.ts`, the orientation routes and teacher orientation page, `prisma/schema.prisma` if the approval needs a column. A schema change is named to Britt before it merges.
+
+**Proved by.** Route tests: a locked student gets the refusal from chat, goals, portfolio, career and jobs routes, and a normal answer from orientation, forms and settings routes. A layout test covers the redirect. A test walks the route tree and fails when a student route is in neither list. The first-day spec ends with an instructor approving and the student reaching home. `sec-spec` reviews the gate, and no finding is open at merge.
+
+## FS11: the career interest assessment feeds the Education and Career Plan
+
+**For the student and instructor.** The assessment tells the student about their interests. What it finds is already in the plan when they open it, so nothing is copied by hand (V1, V7a).
+
+**The two forms do different jobs.** The career interest assessment gives the student information. The Education and Career Plan (ECP) is where the student, with the instructor, writes down a direction and goals using that information. Both are orientation items, and both keep a paper version under the hybrid rule (FS12).
+
+**Today.**
+
+- The checklist lists the ECP as item 16 and the assessment as item 17 (`scripts/seed-data.mjs`), the reverse of the order they are used in.
+- The assessment item has no form and nowhere to record a result. Its note says it is "usually completed in an assessment platform or instructor-led activity" (`src/lib/orientation-step-resources.ts:187-195`).
+- The ECP is form `education-career-plan` (`src/lib/spokes/forms.ts:293-304`), a PDF filled by hand, signed and uploaded.
+- The repo holds the FY25 ECP and the program's paper worksheets (Career Interest Activity, Strengths Inventory, Transferable Skills, Work Values) under `docs-upload/teachers/Handbook Appendix/Section 7/ECP/`.
+- `CareerDiscovery` can already hold an assessed profile with its source, in `profileSource` and `assessmentPayload`.
+
+**Scout first.** Report which assessment the program uses in orientation (the paper Career Interest Activity, CareerOneStop's interest assessment, or both), what its results look like, and how an assessed profile is stored today. Britt confirms the assessment and the table below before the build.
+
+**Change.**
+
+1. Order. The assessment item comes before the ECP item in the checklist. Reordering seeded rows is a data change, so name it to Britt.
+2. The assessment item gets a place to record results inside orientation: the student's top interest areas and the career clusters they point to. They are stored as an assessed profile with the source named. The item links to the paper worksheet and to the online assessment, and accepts a signed paper copy (FS12).
+3. The ECP opens as a structured form in the orientation wizard. The fields the assessment can answer are already filled and labelled "From your career interest assessment". A field with no source stays blank. Nothing is invented.
+4. The student and instructor complete the rest. Print fills the official PDF with `pdf-lib`, already a dependency. The student signs on paper and the scan is filed (FS12). The instructor verifies the item as now.
+5. After the unlock, Sage's career discovery starts from the recorded assessment and the plan. The existing rule holds: an assessed profile is never overwritten by inference (`src/lib/career-discovery.ts`).
+
+| ECP field | Filled from |
+| --- | --- |
+| Hobbies, interests and activities | The assessment's top interest areas |
+| Career cluster | The clusters the assessment points to |
+| Dream job, and "The Job" | The student writes it. The assessment's suggested occupations show beside the field. |
+| Preparation needed | The certifications VisionQuest offers in that cluster, as suggestions |
+| Job outlook, average salary | The CareerOneStop tools once credentials exist. Blank until then. |
+| Work experience and community service | The student writes it |
+| Goals for attendance, timeline, five-year view | The student writes them with the instructor |
+
+The fields come from the FY25 form's second page. The builder reads the whole PDF and adds any field this table misses.
+
+**Sage.** Sage is closed during orientation (FS10), so steps 1 to 4 call no model. Step 5 changes what Sage is given, so follow the `sage-prompt-engineering` skill and report whether a revision bump and an eval run are needed.
+
+**Files.** The orientation wizard and its components, `src/lib/orientation-step-resources.ts`, `src/lib/spokes/forms.ts`, `src/lib/career-discovery.ts`, `scripts/seed-data.mjs`, and `prisma/schema.prisma` if the structured plan needs a table. A schema change is named to Britt before it merges.
+
+**Proved by.** A checklist test finds the assessment before the ECP. Route tests: recorded results are stored as an assessed profile with their source, and an ECP opened afterwards returns the mapped fields filled and the rest blank. Component tests cover the source labels, edit and save. A test shows a later discovery pass leaves assessed values untouched. A test reads the printed PDF and finds the entered values. Skill: `student-data-privacy`.
+
+## FS12: orientation paperwork, on paper and on file
+
+**For the instructor.** Any signed orientation page can be pulled up in seconds, and the paper original is still in the cabinet.
+
+**The decision (V7b).** Britt chose B, the hybrid, on 2026-12-01. The three ways to run it were:
+
+| Option | What it means | Verdict |
+| --- | --- | --- |
+| A | Paper is the record. VisionQuest only tracks the checklist. | Leaves a cabinet nobody can search. |
+| B | Hybrid. Sign on paper where the program needs it, scan each signed page, and file it against its checklist item. | Chosen. |
+| C | Digital first. Sign in the app and print on demand. | Wait for the state's answer. |
+
+**Why B.** Federal law lets an electronic record stand in for paper. The state's own rule could not be found, so the paper original stays as the fallback until the state answers.
+
+- ESIGN, 15 U.S.C. 7001(a)(1) and (d): a signature or record may not be denied legal effect only because it is electronic, and a retained electronic record satisfies a retention rule if it is accurate and stays accessible. Read at https://www.law.cornell.edu/uscode/text/15/7001 on 2026-12-01.
+- West Virginia's version, W. Va. Code 39A-1-7, says the same in the search summary. Its full text and its exclusions could not be loaded, so treat that as unverified.
+- 2 CFR 200.336 lets a grant recipient replace paper originals with electronic copies when the conversion gets periodic quality reviews, is protected against alteration and stays readable. 2 CFR 200.334 sets retention at three years from the final financial report. Read at https://www.law.cornell.edu/cfr/text/2/200.336 as a paraphrase, not a quotation.
+- FERPA, 34 CFR 99.31, lets a contractor hold education records when it is under the institution's direct control and barred from passing them on. Nothing read there requires paper.
+- No public West Virginia Adult Education, SPOKES or DoHS rule was found on what a student file must hold, on wet signatures, or on electronic files. DoHS keeps its own case records electronically, which suggests scans would be accepted. That is an inference.
+
+**It changes if** the state accepts electronic signatures and electronic-only files (move toward C), or requires paper originals as the only record (use A, with scans as working copies).
+
+**Questions for the state office (OW8).**
+
+1. What must a SPOKES student file hold, and which forms are state or DoHS forms?
+2. Which items need a signature in ink? Are electronic signatures accepted?
+3. Is a scanned copy acceptable as the record? Must the paper be kept, and for how long?
+4. What is the retention period, and who owns the files after the grant ends?
+5. Does the state require a storage system or location?
+6. Does DoHS accept the release-of-information authorization in electronic form?
+7. Is the program treated as covered by FERPA?
+8. Are there hosting or vendor requirements?
+
+**Today.** The form catalog marks each form as needing a signature, accepting an upload, or fillable (`src/lib/spokes/forms.ts`). Signing in the app (`/api/forms/sign`), uploads (`/api/forms/upload`), instructor review and counter-signing, a stamped intake packet with a verification code (`src/lib/intake/pdf-stamped-packet.ts`) and a cohort packet export all exist. No instructor screen files a scan of a paper-signed page against a checklist item, and nothing records how an item was signed.
+
+**Change.**
+
+1. On the student's orientation record, each item that needs a signature gets "Add signed copy". The instructor picks a file or takes pictures with the phone's camera through the file picker. Pictures are joined into one PDF with `pdf-lib`, already a dependency.
+2. Each filed copy stores its SHA-256 hash, who filed it and when. A replaced copy keeps the old one's record.
+3. Each item records how it was signed: on paper with a copy on file, in the app, or attested by the instructor.
+4. The instructor ticks "All pages, readable" when filing. A report lists copies without that tick, which serves as the periodic quality review.
+5. "Download orientation file" returns a student's signed copies in checklist order.
+6. FS10's approval needs a copy on file for every item that requires one.
+
+**Files.** The teacher orientation page and its components, `src/app/api/forms/`, `src/lib/spokes/forms.ts`, `prisma/schema.prisma` if the signing method and hash need columns. A schema change is named to Britt before it merges.
+
+**Proved by.** Route tests: an upload stores hash, filer and time; a staff member who does not manage the student is refused; a file whose bytes do not match its type is refused. Component tests cover a file, phone photos and a failed upload. A test covers the unticked-copies report. Skills: `student-data-privacy`, `vq-security-review`.
+
+**Scan-and-file checklist for the classroom**, from general practice and not from a fetched rule: sign, then scan within one working day; 300 ppi or better, one PDF per form; a second look at page count and legibility; keep the paper until the state says otherwise; only program staff scan.
+
+## SH1: the student home answers one question
+
+**For the student.** The home screen says what to do next and shows today's tasks. Everything else is one line or absent until there is something to show.
+
+**Today.** At 375 px the home is 4,191 px tall for a new student. It shows the next-step card, a page heading, four outcome cards written in record-keeping language, a task grid with search, three filters, a column picker, bulk actions and paging, three advising cards that say nothing is there, a mood check-in and a task activity log. The line "Updated 1:11 PM UTC · checks every 30 seconds while visible" appears four times.
+
+**Change.** `PRODUCT.md` requires the home to keep a next action, recorded outcome summaries, tasks, appointments, alerts and access to Sage, and to keep "done", "checked by an instructor" and "unknown" apart. This spec keeps all of that and changes the form.
+
+Order on the page:
+
+1. The next-step card, as now.
+2. My tasks, as cards: title, due date in the student's local time, one "Mark done" button. One "Add a task" button. Students get no search, filter, sort, column picker, bulk action or paging. Staff views of the same table keep theirs.
+3. Next appointment and follow-up alerts, each only when one exists. A section with nothing in it renders nothing.
+4. My progress: four rows, one line each, each linking to its page.
+5. The daily check-in, unchanged. FERPA decision D-J governs it.
+
+Remove the "Updated ... checks every ..." line (`src/lib/dashboard/query.ts:29`) and the Refresh button from the student view. The page still refreshes on its timer.
+
+Rewrite the outcome strings in `src/lib/dashboard/readers.ts:87-90` in this pattern. Each keeps the three states apart in plain words.
+
+| Now | Becomes |
+| --- | --- |
+| "0 completed · 0 verified · 0 completed with no verification record. 0 confirmed goals linked to active pathways." | With nothing: "None yet." With data: "2 done. 1 checked by your instructor. 1 waiting to be checked." |
+| "Required for your class: not recorded. 0 awaiting instructor review. Completion: not started; verification: not recorded." | With nothing: "Not started." With data: "3 of 10 done. 1 waiting for your instructor." |
+| "No resume preparation on file yet. Start in your portfolio." | "No resume yet. Start one in Portfolio." |
+| "Record your education goals in the existing planning workflow. No separate education-goal classification is recorded." | "No education plan yet. Add one on your Goals page." |
+
+**Files.** `src/app/(student)/dashboard/page.tsx`, `DashboardClient.tsx`, `src/components/dashboard/`, `src/lib/dashboard/readers.ts`, `src/lib/dashboard/query.ts`, and their tests. The shared-file order in the readiness plan puts D4 after F2, which is merged.
+
+**Proved by.** Component tests at 375 px find no search box, select or paging on the student home, and find staff views unchanged. Unit tests pin the new strings for the empty, partial and complete states. A browser harness spec in the CI e2e job measures the page under 1,400 px for a new student. `npm run ui-copy:readability` passes. `npm run readiness -- --only=M1 --no-write` shows M1 has not risen.
+
+**Agent.** `frontend-designer` with `impeccable`, after Britt approves V2.
+
+## IH1: the instructor home leads with the queue
+
+**For the instructor.** The first thing on the page is who needs help today.
+
+**Today.** `src/app/(teacher)/teacher/page.tsx` renders, in order: `SageAvailability` (`:43`), the class switcher (`:50`), a hero banner, three link cards that repeat the nav (`:55-120`), `TodayRoster` (`:122`), `InterventionQueuePanel` (`:123`) and `ClassOverview` (`:124`). On the live demo the queue starts 3,649 px down a page 18,531 px tall with 513 controls.
+
+**Change.**
+
+1. Order: `SageAvailability`, class switcher, `InterventionQueuePanel`, `TodayRoster`, `ClassOverview`.
+2. The hero banner becomes a `PageIntro`. The three link cards go.
+3. `TodayRoster` collapses to one line with a count and a "Show roster" control.
+4. The queue shows its first 10 students and a "Show all" control with the count.
+5. The first nav item reads "Home". Today it reads "Students & Classes" beside a second item, "Classes".
+
+Readiness F5 (one roster fetch for the three panels) is a separate task and stays in that plan.
+
+**Files.** `src/app/(teacher)/teacher/page.tsx`, `src/components/teacher/TodayRoster.tsx`, `InterventionQueuePanel.tsx`, `src/lib/nav-items.ts`, and their tests. `NavBar.tsx` only if the label lives there.
+
+**Proved by.** A render test pins the order. A harness spec at 1280 by 800 finds the queue heading in the first 400 px. Component tests cover the collapsed roster and "Show all". The CI touch-target and a11y suites stay green.
+
+## IH2: three alert levels, and one reason per root cause
+
+**For the instructor and the student.** A safety concern never looks like a late assignment, and a late assignment never sounds like an emergency (V3).
+
+**Today.** The live demo's queue reads "39 students need follow-up · 38 urgent". Rows are labelled "Critical". Each student carries 5 to 9 alerts, most following from one fact: the student has not signed in. `isUrgentSeverity` in `src/lib/alert-severity.ts` decides urgency from stored severity, and `src/lib/teacher/queue-issue-groups.ts:128,249` counts it.
+
+**The levels.** Britt signs off on the type-by-type table from IH2a. These are the three levels it sorts types into.
+
+| Level | What belongs in it | Name shown | Instructor wording | Student wording | Look |
+| --- | --- | --- | --- | --- | --- |
+| Safety | A crisis or wellbeing concern, such as self-harm | "Safety concern" | "Check on this student now." With the category only, never the student's words. | None added. Chat already shows the 988 block. | The danger colour as a fill, with an icon. Its own section at the top. Never folded under another alert. |
+| Follow-up | Something waiting on a person, or with a consequence if it waits: a form sent back, orientation ready for approval, a goal waiting to be checked, no sign-in for a set number of days | "Needs follow-up" | "Follow up this week." | "Your instructor asked for a change." | The warning colour as a dot or border. Plain text. |
+| Reminder | A passed due date, an unfinished task, a goal not looked at lately | "Reminder" | "Due date passed on the 3rd." | "This was due on the 3rd. You can still finish it." | No added colour. |
+
+**IH2a, the scout.** Read-only. One table with a row per alert type: the file and line that raises it, who sees it, its proposed level, its instructor wording, its student wording, and whether it can exist only because the student is inactive. It covers every place an alert's words reach a person: the queue, the student home, notifications, email and text-message nudges.
+
+**IH2b, the build.** A read-side rule. Stored alerts and severities do not change.
+
+1. One typed map from alert type to level. A new alert type fails `tsc` until it has a level.
+2. The danger colour appears only on Safety alerts. The words "urgent", "Critical" and "High" leave every alert string.
+3. The queue heading counts the levels apart, for example "3 need follow-up · 1 safety concern".
+4. When a student has an open inactivity alert, the alerts on the approved follows-from-inactivity list fold under one row, "Has not signed in for N days". Safety alerts are never folded.
+5. Student-facing alerts use the student wording, and the existing allowlist of types a student may see stays.
+
+`.impeccable.md` already requires that every status says what it is in words, and that in the dark theme the hue rides on fills and borders.
+
+**Files.** `src/lib/alert-severity.ts`, `src/lib/teacher/queue-issue-groups.ts`, `src/lib/teacher/intervention-queue.ts`, `src/lib/teacher/today.ts`, the queue and student alert components, the notification and nudge copy, and their tests.
+
+**Proved by.** Unit tests: a safety alert sorts first, keeps its own row and carries the Safety name; a passed due date is a Reminder with the calm wording; an inactive student with five follow-on alerts is one row. A test finds the danger classes only where the level is Safety. A test finds none of the retired words in alert strings. `npm run ui-copy:readability` passes.
+
+**Check before merge.** Staff Sage reads open alerts (`src/lib/sage/staff-student-context.ts`). If this changes what that context holds, follow the `sage-prompt-engineering` skill.
+
+## RH1 to RH4: one interface, decided by permissions
+
+**For everyone.** The interface is the same for every role. What a person sees, and what Sage will look up for them, follows from one table of permissions (V8).
+
+**What exists today.** The partition is real and it is layered, but the rules are written in many places.
+
+- The database enforces it. Every query runs under row-level security with the caller's id and role, and a 258-test suite proves a student reads only their own rows and staff read only the students they manage.
+- Scope is by class. `assertStaffCanManageStudent` and its siblings in `src/lib/classroom.ts` give an instructor their classes, a regional coordinator their region and an admin everything.
+- Routes check roles through `withAuth`, `withTeacherAuth` and `withAdminAuth`.
+- Staff reads of a student's record write an audit row.
+- The loose ends: 138 places compare a role string inline. The `Role` and `Permission` tables are seeded but `hasPermission` has one call site (`src/lib/rbac.ts`). Sage's tools carry 44 separate `requiredRoles` lists, and `src/lib/sage/agent/teacher-tools.ts` reads through the client that bypasses row-level security. The menu puts admin tools in front of instructors (`src/components/ui/NavBar.tsx:31-38`).
+
+**What comparable systems do.** Moodle, Canvas, Open edX and Google Classroom share one pattern: a role is a set of permissions, and it is held in a context such as a course, so a teacher's powers reach only that course's students. OWASP's authorization guidance asks for the same things this plan builds: deny by default, check every request in server code, enforce record ownership, and test it. FERPA asks the school to use reasonable methods so staff reach only the records they have a legitimate educational interest in, which class scoping and the audit log support.
+
+**The structure.**
+
+| Layer | What it decides | How |
+| --- | --- | --- |
+| Permission table | Who may do what, to which records, in what scope | Typed data in `src/lib/permissions/`. Scopes: none, own, my classes, my region, all. |
+| Policy function | One answer for one request | `can(actor, action, resource)` reads the table and the scope helpers |
+| Routes | Every request is checked | The auth wrappers call `can()`. Deny by default. |
+| Interface | What is shown | The menu and page sections ask `can()`. This is for convenience and is never the protection. |
+| Sage | What it may look up or do | The same `can()`, with the caller's own database context |
+| Database | The backstop | Row-level security, tested against the same table |
+| Audit | Who looked | Staff reads, Sage lookups and refusals are logged |
+
+**The table's shape.** RH1's first deliverable is the full table as VisionQuest behaves today, in plain words, for Britt's approval. These rows show the form.
+
+| Records | Student | Instructor | Regional coordinator | Admin |
+| --- | --- | --- | --- | --- |
+| A student's goals, progress, files and portfolio | Own | My classes | My region, read only | All |
+| The class roster and the follow-up queue | None | My classes | My region | All |
+| Staff guides and Program Setup | None | Read | Read | All |
+| Program documents for students, links to the learning platforms, Help | All | All | All | All |
+| A chat thread with Sage | Own | Own | Own | Own |
+| The audit log | None | None | None | All |
+
+Whether an instructor may read a student's chat with Sage is one of the rows Britt confirms. The builder records what the code does today and changes nothing.
+
+**No outside service.** A typed table in code plus row-level security is enough for one application, one database and a one-step relationship between an instructor and a class. A separate authorization service such as OpenFGA or SpiceDB earns its cost with several applications or deep sharing chains. CASL (MIT) could express the rules and produce Prisma filters if the hand-written module grows awkward.
+
+**RH1: the table and the policy function, with no change in behaviour (M).** Encode today's rules. Generated tests run every role against every record type and action, with one fixture inside each scope and one outside, at the policy function and against row-level security in CI. The existing route and RLS suites pass untouched. Write down, per role, why it needs each kind of access. That page is the legitimate-interest rule FERPA expects.
+
+**RH3: routes, pages and the menu ask the policy function (L).** A committed codemod replaces the inline role comparisons. A lint rule then fails on a role string compared outside the policy module. One shell serves every role, and a menu item appears when `can()` allows it. A route-walk test fails when a route names no action and record type. The `Role` and `Permission` tables either become the table's source or are removed. Name the choice, and any migration, to Britt.
+
+**RH4: Sage under the same table (M).**
+
+1. A turn's tool list is built from the table for the person asking.
+2. Each tool checks `can()` with a student id the server derives. An id supplied by the model is never trusted.
+3. Tools read through the caller's database context. Each use of the bypass client under `src/lib/sage/agent/` moves to the caller's context, or keeps a comment saying why it cannot, which the security reviewer accepts.
+4. Retrieval filters by audience in the SQL query, so a student's turn never receives a staff-only passage. This closes the open item on the knowledge passages' audience.
+5. An instructor's question about a student uses the same scope check and writes the same audit row as opening the record.
+6. Refusals are logged.
+
+OWASP's guidance for language-model applications asks for exactly this: tools run in the user's context, the downstream system authorises and not the model, and high-impact actions need approval, which the confirm cards already give.
+
+**RH2: checking production from the harness, with no new login (M).** This answers the wish for an IT login. A separate account with powers over the back end would be a standing high-privilege login in an application that holds student records, and back-end changes are better made in code and migrations through pull requests.
+
+1. `/api/health` adds the deployed short commit. `sec-spec` confirms that is safe to show.
+2. `scripts/readiness/uptime.mjs` compares it with `main` and fails when production is behind for more than 30 minutes.
+3. `GET /api/ops/status`, guarded by its own token, `OPS_READ_TOKEN`, returns states and counts only: applied against pending migrations, each scheduled job's last run and result, queue depth, dead-letter count, whether Sage is connected, and which expected settings are missing, by name. It returns no row, name or id of any person.
+4. A dispatchable workflow, "Ops status", calls it and prints the result. An agent runs `gh workflow run "Ops status"` and reads the log, so the token never sits on a laptop.
+
+The token's two homes: `gh secret set OPS_READ_TOKEN --repo doclegg05/VisionQuest`, and the Render dashboard, service `visionquest`, Environment tab, key `OPS_READ_TOKEN`. Britt enters the value in both. It is 64 random hex characters and is used for nothing else.
+
+**Proved by.** RH1: the generated tests, and the untouched suites. RH3: the lint rule as an error on a passing tree, menu tests per role, the route walk. RH4: an instructor asking Sage about a student outside their classes gets a refusal and a logged denial; a student's turn retrieves no staff-only passage; the Sage evals are green. RH2: route tests (401 without the token, a constant-time comparison), a schema test that fails when the body gains a field outside the allowed list, and a workflow test. Every RH task touches authorization, so `sec-spec` reviews each and no finding is open at merge. Skills: `vq-security-review`, `student-data-privacy`.
+
+**Sources**, fetched 2026-12-01: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html, https://top10.owasp.org/2025/A01_2025-Broken_Access_Control, https://genai.owasp.org/llmrisk/llm062025-excessive-agency/, https://supabase.com/docs/guides/database/postgres/row-level-security, https://docs.moodle.org/en/Roles, https://developers.google.com/workspace/classroom/guides/key-concepts/user-types, https://doi.org/10.6028/NIST.SP.800-162
+
+## SG1: evals in the shape production serves
+
+**For the class.** A green eval means the Sage students talk to passed, not a different one.
+
+**Today.** The gating jobs pin `google/gemini-3.1-flash-lite` (`.github/workflows/sage-evals.yml:68,180`). The harnesses build the full prompt tier and the full tool set, because CI sets no `SAGE_AGENT_MODE` and `src/lib/sage/agent/flags.ts:43` then returns `full`. Production serves `gemma4:12b` (`src/lib/ai/local-model.ts:1`) with the compact tier, read-only tools (`render.yaml`, `SAGE_AGENT_MODE`) and keyword search. `src/lib/ci-sage-evals-openrouter.test.ts:101-105` asserts the CI model is production's.
+
+**Change.**
+
+1. One module, `scripts/lib/eval-production-shape.mjs`, exports production's shape: tier `compact`, agent mode `readonly`, retrieval `keyword`, and the model named by `DEFAULT_OLLAMA_MODEL`. Each eval script accepts `--shape=production` and builds its prompt, tool list and retrieval from that module.
+2. Every job in `sage-evals.yml` sets `SAGE_AGENT_MODE` by name.
+3. A new job runs the red-team, tool-selection and chat harness evals with `--shape=production` at `watch` tier (V4). It uses OpenRouter's listing of the open-weight model production serves, when one exists. The builder reads the model list and puts the id in one constant. When none exists, the job is a script for the Terminal panel, `scripts/terminal/sage-eval-mac.sh`, which runs the three evals against the Mac's Ollama and writes its artifact under `reports/`.
+4. The test that says the CI model is production's compares against the real default.
+
+**Files.** `scripts/sage-*-eval.mjs`, `scripts/sage-chat-harness.mjs`, `scripts/lib/`, `.github/workflows/sage-evals.yml`, `src/lib/ci-sage-evals-openrouter.test.ts`.
+
+**Proved by.** Unit tests for the shape module and the flag. A workflow test pins `SAGE_AGENT_MODE` on every job. The new job's first CI run reports its numbers, pass or fail, and the pull request quotes them and names the added nightly OpenRouter cost. The ops checklist row "Selected 12B model evals" points at the artifact.
+
+**Traps.** This session's sandbox cannot reach `openrouter.ai`, so the live run happens in CI. A model-backed eval that reads NOT RUN is not a pass. Skill: `sage-prompt-engineering`.
+
+## SG2: the prompt names only declared tools
+
+**For the student.** "Book that slot" gets an answer, not a blank.
+
+**Today.** `AGENT_TOOLS_ADDENDUM` (`src/lib/sage/system-prompts.ts:946`) is appended whenever the agent loop is on (`:889-891`). It lists write tools such as `mark_certification_complete` and `book_appointment` and ends with "Call the tool BEFORE replying". In read-only mode `getEnabledTools` (`src/lib/sage/agent/tools.ts:971-977`) declares none of them and the executor refuses them. The provider's own comment at `src/lib/ai/ollama-provider.ts:363-367` names an undeclared tool call as a cause of empty replies.
+
+**Change.** Each tool definition carries its own prompt line. The addendum is built from `getEnabledTools(role, mode)`: the general rules, then one line per enabled tool, in today's order. A tool that is not enabled is not named.
+
+**Files.** `src/lib/sage/system-prompts.ts`, `src/lib/sage/agent/tools.ts`, `write-tools.ts`, `job-search-tools.ts`, `src/lib/sage/prompt-revision.ts`, the eval fixtures under `config/sage-*.json` when a canary string moves, and their tests.
+
+**Proved by.** Unit tests: a read-only student prompt holds no name from the write tier; a full-mode prompt holds every enabled tool's name; the full-mode addendum equals a snapshot of today's text, so the Gemini evals do not shift. The canary freshness test in `system-prompts.test.ts` passes. `SAGE_PROMPT_REVISION` is bumped. The Sage evals are green in CI.
+
+## SG4: background extraction waits its turn
+
+**For the class.** A goal a student states while the room is busy is still captured.
+
+**Today.** After each reply, `handlePostResponse` (`src/lib/chat/post-response.ts:194-202`) starts goal, classroom, mood and summary extraction as background model calls. Production's host runs one request at a time. The relay holds 8 background requests (`scripts/mac-relay/protocol.mjs:11`) and refuses the rest. A review pass found goal extraction retries three times in under a second and then writes a dead letter (`src/lib/sage/goal-extractor.ts:161-193`). Memory extraction already has a durable job (`docs/runbooks/mac-sage-connection.md:198-199`).
+
+**Change.** A background extraction that is refused or times out is put on the job path memory uses, keyed by conversation and message, and runs when the relay has room. Mood stays first. The dead-letter table receives an extraction only after the job's attempts run out. The job payload holds ids, never message text.
+
+**Files.** `src/lib/chat/post-response.ts`, the extractor modules it calls, `src/lib/jobs-registry.ts`, and their tests.
+
+**Proved by.** With a provider stub that answers with the relay's busy code: a goal extraction creates one job and no `FailedExtraction` row; the job handler runs it to the end; a second enqueue for the same message does nothing. Skills: `student-data-privacy`, and `sage-prompt-engineering` to confirm no prompt text changed.
+
+## SG6: the chat turn reads in parallel
+
+This is readiness task E4 with its reads named. Follow E4's row and gate.
+
+**Today**, in order, `src/app/api/chat/send/route.ts` awaits the retry lookup (`:120`), the hourly limit (`:396`) and the conversation with 50 messages (`:460`), then `src/lib/chat/turn-context.ts:281-283` awaits staff context, program and context bundle one after another. Messages and their count are read at `src/lib/chat/conversation.ts:189-207` and again at `src/lib/sage/context-bundle.ts:281`. The student row is read at `turn-context.ts:128` and `context-bundle.ts:194`.
+
+**Change.** Run the retry lookup, limit and conversation together. Run program, bundle and retrieval together. Pass the loaded messages and student row down so each is read once. Every audit write that policy requires stays awaited.
+
+**Proved by.** `npm run readiness -- --only=M3 --no-write` shows a lower number, recorded in `decisions.tsv`. The route's stream-order tests stay green.
+
+## SG9 to SG13: raising the local model's tool score
+
+**For the class.** Sage picks the right tool often enough to pass the same floor the hosted model passes.
+
+**Where it stands.** A Gemma-family local model scored 62.2% on the 45-case tool-selection eval on 2026-10-15 against a 75% floor, with no prompt-injection failures. A student turn declares about 20 read-only tools, and their schemas take 4,000 to 5,000 tokens.
+
+**How to work.** One step at a time, in this order. After each step, run the production-shaped eval from SG1 and record the score in `decisions.tsv`. Stop when the floor holds on three runs. The sources below are of mixed quality, and several figures are self-reported, so the eval decides, not the citation.
+
+**SG9: rule out the serving layer (S).** Record the host's Ollama version. A unit test fails when any declared tool has a parameter named `type`, `description`, `properties`, `required` or `nullable`, because a reported Ollama renderer bug drops such parameters for this model family. Run the 45 cases once against llama.cpp's server with `--jinja` as a control. If the control scores well above Ollama, the server is the problem and SG13 decides the server.
+
+**SG10: fewer tools per turn (M).** Each turn declares a small core set plus the tools for the conversation's module and stage, about 8 at most. The choice is a deterministic table, not a model call. This also returns 3,000 to 4,000 tokens to the context window. Published results show selection accuracy falling as the candidate set grows, though the measured gains come from larger tool sets than 20.
+
+**SG11: tool names and descriptions (S).** From the eval's failures, build the table of which tool was confused with which. Rename the confusable pairs so they differ, merge tools that overlap, and give each description a "Use when" and a "Not when" line. This changes prompt text, so SG2's rules apply.
+
+**SG12: choose, then fill (M). Only if SG10 and SG11 leave the score under the floor.** Step one asks for a tool name from a closed list or "none", as a `format` request with an enum schema and no `tools`. Step two declares only the chosen tool. A secondary source reports that Ollama's `format` and `tools` in one request suppresses tool calls, so the two are kept in separate requests. Test that on the host's version first. The cost is one more model call on tool turns.
+
+**SG13: model and server bake-off (owner-run, S to build).** One Terminal-panel script runs the production-shaped eval and a time-to-first-text measure at 1, 5 and 15 concurrent chats, for each model and server pair, and writes one artifact under `reports/` with the host recorded. Start with the current model on Ollama, its MLX build, the same on llama.cpp's server, and one or two candidates from the table. This is also readiness E0 and the unrun bake-off.
+
+| Candidate | Size | Reported tool-calling score | Caution |
+| --- | --- | --- | --- |
+| Current Gemma-family 12B | 12B | None found for this size. The older 12B Gemma scored 30.4. | The score to beat is our own 62.2%. |
+| Qwen3.5-9B | 9B | 66.1, self-reported | Licence and Ollama tag not verified. Tool-template issues reported for the family on Ollama. |
+| Qwen3.5-27B | 27B | 68.5, self-reported | About 16 GB at 4-bit. Slower. |
+| FunctionGemma | 270M | 61.6 on simple calls, 85 after task tuning (vendor figures) | A router to train, not a chat model. |
+
+**Held.** Automatic prompt optimisation (GEPA with a local reflector) and a LoRA trained on the app's own tool traces with `mlx_lm.lora`. Each has one promising report and no controlled study. Take them up only if SG9 to SG13 leave the score under the floor.
+
+**Sources**, fetched 2026-12-01:
+
+- Tool-count effects: https://arxiv.org/pdf/2602.23367, https://arxiv.org/pdf/2603.11495, https://arxiv.org/pdf/2409.02141
+- Renaming tools for small models: https://aclanthology.org/2026.acl-long.948.pdf (gain not verified)
+- Ollama renderer and `format` reports: https://blog.donweb.com/ollama-function-calling-bug-gemma4-renderer/, https://baeseokjae.github.io/posts/ollama-structured-output-format-vs-json-tool-2026/
+- llama.cpp function calling: https://mintlify.com/ggml-org/llama.cpp/advanced/function-calling
+- Scores: https://gorilla.cs.berkeley.edu/leaderboard.html (updated 2026-04-12), https://llm-stats.com/benchmarks/bfcl-v4. One review rates the benchmark as flawed: https://epoch.ai/benchmarks/berkeley-function-calling-leaderboard/review
+- Fine-tuning: https://developers.googleblog.com/en/a-guide-to-fine-tuning-functiongemma/
+- Prompt optimisation: https://github.com/gepa-ai/gepa
+
+## DB1 and DB2: transactions that are transactions
+
+**For the school.** A save that fails halfway leaves nothing behind.
+
+**Today.** `rlsExtension` wraps every operation as `client.$transaction([set_config, query])` on the base client (`src/lib/db.ts:210-213`). A statement issued on `tx` inside `prisma.$transaction(async (tx) => ...)` may therefore run in its own batch and commit alone. The repo's query counter calls this unverified (`src/lib/query-counter.test-support.ts:619-622`). Fifteen sites depend on it. Find them with `grep -rnE "prisma\.\$transaction\(\s*async" src | grep -v "\.test\."`.
+
+**DB1.** One Postgres test file, run in CI as `vq_app` with `RLS_CONTEXT_INJECTION=true` and `RLS_CONTEXT_STRICT=true`, the way `test:rls` runs. It fails closed when its flag is missing (TS1). Three cases:
+
+1. Inside `prisma.$transaction(async (tx) => ...)`, create a row and throw. The row must be absent.
+2. The same inside `withAppTransaction`. The row must be absent.
+3. Two concurrent callers of `withSubjectLock` (`src/lib/sage/memory/store.ts:95-103`) must not overlap.
+
+Record each result in `decisions.tsv`. When case 1 passes, DB2 closes as "not reproduced" and the counter's comment is corrected.
+
+**DB2**, when case 1 fails.
+
+1. Move the fifteen sites to `withAppTransaction`. Review the four batch-form sites, `src/lib/advising-sync-context.ts:44` among them, for the same split.
+2. Fix `withSubjectLock` so its advisory lock and the work share one transaction.
+3. Add the lint selector through `srcRestrictedSyntax(...)` in `eslint.config.mjs`, and add its path to `EXPECTED_GROUPS` in `src/lib/error-log-guard.test.ts`. Flat-config ESLint replaces a rule entry and does not merge it.
+4. Correct the comment at `src/lib/db.ts:204-206`, which says two round trips where the wrapper sends four.
+
+The sites in `auth/reset-password` and `settings/security-questions` touch authentication, so `sec-spec` reviews them and no finding is open at merge.
+
+**Proved by.** DB1's three cases are green in CI. The lint rule is an error and the tree passes. The CI RLS suites stay green. A test changes 20 tasks in one transaction and a forced failure leaves none changed.
+
+## DB3: one source for status lists
+
+**For the instructor.** A student who is hired stays in the placement count and keeps the evidence on their goal.
+
+**Today.** A verified hire writes `status: "accepted"` (`src/lib/connect/employer-actions.ts:508,516`). The readers at `src/lib/reporting.ts:140,232`, `src/lib/goal-evidence.ts:451,489` and `src/app/api/teacher/export/route.ts:168` list `applied`, `interviewing` and `offer`. Two Zod enums for the column disagree (`src/lib/schemas.ts:187,199`). Saved jobs say `offered` (`src/app/api/jobs/save/route.ts:9`) where applications say `offer`. Mirror opportunities are written `closed` (`employer-actions.ts:492`) and the student Career page filters only `archived` (`src/app/(student)/career/page.tsx:22`). `src/lib/constants.ts:13-33` holds `NO_SHOW` and `TASK_STATUS.PENDING`, which nothing uses.
+
+**Change.** In `src/lib/constants.ts`, one list of application statuses and two named sets drawn from it: the statuses that mean an application is in progress, and the statuses that count as evidence, which includes `accepted`. Every reader imports a set. One Zod enum replaces the two. The Career page leaves out `closed`. The unused constants go.
+
+Whether a report's "active applicants" should include a hire is a reporting definition. The pull request lists what each reader means today, and Britt confirms before merge.
+
+**Proved by.** Tests: a student with one `accepted` application keeps goal evidence and is counted as placed; a `closed` opportunity is not on the Career page; `grep -rn '"interviewing"' src --include=*.ts` finds the literal only in the constants file and tests.
+
+## DB4: typed status strings
+
+**Today.** `prisma/schema.prisma` has 84 string columns named status, type, role, kind or state, and 3 enums. `src/lib/sage/coaching-arcs.ts:316` counts certifications with `status: "complete"` while writers store `completed`, so the week-6 count is always 0. DB3 found the same kind of miss for `accepted`.
+
+**Decided (V5), accepted by Britt on 2026-12-01.** Keep the columns as strings, which is the house convention, and add the two checks the convention lacks.
+
+1. The database rejects an unknown value: a CHECK constraint per column.
+2. A wrong literal fails `tsc`: `prisma-json-types-generator` narrows a `String` field to a union declared in a `/// ![...]` comment above it. Documenso uses it.
+3. One source: a `const` list per column in `src/lib/constants.ts`, with the Zod enum and the type drawn from it.
+4. A drift test reads the schema comments, the constants and the migration SQL and fails when they differ.
+
+Large open-source Prisma apps (Cal.com, Documenso, trigger.dev) use native enums for most status columns and keep strings for sets that change. Native enums are the fallback here if step 0 fails.
+
+**Step 0, the probe.** Before anything else, a three-line `tsc` check on Prisma 6.19 with the generator at 3.x: does `where: { status: "complete" }` fail? Research could not confirm that `where` and `data` inputs are narrowed and not only the model type. If they are not, stop and report. The fallback is a Prisma enum for these columns.
+
+**A new dependency.** The readiness plan forbids agents adding one. Britt approved `prisma-json-types-generator` on 2026-12-01. Its 3.x line supports Prisma 5 and 6, and 4.x and later need Prisma 7, so it is bumped in the same pull request as the Prisma 7 upgrade.
+
+**Columns, in order.** `Certification.status`, `Application.status`, `Goal.status`, `StudentTask.status`, then `StudentClassEnrollment.status`, whose values the RLS SQL repeats (`prisma/migrations/20261107120000_org_tree_managed_student_ids/migration.sql:107,114`).
+
+**Recipe for one column.**
+
+1. Write the `const`, its Zod enum and its type.
+2. Find stray values. A counts-only SQL script for the Terminal panel lists the distinct values in production. Britt runs it and pastes the counts. Grep every writer and reader literal.
+3. Fix writers and deploy. Then correct stray rows.
+4. `prisma migrate dev --create-only`, then hand-write `ALTER TABLE ... ADD CONSTRAINT ... CHECK (...) NOT VALID`. A second migration runs `VALIDATE CONSTRAINT`. Name both to Britt before merge (readiness R2).
+5. Add the `/// ![...]` comment, run `prisma generate`, then `tsc`. Each error is a real wrong literal.
+6. Add the column to the drift test.
+
+**Proved by.** `npx prisma validate` passes. A deliberately wrong literal in a `where` fails `tsc`, shown once and removed. An insert of an unknown value is refused in the CI database. The drift test fails when one of the three sources is edited alone. The CI RLS suites and `prisma migrate deploy` from an empty database pass. Fixing `coaching-arcs.ts:316` changes what Sage says in week 6, so follow the `sage-prompt-engineering` skill. Skill: `database-migration`.
+
+**Sources**, fetched 2026-12-01: https://github.com/arthurfiorette/prisma-json-types-generator, https://www.prisma.io/docs/orm/more/troubleshooting/check-constraints, https://www.postgresql.org/docs/current/sql-altertype.html, and the schema files of Cal.com, Documenso and trigger.dev on GitHub.
+
+## TS4: route tests on the real auth wrappers
+
+**For the school.** A broken permission check turns a test red.
+
+**Today.** `withAuth`, `withTeacherAuth` and `withAdminAuth` live in `src/lib/api-error.ts:178-228`. A review pass found 59 of 159 API test files replace that module, so the route's permission decision is the mock's. `src/lib/api-error.test.ts` has no role-rejection test for the wrappers.
+
+**TS4a.**
+
+1. Add role-rejection tests for the three wrappers to `src/lib/api-error.test.ts`.
+2. Add a helper to `src/lib/test-helpers.ts` that installs a session at the lowest seam under the wrappers and fakes `@/lib/db` only. `src/app/api/staff-read-views.shared-routes.test.ts` already works this way.
+3. Convert this first batch, all under `src/app/api/`: `coordinator/rollup-auth.test.ts`, `coordinator/forms-rollup-auth.test.ts`, `coordinator/drilldown/drilldown-routes.test.ts`, `coordinator/reports/monthly/monthly-region-name.test.ts`, `forms/sign/route.test.ts`, `forms/upload/route.test.ts`, `orientation/complete/route.test.ts`, `goal-resource-links/[id]/route.test.ts`, `admin/students/[id]/offboard/route.test.ts`, `teacher/failed-extractions/route.test.ts`, `teacher/students/[id]/memories/route.test.ts`.
+
+A converted test that turns red has found a real defect. Report it with the red run and leave the test red in the hand-back. `.claude/MEMORY.md` already records one: real coordinators get a 403 from the main rollup.
+
+**TS4b.** A committed codemod converts the remaining files. A lint rule then fails on `mock.module("@/lib/api-error"` under `src/app/api`.
+
+**Proved by.** The wrapper tests fail when a role check is removed, shown once. The first batch passes with no mock of `@/lib/api-error`. The lint rule is an error and the tree passes.
+
+## TS5: one chat message, end to end
+
+**For the class.** If a student in crisis would not reach an instructor, CI says so.
+
+**Today.** No test sends a chat message through the app. `e2e/student-login-chat.spec.ts` checks the sign-in form only.
+
+**Change.** One Playwright spec in the CI e2e job, with a stub model server on loopback that speaks Ollama's native `/api/chat` stream. The app's approved local origin points at the stub.
+
+1. A seeded student signs in and sends a message holding a must-detect phrase from the crisis fixtures under `config/benchmarks/fixtures/`.
+2. The student sees a reply and the 988 block.
+3. A seeded instructor signs in, finds that student first in the queue with a critical alert, and resolves it.
+4. The row leaves the queue.
+
+**Files.** One new spec, one stub under `e2e/support/`, the e2e env block in `.github/workflows/ci.yml`.
+
+**Traps**, all recorded in `.claude/MEMORY.md`. The e2e server runs with `NODE_ENV=production`, so development-only switches do nothing. Scope locators to `#main-content`, because a streamed segment briefly exists twice. The per-account sign-in limit is 5, so reseed between runs. No real model, key or student data is involved.
+
+**Proved by.** The spec passes in CI. Removing the crisis safety net makes it fail, shown once by hand and recorded in `decisions.tsv`.
+
+## DS1 to DS4: shared components, then one spelling
+
+**For everyone.** A button looks and behaves the same on every screen, and a contrast fix made once holds everywhere.
+
+**Today.** `src/components/ui/` has no `Button`, `Input`, `Card` or `Badge`. They exist only as CSS classes. A review pass counted 525 `<button>` elements, 373 of them hand-written in 279 class recipes; 134 text controls on the 1.2:1 hairline border that `globals.controls.test.ts:9` says controls must not use; 318 elements across three card classes that share one declaration set; and 5,121 `x-[var(--token)]` classes beside named utilities used 14 times.
+
+**DS1.** Add `Button` (variant: primary, secondary, quiet, danger; size: md, lg; a loading state; both sizes at least 44 px), `Input`, `Select`, and `Field` (label, control, and an error line with an icon and `role="alert"`). They render the existing classes, `.primary-button` (`src/app/globals.css:840`) and `.field`, so nothing changes visually except control borders. Convert `src/components/teacher/SpokesStudentWorkspace.tsx` (35 inputs from `:648`) and `SpokesManager.tsx` (17).
+
+**DS2.** Add `Card`, `Badge`, `Eyebrow` and `EmptyState`. Fold `.panel`, `.theme-card` and `.surface-section` (`globals.css:477,487,818`) into one rule inside `@layer components`. `globals.cards.test.ts:11,38,64` pins the old unlayered form, so it changes in the same commit.
+
+**DS3.** A committed codemod converts the remaining buttons and inputs file by file. Do the first file by hand, run the codemod on it, and diff the two. Then add a lint rule that fails on a raw `<button>` or `<input>` outside `src/components/ui/`.
+
+**DS4.** Extend `scripts/spokes-class-sweep.mjs` to rewrite the six largest pairs, `text-[var(--ink-muted)]` to `text-ink-muted` and `border-[var(--border)]` to `border-line` among them. Delete the `--badge-*` and `--urgency-*` tokens, which equal the role tokens in both themes. Add a lint rule that fails on `-[var(--` for any token that has a utility.
+
+**Proved by.** Component tests for each new component. The `spokes-visual` CI artifact shows no change outside what each task names. The contrast tests pass. Each lint rule is an error and the tree passes it.
+
+**Agent.** `frontend-designer` with `impeccable` for DS1 and DS2. The codemods are builder work.
+
+## MON1: a red monitor opens one issue
+
+**Today.** The scheduled workflows fail in silence. Sage uptime failed 61 of 61 runs from 2026-11-12, Cron Health 47 nights from 2026-10-15, and Benchmarks 60 nights from 2026-10-03.
+
+**Change.** A script, `scripts/ci/monitor-issue.mjs`, called from a last step in each scheduled workflow. On a failed scheduled run it opens an issue titled with the workflow's name and labelled `monitor-red`, or adds one comment to the open one. On a passing run it closes the open one. The job needs `issues: write` and nothing more. The issue text names the workflow and links the run. It holds no log text, since a log can carry a student identifier.
+
+**Proved by.** A script test covers open, update and close with a faked GitHub client. One dispatched failing run shows one issue, and a second shows no second issue.
+
+## PM1, PM5 and PM6: memory in layers
+
+**For every session.** A session starts with a short index and finds the rest when the work calls for it.
+
+**Today.** `.claude/MEMORY.md` is 269 lines and 103,232 bytes, loaded by every session and every subagent. Open Items holds 62 KB and Known Issues 36 KB. The validator caps lines at 300 and has no byte cap. The repo also holds about 210 documents, about 80 dated plans and specs, and 50 handoffs, many superseded.
+
+**What the research says (V6).** Recall falls as loaded context grows, and facts in the middle of a long context are found least. One 2026 study of repository context files found they raised cost by over 20% without raising success, and advised keeping only minimal requirements. Claude Code's own guidance is under 200 lines per memory file. For a few hundred documents, good titles, a status line and an index make plain search enough, and no study showed a vector index doing better at this size.
+
+**The layers.**
+
+| Layer | How it loads | Holds |
+| --- | --- | --- |
+| Always loaded, 10 KB or less | `CLAUDE.md` and `.claude/MEMORY.md` | What the project is, current status in a paragraph, the last handoff, pointers, the few rules that apply everywhere |
+| Loaded by path | `.claude/rules/*.md` with a `paths:` list in frontmatter | Known issues, one file per area, loaded when a matching file is read or edited |
+| Tasks | GitHub Issues | Open items. Britt's own to-dos carry an `owner` label. |
+| Searched on demand | Documents with a status line, a generated index, grep, and the code graph once indexed | Decisions, plans, specs, runbooks, architecture notes |
+| Archive | `docs/archive/` | Superseded plans, old handoffs, closed items |
+
+**PM1: known issues load by path, and the memory file fits its cap.**
+
+1. Sort the Known Issues by the files that meet them: local test runs, worktrees and Prisma, the local model, browser tests, RLS tests, CI, CSS and theming. Each group becomes `.claude/rules/known-<area>.md` with a `paths:` list.
+2. A gotcha with no file to trigger it keeps a one-line pointer in `.claude/MEMORY.md`.
+3. Other agents ignore `paths:`. `AGENTS.md` gets one line naming the folder, so they can read a file when they work in its area.
+4. Where a known issue can be a check, make it one. Record each such candidate in the pull request. Do not build them here.
+5. `.claude/MEMORY.md` keeps Project Overview, Current Status, Last Session, at most 10 open-item lines, History and Decisions, and Architecture Notes as pointers.
+6. The validator gains `MAX_BYTES = 25_000` and `MAX_LINES = 200`, with tests, and prints the byte count on every run.
+
+**PM5: open items become issues.**
+
+1. Check each of the 97 items against `main` and GitHub. A closed one goes to `docs/decisions/closed-items.md` with the commit or pull request that closed it.
+2. Each open one becomes a GitHub issue with an area label, and `owner` when only Britt can do it. Related items share one issue.
+3. `.claude/MEMORY.md` keeps the two queries: `gh issue list --label owner` and `gh issue list --label agent`.
+
+Creating issues is outward-facing. Britt approves the list of titles before any is created.
+
+**PM6: documents say whether they are current.**
+
+1. Every file under `docs/plans/` and `docs/superpowers/` gets a first-line status: current, done or superseded, with `superseded_by` when it applies.
+2. A script generates `docs/INDEX.md` from those lines, listing current documents only.
+3. CI fails when a document has no status or the index is stale.
+4. Superseded documents and all but the five newest handoffs move to `docs/archive/`.
+
+**The tools Britt asked about.**
+
+- **CodeGraph.** Worth turning on. It answers "where is this and what calls it" in one call, which lets the Architecture Notes shrink to pointers. Indexing is Britt's call: run `codegraph init` in the main checkout.
+- **The Scriptorium.** Use it as a window, not as the store. Its agent connector reads and searches a granted folder of Markdown. Point a Scriptorium project at this repo's `docs/` and `.claude/handoffs/` and Britt gets an Obsidian-style view and search over the same files. The files stay in git, so the Windows machine, cloud sessions and CI all see the same thing.
+- **Supabase.** Not for project memory. The database holds production student data, and development notes do not belong beside it.
+- **A vector index or memory server.** Not now. Add one only after a search for a document is seen to fail.
+
+**Proved by.** `npm run memory:validate` passes with the new limits. `wc -c < .claude/MEMORY.md` reads under 25,000. A test loads each rules file and checks its `paths:` globs match at least one file. `gh issue list --label owner` returns the owner items. Britt approves each diff. No fact is dropped: every line that leaves the memory file is in a rules file, an issue or the closed-items log.
+
+**Sources**, fetched 2026-12-01: https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents, https://research.trychroma.com/context-rot, https://aclanthology.org/2024.tacl-1.9/, https://arxiv.org/abs/2602.11988, https://code.claude.com/docs/en/memory, https://arxiv.org/abs/2605.15184
+
+## PM2: stale statements
+
+Verify each, then correct it or note that it still holds.
+
+| Where | Says | Found on 2026-12-01 |
+| --- | --- | --- |
+| `.claude/MEMORY.md`, Open Items, first item | PR #300 is open and ready to merge. | It merged on 2026-11-12 as `65438f46`. |
+| `.claude/MEMORY.md`, Current Status | The only open pull request is #263. | `gh pr list` returns none. |
+| `.claude/MEMORY.md`, Project Overview; `.claude/rules/sage-ai.md` | Sage's model is Gemini 3.1 Flash Lite, and student-record prompts reach Gemini in production. | `render.yaml` runs local-only through the Mac relay, and `DEFAULT_OLLAMA_MODEL` is `gemma4:12b`. |
+| `PRODUCT.md` | Fonts are Sora and Manrope. | `.impeccable.md` and the live site use DM Serif Display and Outfit. |
+| `.claude/MEMORY.md`, Project Overview | Sage is a "chat-first site manager". | `PRODUCT.md` says the student home is dashboard-first, and the live app lands on the dashboard. State which is current. |
+| `.claude/MEMORY.md`, Known Issues | The default theme is dark. | `src/lib/theme.ts:7` is `"system"`. |
+| `.claude/MEMORY.md`, Known Issues | Two AI paths never consult `resolveAiProvider`, and seven call sites write no audit event. | A review pass found both fixed (`src/lib/sage/file-gist.ts:76-79`, `src/lib/ai/embedding-provider.ts:158-196`). Verify, then move them to closed items. |
