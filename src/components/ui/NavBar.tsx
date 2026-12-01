@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { usePathname, useRouter } from "next/navigation";
@@ -24,6 +25,7 @@ import {
 } from "@phosphor-icons/react";
 import { ThemeToggle } from "./ThemeToggle";
 import BrandLockup from "./BrandLockup";
+import { LogoPlate } from "./LogoPlate";
 import NotificationBell from "./NotificationBell";
 import { SageMiniChat } from "@/components/chat/SageMiniChat";
 
@@ -89,6 +91,38 @@ export function staffPrimaryNavItemsFor(role: string): NavItem[] {
   if (role === "admin") return ADMIN_NAV_ITEMS;
   if (isCoordinatorRole(role)) return COORDINATOR_ITEMS;
   return STAFF_ITEMS;
+}
+
+/**
+ * The phone top bar's lockup: both program logos and the VisionQuest wordmark, sized for a
+ * 44px row. BrandLockup's smallest size needs about 240px, more than a 375px bar has once the
+ * bell and Log out are placed, so the wordmark spilled over the bell. Here the logos are 20px
+ * tall, the WVAE plate waits for 360px of width, and the wordmark truncates instead of
+ * overflowing if text is enlarged.
+ */
+function MobileBrandLockup({ href }: { href: string }) {
+  return (
+    <Link href={href} className="flex min-h-11 min-w-0 max-w-full items-center gap-2">
+      <span className="flex shrink-0 items-center gap-1">
+        <span className="hidden min-[360px]:inline-flex">
+          <LogoPlate>
+            <Image src="/wvae-logo.png" alt="WVAE logo" width={34} height={20} className="h-5 w-auto" />
+          </LogoPlate>
+        </span>
+        <LogoPlate>
+          <Image src="/spokes-logo.png" alt="SPOKES logo" width={30} height={20} className="h-5 w-auto" />
+        </LogoPlate>
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate font-display text-base leading-tight text-[var(--ink-strong)]">
+          VisionQuest
+        </span>
+        <span className="mt-0.5 block truncate text-xs uppercase leading-tight tracking-[0.18em] text-[var(--ink-muted)]">
+          Portal
+        </span>
+      </span>
+    </Link>
+  );
 }
 
 export default function NavBar({ studentName, role, navPhase, orientationComplete }: NavBarProps) {
@@ -236,7 +270,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
       <Link
         key={item.href}
         href={item.href}
-        className={`premium-nav-link mb-1 flex min-h-11 items-center gap-3 rounded-2xl px-4 ${small ? "py-2" : "py-3"} text-sm font-medium transition-all ${
+        className={`premium-nav-link mb-1 flex min-h-11 items-center gap-3 rounded-2xl px-4 ${small ? "py-2" : "py-3 [@media(max-height:900px)]:py-2"} text-sm font-medium transition-all ${
           active
             ? "premium-nav-link-active bg-[var(--accent-green)] text-[var(--on-accent)] shadow-[0_18px_36px_rgba(55,181,80,0.25)]"
             : "premium-nav-link-idle text-white/90 hover:text-white"
@@ -245,7 +279,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
       >
         <span
           aria-hidden="true"
-          className={`grid ${small ? "h-8 w-8 rounded-xl" : "h-10 w-10 rounded-2xl"} place-items-center text-base ${
+          className={`grid ${small ? "h-8 w-8 rounded-xl" : "size-10 rounded-2xl [@media(max-height:900px)]:size-9"} place-items-center text-base ${
             active ? "bg-white/20 text-white" : "bg-[var(--surface-raised)]/10 text-white"
           }`}
         >
@@ -258,17 +292,18 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
   return (
     <>
-      <div className="app-mobile-topbar fixed left-3 right-3 top-3 z-50 flex items-center gap-3 rounded-3xl border border-[var(--border)] bg-[var(--surface-base)]/95 px-3.5 py-3 shadow-[var(--shadow-card)] backdrop-blur-xl md:hidden">
+      {/*
+        Phone top bar. One row, so it must fit from 320px up: the wordmark, the bell and Log out
+        come first, and the theme toggle (390px+), the Log out text (480px+) and the name
+        (640px+) join only where the row has room for them. The wordmark truncates as a last
+        resort, which keeps it out of the bell's box at any width or text size.
+      */}
+      <div className="app-mobile-topbar fixed left-3 right-3 top-3 z-50 flex items-center gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface-base)]/95 px-3 py-3 shadow-[var(--shadow-card)] backdrop-blur-xl md:hidden">
         <div className="min-w-0 flex-1">
-          <BrandLockup
-            href={homeHref}
-            size="sm"
-            title="VisionQuest"
-            subtitle="Portal"
-          />
+          <MobileBrandLockup href={homeHref} />
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 min-[430px]:gap-2">
-          <span className="hidden max-w-[9.75rem] break-words text-right text-sm font-medium leading-4 text-[var(--ink-muted)] min-[430px]:block min-[470px]:max-w-[11rem]">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="hidden max-w-[11rem] break-words text-right text-sm font-medium leading-4 text-[var(--ink-muted)] min-[640px]:block">
             {studentName}
           </span>
           <ThemeToggle className="hidden min-[390px]:block" />
@@ -278,10 +313,11 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
           <button
             onClick={handleLogout}
             type="button"
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-overlay)] hover:text-[var(--ink-strong)]"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-[var(--border)] text-xs font-semibold text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-overlay)] hover:text-[var(--ink-strong)] min-[480px]:px-3 min-[480px]:py-2"
             aria-label="Log out"
           >
-            Log out
+            <SignOut aria-hidden="true" size={20} className="min-[480px]:hidden" />
+            <span className="sr-only min-[480px]:not-sr-only">Log out</span>
           </button>
         </div>
       </div>
@@ -430,7 +466,13 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
         role="navigation"
         aria-label="Main navigation"
       >
-        <div className="border-b border-white/10 p-6">
+        {/*
+          Header and footer keep their height; the nav between them is the one scroll area
+          (min-h-0 lets it shrink below its content). On screens 900px tall or less, such as a
+          1280x800 laptop, the header and the large nav rows tighten so a teacher's whole list,
+          Sage last, fits without scrolling.
+        */}
+        <div className="shrink-0 border-b border-white/10 p-6 [@media(max-height:900px)]:p-5">
           <BrandLockup
             href={homeHref}
             size="md"
@@ -438,12 +480,12 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             subtitle="SPOKES Program Portal"
             theme="dark"
           />
-          <p className="mt-4 text-sm leading-6 text-white/90">
+          <p className="mt-4 text-sm leading-6 text-white/90 [@media(max-height:900px)]:mt-3">
             A guided path from big vision to daily wins.
           </p>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-4">
+        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
           {/* Primary nav items */}
           {primaryItems.map((item) => renderSidebarLink(item))}
 
@@ -456,7 +498,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
           )}
         </nav>
 
-        <div className="relative border-t border-white/10 p-4">
+        <div className="relative shrink-0 border-t border-white/10 p-4">
           {role === "student" && <div className="mb-3 flex flex-wrap items-center gap-4">{settingsHref && <Link href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined} className="flex min-h-11 items-center gap-2 text-sm"><Gear size={18} />Settings</Link>}<button onClick={handleLogout} className="flex min-h-11 items-center gap-2 text-sm"><SignOut size={18} />Log out</button></div>}
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
