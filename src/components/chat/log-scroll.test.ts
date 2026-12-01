@@ -1,70 +1,161 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { createLogScroller, scrollLogToEnd, type ScrollableLog } from "./log-scroll";
+import { createLogScroller, scrollWithFallback, type ScrollableLog } from "./log-scroll";
 
-// SH3 round 3: the conversation follows its newest content by moving only its
-// own scroll position. A scrollIntoView on something inside the log would also
-// move <main> on a phone (a scroll container there), smoothly, on every load.
-// Then the message box area, the log's next sibling, is brought on screen with
-// its bottom edge in view; that one is meant to move <main> or the window.
+// SH3: how the conversation follows its newest content. The log moves only its
+// own scroll position; the page (<main> on a phone, the window on a desktop) is
+// moved only to bring the message box on screen, and only when chat opens, a
+// conversation opens, or the reader sends. A reply streaming in moves only the
+// log, and only while the reader is at its end.
 
-function fakeLog(scrollHeight = 900) {
-  const calls: string[] = [];
-  const boxArea = {
-    scrollIntoView: (options?: ScrollIntoViewOptions) => calls.push(`box ${options?.block} ${options?.behavior}`),
-  };
-  const log: ScrollableLog & { scrollIntoView: () => void } = {
-    scrollHeight,
-    scrollTo: (options: ScrollToOptions) => calls.push(`log ${options.top} ${options.behavior}`),
-    nextElementSibling: boxArea as unknown as Element,
-    scrollIntoView: () => calls.push("log scrollIntoView"),
-  };
-  return { log, calls };
+interface FakeLog extends ScrollableLog {
+  calls: string[];
 }
 
-describe("scrollLogToEnd", () => {
-  it("scrolls the log itself to its end, then brings the box area's bottom on screen", () => {
-    const { log, calls } = fakeLog(900);
-    scrollLogToEnd(log, "smooth");
-    assert.deepEqual(calls, ["log 900 smooth", "box end smooth"]);
+function fakeLog({ scrollHeight = 900, clientHeight = 300, scrollTop = 0 } = {}): FakeLog {
+  const calls: string[] = [];
+  const log: FakeLog = {
+    calls,
+    scrollHeight,
+    clientHeight,
+    scrollTop,
+    scrollTo(options: ScrollToOptions) {
+      calls.push(`log ${options.top} ${options.behavior}`);
+      // A jump lands at once; a smooth scroll starts later and only moves down (see the last arrival test).
+      if (options.behavior !== "smooth") log.scrollTop = Math.max(0, log.scrollHeight - log.clientHeight);
+    },
+    nextElementSibling: {
+      scrollIntoView: (options?: ScrollIntoViewOptions) => calls.push(`box ${options?.block} ${options?.behavior}`),
+    } as unknown as Element,
+  };
+  return log;
+}
+
+function scroller(log: FakeLog, { messages = true, reduced = false } = {}) {
+  return createLogScroller({ getLog: () => log, hasMessages: () => messages, reducedMotion: () => reduced });
+}
+
+describe("createLogScroller: chat opening", () => {
+  it("leaves an empty conversation at its top, so the starter chips show, and brings the box on screen", () => {
+    const log = fakeLog();
+    scroller(log, { messages: false }).follow();
+    assert.deepEqual(log.calls, ["box nearest instant"]);
   });
 
-  it("never asks the log, or anything in it, to scroll into view", () => {
-    const { log, calls } = fakeLog();
-    scrollLogToEnd(log, "instant");
-    assert.ok(!calls.includes("log scrollIntoView"));
+  it("jumps a conversation with messages to its end, then brings the box on screen", () => {
+    const log = fakeLog();
+    scroller(log).follow();
+    assert.deepEqual(log.calls, ["log 900 instant", "box nearest instant"]);
+  });
+
+  it("jumps again when another conversation is opened", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow();
+    s.jumpNext();
+    s.follow();
+    assert.deepEqual(log.calls.slice(2), ["log 900 instant", "box nearest instant"]);
   });
 });
 
-describe("createLogScroller", () => {
-  it("jumps on the first scroll (chat opening), then moves smoothly as messages arrive", () => {
-    const { log, calls } = fakeLog(500);
-    const scroller = createLogScroller(() => log, () => false);
-    scroller.scrollToBottom();
-    scroller.scrollToBottom();
-    assert.deepEqual(calls, ["log 500 instant", "box end instant", "log 500 smooth", "box end smooth"]);
+describe("createLogScroller: a reply arriving", () => {
+  it("moves only the log, never the page", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow();
+    log.calls.length = 0;
+    log.scrollHeight = 950;
+    s.follow();
+    assert.deepEqual(log.calls, ["log 950 smooth"]);
   });
 
-  it("jumps again after a conversation is opened", () => {
-    const { log, calls } = fakeLog(500);
-    const scroller = createLogScroller(() => log, () => false);
-    scroller.scrollToBottom();
-    scroller.jumpNext();
-    scroller.scrollToBottom();
-    assert.deepEqual(calls.slice(2), ["log 500 instant", "box end instant"]);
+  it("does not follow a reader who has scrolled up", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow();
+    log.calls.length = 0;
+    log.scrollTop = 100;
+    s.noteScroll();
+    log.scrollHeight = 950;
+    s.follow();
+    assert.deepEqual(log.calls, []);
+  });
+
+  it("follows again once the reader is back near the end", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow();
+    log.scrollTop = 100;
+    s.noteScroll();
+    log.scrollTop = 580;
+    s.noteScroll();
+    log.calls.length = 0;
+    log.scrollHeight = 950;
+    s.follow();
+    assert.deepEqual(log.calls, ["log 950 smooth"]);
+  });
+
+  it("keeps following through its own smooth scroll, which only ever moves down", () => {
+    const log = fakeLog({ scrollHeight: 2000 });
+    const s = scroller(log);
+    s.follow(); // opens at 1700, the end
+    log.scrollHeight = 2400;
+    s.follow(); // a chunk: a smooth scroll starts, the log has not moved yet
+    log.scrollTop = 1900; // the animation, halfway down and not yet near the end
+    s.noteScroll();
+    log.calls.length = 0;
+    log.scrollHeight = 2500;
+    s.follow(); // the next chunk still follows
+    assert.deepEqual(log.calls, ["log 2500 smooth"]);
+  });
+});
+
+describe("createLogScroller: the reader's own send", () => {
+  it("goes to the end and brings the box on screen, even after the reader scrolled up", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow();
+    log.scrollTop = 100;
+    s.noteScroll();
+    log.calls.length = 0;
+    s.sendNext();
+    s.follow();
+    assert.deepEqual(log.calls, ["log 900 smooth", "box nearest smooth"]);
   });
 
   it("never animates when the reader asks for reduced motion", () => {
-    const { log, calls } = fakeLog(500);
-    const scroller = createLogScroller(() => log, () => true);
-    scroller.scrollToBottom();
-    scroller.scrollToBottom();
-    assert.ok(calls.every((call) => !call.includes("smooth")), calls.join(", "));
+    const log = fakeLog();
+    const s = scroller(log, { reduced: true });
+    s.follow();
+    s.sendNext();
+    s.follow();
+    s.follow();
+    assert.ok(log.calls.every((call) => !call.includes("smooth")), log.calls.join(", "));
   });
 
   it("does nothing before the log is on the page", () => {
-    const scroller = createLogScroller(() => null, () => false);
-    assert.doesNotThrow(() => scroller.scrollToBottom());
+    const s = createLogScroller({ getLog: () => null, hasMessages: () => true, reducedMotion: () => false });
+    assert.doesNotThrow(() => s.follow());
+  });
+});
+
+describe("scrollWithFallback", () => {
+  it("uses \"auto\" where the browser does not know \"instant\"", () => {
+    const seen: string[] = [];
+    scrollWithFallback((behavior) => {
+      seen.push(behavior);
+      if (behavior === "instant") throw new TypeError("The provided value 'instant' is not a valid enum value");
+    }, "instant");
+    assert.deepEqual(seen, ["instant", "auto"]);
+  });
+
+  it("passes any other failure on", () => {
+    assert.throws(
+      () => scrollWithFallback(() => {
+        throw new RangeError("other");
+      }, "smooth"),
+      RangeError,
+    );
   });
 });
