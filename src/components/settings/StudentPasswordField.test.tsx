@@ -249,25 +249,6 @@ describe("StudentPasswordField: a line that says how to type it", () => {
   });
 });
 
-describe("StudentPasswordField: a Show button named apart from its field", () => {
-  // Sign-in labels its field "Password". A button named "Show password" would
-  // answer every getByLabel(/password/i) the e2e specs use to fill that field.
-  const base = { id: "password", label: "Password", autoComplete: "current-password" as const };
-
-  it("uses the given name after Show and Hide", () => {
-    assert.match(tag(view({ ...base, revealName: "what you typed" }), "button"), /aria-label="Show what you typed"/u);
-    assert.match(tag(view({ ...base, revealName: "what you typed", revealed: true }), "button"), /aria-label="Hide what you typed"/u);
-  });
-
-  it("keeps the words on the button, so the name still starts with what a sighted user reads", () => {
-    assert.match(view({ ...base, revealName: "what you typed" }), /<button[^>]*>Show<\/button>/u);
-  });
-
-  it("falls back to the label without one", () => {
-    assert.match(tag(view(base), "button"), /aria-label="Show password"/u);
-  });
-});
-
 describe("StudentPasswordField: a refusal from the server about this field", () => {
   it("shows under the current field, marks it invalid and describes it", () => {
     const html = view({ id: "c", label: "Password you use now", autoComplete: "current-password", refusal: "That is not it." });

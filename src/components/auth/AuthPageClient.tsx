@@ -349,7 +349,6 @@ function AuthForm({ googleAuthEnabled, demoEnabled }: AuthPageClientProps) {
                   value={password}
                   onChange={setPassword}
                   autoComplete="current-password"
-                  revealName="what you typed"
                 />
 
                 {error && <AuthErrorLine message={error} />}

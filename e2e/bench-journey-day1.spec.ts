@@ -172,7 +172,7 @@ test("Day-1 journey: sign in → welcome → first win → Sage → first goal, 
       () => visible(page, signIn),
       async () => {
         await page.getByLabel(/username or email/i).fill(E2E_JOURNEY_STUDENT.login, { timeout: ACTION_TIMEOUT_MS });
-        await page.getByLabel(/password/i).fill(E2E_JOURNEY_STUDENT.password, { timeout: ACTION_TIMEOUT_MS });
+        await page.getByLabel("Password", { exact: true }).fill(E2E_JOURNEY_STUDENT.password, { timeout: ACTION_TIMEOUT_MS });
         await signIn.first().click({ timeout: ACTION_TIMEOUT_MS });
         studentTaps += 1;
         await page.waitForURL(/\/welcome/u, { timeout: 30_000 });

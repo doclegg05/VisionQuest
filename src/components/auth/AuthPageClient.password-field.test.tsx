@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -50,6 +50,35 @@ function buttons(html: string): { tag: string; words: string }[] {
   return [...html.matchAll(/(<button\b[^>]*>)(.*?)<\/button>/gu)].map((m) => ({ tag: m[1], words: m[2] }));
 }
 
+/**
+ * What a getByLabel lookup would find in the markup: the id of each control a
+ * matching <label for> points at, and "button:<name>" for each matching
+ * aria-label. Playwright reads both.
+ */
+function labelledBy(html: string, matches: (name: string) => boolean): string[] {
+  const viaLabel = [...html.matchAll(/<label[^>]*\bfor="([^"]+)"[^>]*>(.*?)<\/label>/gu)]
+    .filter((m) => matches(m[2]))
+    .map((m) => m[1]);
+  const viaAria = [...html.matchAll(/<(\w+)\b[^>]*\baria-label="([^"]*)"/gu)]
+    .filter((m) => matches(m[2]))
+    .map((m) => `${m[1]}:${m[2]}`);
+  return [...viaLabel, ...viaAria];
+}
+
+/** Lines in e2e/ that look the sign-in password up by a loose label: a /password/ pattern, or "Password" without exact. */
+function looseSignInLookups(): [string, string][] {
+  const dir = path.join(process.cwd(), "e2e");
+  const loose = /getByLabel\(\s*\/password\/|getByLabel\(\s*["']Password["']\s*\)/iu;
+  return readdirSync(dir)
+    .filter((name) => /\.ts$/u.test(name))
+    .flatMap((name) =>
+      readFileSync(path.join(dir, name), "utf8")
+        .split("\n")
+        .filter((line) => loose.test(line))
+        .map((line): [string, string] => [`e2e/${name}`, line]),
+    );
+}
+
 describe("the sign-in password field", () => {
   const form = signInForm();
   const input = tagWithId(form, "input", "password");
@@ -72,18 +101,21 @@ describe("the sign-in password field", () => {
     assert.ok(show, "no Show button in the sign-in form");
     assert.match(show.tag, /type="button"/u);
     assert.match(show.tag, /aria-controls="password"/u);
-    assert.match(show.tag, /aria-label="Show what you typed"/u);
+    assert.match(show.tag, /aria-label="Show password"/u);
     assert.match(show.tag, /\bmin-h-11\b/u, "the Show button is at least 44px tall");
     assert.match(show.tag, /\bw-20\b/u, "the Show button is 80px wide");
   });
 
-  it("is the only control a label containing 'password' finds, so the e2e locators stay unambiguous", () => {
-    // Playwright's getByLabel(/password/i) matches <label> text and aria-label.
-    // Seven specs fill sign-in that way; two matches would fail them in strict mode.
-    const ariaLabels = [...form.matchAll(/aria-label="([^"]*)"/gu)].map((m) => m[1]);
-    assert.deepEqual(ariaLabels.filter((l) => /password/iu.test(l)), []);
-    const labels = [...form.matchAll(/<label[^>]*>(.*?)<\/label>/gu)].map((m) => m[1]);
-    assert.deepEqual(labels.filter((l) => /password/iu.test(l)), ["Password"]);
+  it("is the only control the exact label 'Password' finds, and the e2e specs use that exact form", () => {
+    // Playwright's getByLabel matches <label> text and aria-label. The Show
+    // button is named "Show password", so a loose /password/i finds two
+    // controls and fails in strict mode; the exact label finds the input alone.
+    assert.deepEqual(labelledBy(form, (name) => /password/iu.test(name)), ["password", "button:Show password"]);
+    assert.deepEqual(labelledBy(form, (name) => name === "Password"), ["password"]);
+
+    for (const [file, line] of looseSignInLookups()) {
+      assert.fail(`${file}: '${line.trim()}' finds both the field and its Show button; use getByLabel("Password", { exact: true })`);
+    }
   });
 
   it("starts hidden", () => {

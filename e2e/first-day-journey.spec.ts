@@ -66,7 +66,7 @@ function literal(text: string): RegExp {
 async function signIn(page: Page, account: string, password: string): Promise<void> {
   await page.goto("/");
   await page.getByLabel(/username or email/i).fill(account);
-  await page.getByLabel(/password/i).fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
 }
 

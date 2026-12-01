@@ -92,7 +92,7 @@ test.describe("Day-1 student journey", () => {
     // Real sign-in form — the actual day-1 entry path.
     await page.goto("/");
     await page.getByLabel(/username or email/i).fill(E2E_JOURNEY_STUDENT.login);
-    await page.getByLabel(/password/i).fill(E2E_JOURNEY_STUDENT.password);
+    await page.getByLabel("Password", { exact: true }).fill(E2E_JOURNEY_STUDENT.password);
     await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
 
     // Login lands every student on /dashboard, which sends a day-1 student to

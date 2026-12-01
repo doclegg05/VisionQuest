@@ -20,14 +20,14 @@ test.describe("Student login flow", () => {
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in to see what to do today." }).first()).toBeVisible();
     await expect(page.getByLabel(/username or email/i)).toBeVisible();
-    await expect(page.getByLabel(/password/i)).toBeVisible();
+    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   });
 
   test("sign-in form validates required fields", async ({ page }) => {
     await page.goto("/");
 
     const usernameInput = page.getByLabel(/username or email/i);
-    const passwordInput = page.getByLabel(/password/i);
+    const passwordInput = page.getByLabel("Password", { exact: true });
     const signInButton = page.getByRole("button", { name: "Sign in to see what to do today." }).first();
 
     await expect(usernameInput).toBeVisible();
@@ -42,7 +42,7 @@ test.describe("Student login flow", () => {
     await page.goto("/");
 
     await page.getByLabel(/username or email/i).fill("nonexistent-user");
-    await page.getByLabel(/password/i).fill("wrongpassword");
+    await page.getByLabel("Password", { exact: true }).fill("wrongpassword");
     await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
 
     await expect(
