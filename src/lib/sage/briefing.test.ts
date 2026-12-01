@@ -31,7 +31,8 @@ let bundleGoals: string[] = ["finish resume"];
 let bundleAlerts: Array<{ type: string; title: string }> | undefined;
 mock.module("@/lib/sage/context-bundle", {
   namedExports: {
-    assembleStudentContextBundle: async () => ({ goals: bundleGoals, ...(bundleAlerts ? { alerts: bundleAlerts } : {}) }),
+    // The real bundle always carries alerts (context-bundle.ts).
+    assembleStudentContextBundle: async () => ({ goals: bundleGoals, alerts: bundleAlerts ?? [] }),
   },
 });
 // Identity, but it RECORDS what it was handed. An identity mock that records
@@ -152,19 +153,23 @@ describe("runDailyBriefing", () => {
     sanitizeInputs.length = 0;
   });
 
-  // The briefing is written for the student, so the staff queue's alerts must
-  // not reach its prompt (FS10: "Orientation ready for your approval" is the
-  // instructor's to do). Only student-visible alert types pass, as in chat.
-  it("hands the briefing prompt only the alerts a student may read", async () => {
+  // FS10 adds one staff alert to the bundle, "Orientation ready for your
+  // approval", which is the instructor's to do. The briefing drops that one
+  // type by name; every other alert reaches it as before FS10, staff ones
+  // included (dropping them is a product change this task does not make).
+  it("drops only the orientation approval alert from the briefing prompt", async () => {
     bundleAlerts = [
       { type: "orientation_ready_for_approval", title: "Orientation ready for your approval" },
+      { type: "inactive_student", title: "No activity for 7 days" },
       { type: "overdue_task", title: "A task is overdue" },
     ];
     await briefing.runDailyBriefing("student-a");
     const handed = sanitizeInputs[0] ?? "";
-    assert.ok(handed.includes("overdue_task"), handed);
     assert.equal(handed.includes("orientation_ready_for_approval"), false, handed);
     assert.equal(handed.includes("Orientation ready for your approval"), false, handed);
+    assert.ok(handed.includes("inactive_student"), "an existing staff alert still reaches the briefing");
+    assert.ok(handed.includes("No activity for 7 days"), handed);
+    assert.ok(handed.includes("overdue_task"), handed);
   });
 
   it("caps the context bundle BEFORE sanitizing it, not after", async () => {

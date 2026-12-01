@@ -28,8 +28,10 @@ import {
 import type { AIProvider } from "@/lib/ai/types";
 import { logger } from "@/lib/logger";
 import { assembleStudentContextBundle } from "@/lib/sage/context-bundle";
-import { studentVisibleAlerts } from "@/lib/chat/student-visible-alerts";
 import { sanitizeForPrompt } from "@/lib/sage/system-prompts";
+
+/** FS10: the instructor's orientation approval alert, kept out of the student's briefing. */
+const BRIEFING_EXCLUDED_ALERT_TYPE = "orientation_ready_for_approval";
 import { logSageAction } from "@/lib/sage/audit";
 import { agentMode } from "@/lib/sage/agent/flags";
 import { runHeadlessReadonlyTurn } from "@/lib/sage/agent/headless";
@@ -197,12 +199,11 @@ export async function runDailyBriefing(
   // of this comment claimed every other caller already capped first; it did not
   // check, and both of them were doing the opposite.
   //
-  // The briefing is written for the student, so only the alerts a student may
-  // read go in, as in chat (studentVisibleAlerts). The bundle's alerts are
-  // built from the staff queue's descriptors: inactivity stages, certification
-  // stalls and "Orientation ready for your approval" (FS10) are the
-  // instructor's business.
-  const studentBundle = { ...bundle, alerts: studentVisibleAlerts(bundle.alerts) };
+  // FS10 put one new staff alert in the bundle, "Orientation ready for your
+  // approval", which is the instructor's to do and must not reach a prompt
+  // written for the student. Only that type is dropped; every other alert
+  // reaches the briefing as it did before FS10.
+  const studentBundle = { ...bundle, alerts: bundle.alerts.filter((alert) => alert.type !== BRIEFING_EXCLUDED_ALERT_TYPE) };
   const sanitizedBundle = sanitizeForPrompt(JSON.stringify(studentBundle).slice(0, 4000));
 
   // AI audit: the run is autonomous, so the actor is the autopilot sentinel
