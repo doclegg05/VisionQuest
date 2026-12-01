@@ -10,12 +10,13 @@ A task sized M or L has a section under the same ID in the [specs file](2026-12-
 
 This plan runs under the [deployment readiness plan](2026-11-10-deployment-readiness.md). Its loop, agent roles and limits, model choices, brief fields, shared-file rule and environment recipe apply here unchanged. Read "How the hill climb runs", "Agents, their limits and their skills", "Environment recipe" and decision R2 there before selecting a task.
 
-Four things differ:
+Five things differ:
 
 1. Sage prompt text and assembly change in SG2, SG11 and FS11 only, each under the `sage-prompt-engineering` skill, with a `SAGE_PROMPT_REVISION` bump and green evals.
 2. The orchestrator, never a builder, edits `.claude/`, `CLAUDE.md`, `PRODUCT.md` and `.impeccable.md` for the PM tasks. Britt reviews each diff.
 3. Four readiness tasks are respecified here. IH1 replaces C4, SH1 replaces D4, DB2 carries F4's transaction work, and SG6 is E4. When the new task merges, point the old gate file in `config/readiness/gates/` at the new tests.
 4. Progress is the table at the end of this file. The orchestrator adds one row per merged task, and one `decisions.tsv` row as before.
+5. Builders run on Opus 5.5, and the orchestrator briefs, checks and ships but does not build (Britt, 2026-12-01). Reviews run on Opus 5.5 or above.
 
 Line numbers were read at `65438f46`. When a line has moved, find the symbol.
 
@@ -118,7 +119,7 @@ Columns follow the readiness plan. **Src** is `seen` when the reviewer re-read t
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | IH1 | The instructor home is a class dashboard in three layers: the class in numbers, the list behind each number, then the student. It fits one screen. Replaces readiness C4 and carries F5. | Live, the page is 18,531 px tall with 513 controls, and its class numbers sit under the roster and the queue (`src/app/(teacher)/teacher/page.tsx:122-124`). Britt's direction, 2026-12-01: numbers first, then drill down, with far less scrolling. | seen | Britt approves the mock and the list of numbers first. Unit tests: every number equals the length of the list it opens. Component tests: a number opens its tab with the filter in the address, and a row opens the student. A harness spec at 1280 by 800 finds every group of numbers without scrolling and the page under 1,600 px. M6 does not rise. The CI touch-target and a11y suites stay green. | L | SH2 | ux |
 | IH2a | Scout every alert type and propose its level and its words. Read-only. | Live: "39 students need follow-up, 38 urgent". `src/lib/alert-severity.ts`, `src/lib/teacher/queue-issue-groups.ts:128,249`, `src/lib/inactivity.ts`. | seen | A table of every alert type: where it is raised, who sees it, its proposed level (Safety, Follow-up or Reminder), its instructor wording, its student wording, and whether it follows from inactivity. Britt signs off (V3). | S | none | none |
-| IH2b | Three alert levels with their own names, words and colour. Safety is the only red. One reason per root cause in the queue. | As IH2a. Today a self-harm alert and a passed due date can both read "urgent" and "Critical". | seen | Unit tests: a safety alert sorts first, is never folded, and carries the Safety label; a passed due date reads as a Reminder with calm words; an inactive student with five follow-on alerts is one row. A test finds the danger colour only on Safety alerts in the alert components. The word "urgent" appears in no alert string. `npm run ui-copy:readability` passes. | M | IH2a, IH1 | ux, sec-aud |
+| IH2b | Three alert levels with their own names, words and colour. Safety is the only red and takes crisis-phrase matches only, so it does not cry wolf. One reason per root cause in the queue. | As IH2a. Today a self-harm alert and a passed due date can both read "urgent" and "Critical". | seen | Unit tests: a safety alert sorts first, is never folded, and carries the Safety label; a passed due date reads as a Reminder with calm words; an inactive student with five follow-on alerts is one row. A test finds the danger colour only on Safety alerts in the alert components. The word "urgent" appears in no alert string. `npm run ui-copy:readability` passes. A test pins that a low-mood alert is a Follow-up and only a crisis-phrase alert reaches Safety. An instructor can close a safety alert as "Checked, not a concern", and the close is recorded. | M | IH2a, IH1 | ux, sec-aud |
 
 ### Stream RH: permissions and operator access
 
@@ -205,6 +206,7 @@ Columns follow the readiness plan. **Src** is `seen` when the reviewer re-read t
 | Redesign the sign-in page's left panel. | A taste call. Bring it to Britt with a mock after wave 2. |
 | The seven API routes with no caller. | `/api/class/requirements` is the student requirement view still to build. The other six are small. List them in PM4. |
 | A density tier and a `DataTable` for staff screens. | After IH1 shows what the instructor home needs. |
+| Attendance and hours on the instructor dashboard. | Britt, 2026-12-01: not now. A possible later feature. VisionQuest does not record them today. |
 | FS3, a Sage introduction on the notice page. | Withdrawn 2026-12-01. FS2's tour introduces Sage. |
 | A System page for admins that shows RH2's status. | Build it when Britt wants a screen. RH2's command gives the same facts. |
 | A separate IT account with back-end powers. | Not built. A standing high-privilege login in an app that holds student records is the account an attacker wants. Back-end changes go through code and migrations in pull requests, where CI and review see them. |

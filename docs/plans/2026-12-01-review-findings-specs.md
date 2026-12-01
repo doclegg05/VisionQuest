@@ -233,7 +233,7 @@ A trail at the top shows where the instructor is, for example "Class overview, t
 | Outcomes | Applications. Verified hires. |
 | Today | Appointments today. |
 
-The Safety number is the only one in the danger colour, it shows only when it is above zero, and it sits first (IH2). Attendance and hours are not in this list because VisionQuest does not record them today. The current roster infers presence from chat activity, and time sheets are on paper. Recording attendance would be a new feature and a separate decision. Average XP moves to the Outcomes tab, because XP counts activity and is not verified progress.
+The Safety number is the only one in the danger colour, it shows only when it is above zero, and it sits first (IH2). Attendance and hours are not in this list because VisionQuest does not record them today. The current roster infers presence from chat activity, and time sheets are on paper. Britt, 2026-12-01: leave attendance and hours out for now, as a possible later feature. Average XP moves to the Outcomes tab, with Britt's agreement. XP is there to raise student participation, and most instructors will not use it.
 
 **Layer 2, the tabs.** Overview, Roster, Follow-up, Paperwork, Certifications, Outcomes. A number opens the tab it belongs to with its filter applied. The Follow-up tab is the queue that exists today. The Roster tab is the full class list.
 
@@ -263,6 +263,22 @@ The Safety number is the only one in the danger colour, it shows only when it is
 | Safety | A crisis or wellbeing concern, such as self-harm | "Safety concern" | "Check on this student now." With the category only, never the student's words. | None added. Chat already shows the 988 block. | The danger colour as a fill, with an icon. Its own section at the top. Never folded under another alert. |
 | Follow-up | Something waiting on a person, or with a consequence if it waits: a form sent back, orientation ready for approval, a goal waiting to be checked, no sign-in for a set number of days | "Needs follow-up" | "Follow up this week." | "Your instructor asked for a change." | The warning colour as a dot or border. Plain text. |
 | Reminder | A passed due date, an unfinished task, a goal not looked at lately | "Reminder" | "Due date passed on the 3rd." | "This was due on the 3rd. You can still finish it." | No added colour. |
+
+**No false alarms on the Safety line (Britt, 2026-12-01).** Today three different things raise the same critical alert, titled "Wellbeing check-in needed" (`src/lib/sage/crisis-detection.ts:161-216`):
+
+- a crisis phrase in a chat message (`src/lib/chat/crisis-scan.ts:92`),
+- a low score on the daily mood check-in (`src/app/api/mood/route.ts:80`),
+- a low mood the model inferred from a conversation (`src/lib/sage/mood-extractor.ts:108`).
+
+Only the first is a statement about harm. The other two are a feeling, and one of them is a model's guess. Putting all three on the Safety line is how it would cry wolf.
+
+1. The Safety level takes crisis-phrase matches only. That detector is measured on every pull request: it must catch at least 98% of the phrases it must detect, alert on at most 2% of hard look-alikes, and on none of the neutral text (`config/benchmarks/crisis-en.json`).
+2. A low mood, reported or inferred, is a Follow-up. It reads "Said they feel really low today" or "May be having a hard time", and it sorts first inside Follow-up.
+3. An instructor can close a safety alert as "Checked, not a concern" in one step. The close records who, when and a reason from a short list.
+4. Each phrase behind a "not a concern" close goes into the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
+5. The Outcomes tab shows, for admins, how many safety alerts were closed as not a concern out of all safety alerts, month by month.
+
+One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap. A known example today is exaggeration such as "I'm going to die laughing", which alerts by design. Whether to add guards for that kind of phrase is a row in IH2a's table for Britt.
 
 **IH2a, the scout.** Read-only. One table with a row per alert type: the file and line that raises it, who sees it, its proposed level, its instructor wording, its student wording, and whether it can exist only because the student is inactive. It covers every place an alert's words reach a person: the queue, the student home, notifications, email and text-message nudges.
 
