@@ -408,13 +408,18 @@ export function recordDocumentView(state: ProgressionState, documentId: string):
   }
 }
 
-export function recordOrientationComplete(state: ProgressionState): void {
-  if (!state.orientationComplete) {
-    state.orientationComplete = true;
-    state.xp += 75;
-    addAchievement(state, "orientation:complete");
-    checkTierUnlocks(state);
-  }
+/**
+ * The orientation milestone, applied when its event row is first written
+ * (FS10): the flag, the 75 points and the Onboarded achievement, every time.
+ * The event's unique key makes this once-only, so it never checks the flag:
+ * a second approval's repair can set the flag before this write lands, and
+ * the points must not be lost to it.
+ */
+export function addOrientationMilestone(state: ProgressionState): void {
+  state.orientationComplete = true;
+  state.xp += 75;
+  addAchievement(state, "orientation:complete");
+  checkTierUnlocks(state);
 }
 
 /**

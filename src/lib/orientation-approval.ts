@@ -10,8 +10,9 @@
  */
 import { Prisma, type OrientationApprovalSource } from "@prisma/client";
 import { invalidatePrefix } from "@/lib/cache";
-import { prisma } from "@/lib/db";
-import { recordOrientationComplete, repairOrientationComplete } from "@/lib/progression/engine";
+import { prisma, prismaAdmin } from "@/lib/db";
+import { logAuditEvent } from "@/lib/audit";
+import { addOrientationMilestone, repairOrientationComplete } from "@/lib/progression/engine";
 import { awardEvent } from "@/lib/progression/events";
 import { getProgression, updateProgression } from "@/lib/progression/service";
 import { ORIENTATION_PENDING_STATUS } from "@/lib/progression/orientation-waiting";
@@ -19,7 +20,7 @@ import type { OrientationReadiness } from "@/lib/orientation-approval-rule";
 
 export { notReadyMessage, type OrientationReadiness } from "@/lib/orientation-approval-rule";
 
-/** The points the milestone carries. recordOrientationComplete adds the same 75 to the saved state. */
+/** The points the milestone carries. addOrientationMilestone adds the same 75 to the saved state. */
 export const ORIENTATION_COMPLETE_XP = 75;
 
 export interface OrientationApprovalRecord {
@@ -67,6 +68,15 @@ export async function isActivelyTaughtBy(studentId: string, teacherId: string): 
 
 const APPROVAL_SELECT = { approvedAt: true, source: true, approvedById: true } as const;
 
+/** The student's approval, or null. */
+export function readApproval(studentId: string): Promise<OrientationApprovalRecord | null> {
+  return prisma.orientationApproval.findUnique({ where: { studentId }, select: APPROVAL_SELECT });
+}
+
+/** The answer when the row is saved but its audit row or milestone is not. */
+export const APPROVAL_NOT_FINISHED =
+  "The approval is saved, but the student's progress did not update. Try again to finish it.";
+
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
@@ -98,28 +108,87 @@ export async function createOrReadApproval(
   }
 }
 
+/** What an approval's audit row is filed under. */
+export const APPROVE_AUDIT_ACTION = "teacher.orientation.approve";
+
+/**
+ * Every instructor approval has its audit row (ids and the approver's role
+ * only). A new approval writes it straight after the row and before the award;
+ * a repeat call writes it if an earlier attempt failed between the two. The
+ * audit table lives on the admin client, so it cannot share the row's
+ * transaction. Throws if the write fails, so the caller answers a failure and
+ * the next attempt tries again.
+ */
+export async function ensureApprovalAudit(
+  studentId: string,
+  approval: OrientationApprovalRecord,
+  created: boolean,
+  caller: { id: string; role: string },
+): Promise<void> {
+  if (approval.source !== "instructor" || !approval.approvedById) return;
+  if (!created) {
+    const existing = await prismaAdmin.auditLog.findFirst({
+      where: { action: APPROVE_AUDIT_ACTION, targetType: "student", targetId: studentId },
+      select: { id: true },
+    });
+    if (existing) return;
+  }
+  await logAuditEvent({
+    actorId: approval.approvedById,
+    // The approver's role is known only when the approver is the caller.
+    actorRole: approval.approvedById === caller.id ? caller.role : null,
+    action: APPROVE_AUDIT_ACTION,
+    targetType: "student",
+    targetId: studentId,
+    summary: "Approved the student's orientation.",
+  });
+}
+
+/** The milestone was not saved; the approval row stands and a repeat call finishes it. */
+export class OrientationMilestoneNotSavedError extends Error {
+  constructor() {
+    super("The orientation milestone was not saved.");
+    this.name = "OrientationMilestoneNotSavedError";
+  }
+}
+
+const MILESTONE_EVENT = {
+  eventType: "orientation_complete",
+  sourceType: "orientation",
+} as const;
+
 /**
  * Awards the orientation milestone once, after the approval row exists, so a
  * failure leaves a row without the flag and a repeat call finishes the job.
  * The event row is the once-only key (sourceId is the student, as it always
- * was). When the event already exists but the saved state lost the flag, the
- * flag and achievement are set again without the points.
+ * was). When the event is new, its mutate adds the points and sets the flag
+ * unconditionally. When the event already exists but the saved state lost the
+ * flag, the flag and achievement are set again without the points.
+ *
+ * Then the saved state is read back. updateProgression can give up after its
+ * retries without throwing, so a state still without the flag means the award
+ * did not land: a new event is removed again (so the next attempt awards in
+ * full) and OrientationMilestoneNotSavedError is thrown.
  */
 export async function awardOrientationMilestone(studentId: string): Promise<void> {
   const awarded = await awardEvent({
     studentId,
-    eventType: "orientation_complete",
-    sourceType: "orientation",
+    ...MILESTONE_EVENT,
     sourceId: studentId,
     xp: ORIENTATION_COMPLETE_XP,
-    mutate: (state) => {
-      if (!state.orientationComplete) recordOrientationComplete(state);
-    },
+    mutate: addOrientationMilestone,
     rethrowOnFailure: true,
   });
   if (!awarded) {
     const { state } = await getProgression(studentId);
     if (!state.orientationComplete) await updateProgression(studentId, repairOrientationComplete);
+  }
+  const { state } = await getProgression(studentId);
+  if (!state.orientationComplete) {
+    if (awarded) {
+      await prisma.progressionEvent.deleteMany({ where: { studentId, ...MILESTONE_EVENT, sourceId: studentId } });
+    }
+    throw new OrientationMilestoneNotSavedError();
   }
   invalidatePrefix(`progression:${studentId}`);
   invalidatePrefix(`goals:${studentId}`);

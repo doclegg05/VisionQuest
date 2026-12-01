@@ -30,9 +30,9 @@ const files = [...sourceFiles(join(process.cwd(), "src")), ...sourceFiles(join(p
 const rel = (path: string) => relative(process.cwd(), path);
 
 describe("only the orientation approval awards the milestone (FS10)", () => {
-  it("calls recordOrientationComplete only from the approval library", () => {
+  it("calls the milestone functions only from the approval library", () => {
     const callers = files
-      .filter((path) => /\brecordOrientationComplete\s*\(/.test(readFileSync(path, "utf8")))
+      .filter((path) => /\b(?:addOrientationMilestone|repairOrientationComplete)\b/.test(readFileSync(path, "utf8")))
       .map(rel)
       .filter((path) => path !== "src/lib/progression/engine.ts");
     assert.deepEqual(callers, ["src/lib/orientation-approval.ts"]);

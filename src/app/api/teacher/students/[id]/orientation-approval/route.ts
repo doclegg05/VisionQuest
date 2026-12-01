@@ -6,13 +6,19 @@
  *   1. the id must be a record id;
  *   2. the caller must manage the student, and a teacher must also teach a
  *      class the student is actively enrolled in;
- *   3. every required orientation item must be complete, or nothing is written;
+ *   3. every required orientation item must be complete, or nothing is
+ *      written, unless an approval already exists (then this call finishes it);
  *   4. the approval row is written from the caller's own database context, or
- *      the one already there is read (a second call changes nothing);
- *   5. the orientation milestone is awarded if it never was;
- *   6. a new approval gets an audit row (ids and the actor's role only);
- *   7. the student's cached session is dropped so the approval reaches them;
- *   8. the alert sync runs before the answer, as on other staff writes.
+ *      the one already there is read (a second call writes no second row);
+ *   5. the student's cached session is dropped, since the row is what it reads;
+ *   6. the approval's audit row is written (ids and the approver's role only),
+ *      or written now if an earlier attempt failed before it;
+ *   7. the orientation milestone is awarded if it never was, and the saved
+ *      state is read back: if the milestone did not save, the answer says so
+ *      and a repeat call finishes it;
+ *   8. the alert sync runs before the answer, as on other staff writes; if it
+ *      fails, the committed approval still answers success and the failure is
+ *      logged.
  * The request body is never read: no time, source or approver comes from it.
  */
 import { NextResponse } from "next/server";
@@ -20,13 +26,17 @@ import { z } from "zod";
 import { syncStudentAlerts } from "@/lib/advising";
 import { forbidden, withTeacherAuth } from "@/lib/api-error";
 import { invalidateSessionCache } from "@/lib/auth";
-import { tryLogAuditEvent } from "@/lib/audit";
+import { errorForLog } from "@/lib/log-error";
+import { logger } from "@/lib/logger";
 import { assertStaffCanManageStudent } from "@/lib/classroom";
 import {
+  APPROVAL_NOT_FINISHED,
   awardOrientationMilestone,
   createOrReadApproval,
+  ensureApprovalAudit,
   isActivelyTaughtBy,
   notReadyMessage,
+  readApproval,
   readOrientationReadiness,
 } from "@/lib/orientation-approval";
 
@@ -48,29 +58,39 @@ export const POST = withTeacherAuth(async (
   }
 
   const readiness = await readOrientationReadiness(studentId);
-  if (readiness.missingRequired > 0) {
+  if (readiness.missingRequired > 0 && !(await readApproval(studentId))) {
     return NextResponse.json({ error: notReadyMessage(readiness) }, { status: 409 });
   }
 
   const { approval, created } = await createOrReadApproval(studentId, session.id);
-  await awardOrientationMilestone(studentId);
+  invalidateSessionCache(studentId);
 
-  if (created) {
-    // The approval has committed, so a failed audit write is logged and does
-    // not undo it or fail the answer (tryLogAuditEvent).
-    await tryLogAuditEvent({
+  try {
+    await ensureApprovalAudit(studentId, approval, created, session);
+    await awardOrientationMilestone(studentId);
+  } catch (error: unknown) {
+    // The row is committed; the audit row or the milestone is not. The screen
+    // offers to finish it, and a repeat call does.
+    logger.error("Orientation approval saved but not finished", {
+      alert: "orientation_approval_unfinished",
       actorId: session.id,
-      actorRole: session.role,
-      action: "teacher.orientation.approve",
-      targetType: "student",
-      targetId: studentId,
-      summary: "Approved the student's orientation.",
+      error: errorForLog(error),
     });
+    return NextResponse.json({ error: APPROVAL_NOT_FINISHED }, { status: 500 });
   }
 
-  invalidateSessionCache(studentId);
-  // A staff write awaits the sync, so the instructor's queue is fresh on the next fetch.
-  await syncStudentAlerts(studentId);
+  try {
+    // A staff write awaits the sync, so the instructor's queue is fresh on the next fetch.
+    await syncStudentAlerts(studentId);
+  } catch (error: unknown) {
+    // The approval is done. A failed sync only leaves the queue stale until
+    // its next run, so it must not turn the answer into "not approved".
+    logger.error("Alert sync failed after an orientation approval", {
+      alert: "orientation_approval_sync_failed",
+      actorId: session.id,
+      error: errorForLog(error),
+    });
+  }
 
   return NextResponse.json({
     success: true,

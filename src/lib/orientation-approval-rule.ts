@@ -51,5 +51,5 @@ export function readinessSentences({ missingRequired, waitingForCheck }: Orienta
 
 /** The approve route's refusal while the rule does not hold. */
 export function notReadyMessage(readiness: OrientationReadiness): string {
-  return `Orientation is not ready to approve. ${readinessSentences(readiness)}`;
+  return `It is not ready yet. ${readinessSentences(readiness)}`;
 }

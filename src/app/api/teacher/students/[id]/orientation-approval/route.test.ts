@@ -34,6 +34,13 @@ let progression: { state: string; version: number } | null;
 let audits: Array<Record<string, unknown>>;
 let order: string[];
 let failProgressionWrite: boolean;
+/** Every progression write meets a newer version, as when updateProgression gives up after its retries. */
+let exhaustVersions: boolean;
+/** Runs once, just before the first progression write lands: another request in between. */
+let beforeFirstProgressionWrite: (() => Promise<void>) | null;
+let auditFailsOnce: boolean;
+let syncFails: boolean;
+const loggedErrors: Array<Record<string, unknown>> = [];
 
 function uniqueViolation(): Prisma.PrismaClientKnownRequestError {
   return new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
@@ -92,6 +99,11 @@ const db = {
       events.pop();
       return {};
     }),
+    deleteMany: mock.fn(async ({ where }: { where: { studentId: string; eventType: string; sourceId: string } }) => {
+      const before = events.length;
+      events = events.filter((e) => !(e.studentId === where.studentId && e.eventType === where.eventType && e.sourceId === where.sourceId));
+      return { count: before - events.length };
+    }),
   },
   progression: {
     findUnique: mock.fn(async () => (progression ? { ...progression } : null)),
@@ -101,6 +113,12 @@ const db = {
     }),
     updateMany: mock.fn(async ({ where, data }: { where: { version: number }; data: { state: string; version: number } }) => {
       if (failProgressionWrite) throw new Error("progression store unavailable");
+      if (beforeFirstProgressionWrite) {
+        const other = beforeFirstProgressionWrite;
+        beforeFirstProgressionWrite = null;
+        await other();
+      }
+      if (exhaustVersions) return { count: 0 };
       if (!progression || progression.version !== where.version) return { count: 0 };
       order.push("progression.update");
       progression = { state: data.state, version: data.version };
@@ -114,19 +132,38 @@ const invalidateSessionCache = mock.fn((id: string) => {
 });
 const syncStudentAlerts = mock.fn(async () => {
   order.push("sync");
+  if (syncFails) throw new Error("alert sync failed");
 });
 
 mock.module("@/lib/auth", { namedExports: { getSession: async () => currentSession, invalidateSessionCache } });
 mock.module("@/lib/advising", { namedExports: { syncStudentAlerts } });
+mock.module("@/lib/logger", {
+  namedExports: {
+    logger: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: (_message: string, fields: Record<string, unknown>) => loggedErrors.push(fields),
+    },
+  },
+});
 mock.module("@/lib/db", {
   namedExports: {
     prisma: db,
     prismaAdmin: {
       auditLog: {
         create: mock.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          if (auditFailsOnce) {
+            auditFailsOnce = false;
+            throw new Error("audit store unavailable");
+          }
           order.push("audit");
           audits.push(data);
           return data;
+        }),
+        findFirst: mock.fn(async ({ where }: { where: { action: string; targetId: string } }) => {
+          const row = audits.find((a) => a.action === where.action && a.targetId === where.targetId);
+          return row ? { id: "audit-1" } : null;
         }),
       },
     },
@@ -155,6 +192,11 @@ beforeEach(() => {
   audits = [];
   order = [];
   failProgressionWrite = false;
+  exhaustVersions = false;
+  beforeFirstProgressionWrite = null;
+  auditFailsOnce = false;
+  syncFails = false;
+  loggedErrors.length = 0;
   invalidateSessionCache.mock.resetCalls();
   syncStudentAlerts.mock.resetCalls();
 });
@@ -164,6 +206,8 @@ async function approve(id = STUDENT, body?: unknown): Promise<{ status: number; 
   const res = await route.POST(req, { params: Promise.resolve({ id }) });
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };
 }
+
+const NOT_FINISHED = "The approval is saved, but the student's progress did not update. Try again to finish it.";
 
 function savedState(): { xp: number; orientationComplete: boolean; achievements: string[] } {
   assert.ok(progression);
@@ -228,11 +272,11 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     ];
     const res = await approve();
     assert.equal(res.status, 409);
-    assert.equal(res.json.error, "Orientation is not ready to approve. 1 step still needs your check. The student still has 1 step to finish.");
+    assert.equal(res.json.error, "It is not ready yet. 1 step still needs your check. The student still has 1 step to finish.");
     nothingWritten();
   });
 
-  it("approves, then awards, audits, clears the session and syncs alerts, in that order", async () => {
+  it("approves, clears the session, audits, awards and syncs alerts, in that order", async () => {
     const res = await approve();
     assert.equal(res.status, 200);
     assert.equal(res.json.success, true);
@@ -241,7 +285,7 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     assert.equal(data.alreadyApproved, false);
 
     assert.deepEqual(approvals.map((a) => [a.studentId, a.approvedById, a.source]), [[STUDENT, TEACHER.id, "instructor"]]);
-    assert.deepEqual(order, ["approval.create", "event.create", "progression.update", "audit", "session.invalidate:student", "sync"]);
+    assert.deepEqual(order, ["approval.create", "session.invalidate:student", "audit", "event.create", "progression.update", "sync"]);
     assert.deepEqual(events, [{ studentId: STUDENT, eventType: "orientation_complete", sourceType: "orientation", sourceId: STUDENT, xp: 75, metadata: null }]);
     const state = savedState();
     assert.equal(state.orientationComplete, true);
@@ -289,6 +333,8 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     failProgressionWrite = true;
     const failed = await approve();
     assert.equal(failed.status, 500);
+    assert.equal(failed.json.error, NOT_FINISHED);
+    assert.equal(audits.length, 1, "the new approval has its audit row before the award");
     assert.equal(approvals.length, 1, "the row stays");
     assert.equal(events.length, 0, "the event was rolled back");
     assert.equal(savedState().orientationComplete, false, "never the flag without the row, and here not yet");
@@ -300,6 +346,75 @@ describe("POST /api/teacher/students/:id/orientation-approval: the rule", () => 
     assert.equal(events.length, 1);
     assert.equal(savedState().orientationComplete, true);
     assert.equal(savedState().xp, 85);
+    assert.equal(audits.length, 1, "no second audit row");
+  });
+
+  it("answers a failure when the award gave up without saving, and a retry adds the points", async () => {
+    exhaustVersions = true;
+    const failed = await approve();
+    assert.equal(failed.status, 500);
+    assert.equal(failed.json.error, NOT_FINISHED);
+    assert.equal(events.length, 0, "the unsaved award's event is removed so a retry awards in full");
+    assert.equal(savedState().orientationComplete, false);
+
+    exhaustVersions = false;
+    const retried = await approve();
+    assert.equal(retried.status, 200);
+    assert.equal(savedState().orientationComplete, true);
+    assert.equal(savedState().xp, 85);
+  });
+
+  it("keeps the 75 points when a second approval's repair lands first", async () => {
+    // Request A has written the event and is about to save the points; request
+    // B arrives, finds the event, and repairs the flag first. A's save then
+    // meets a newer version, re-reads the state with the flag already set, and
+    // must still add the points.
+    beforeFirstProgressionWrite = async () => {
+      const second = await approve();
+      assert.equal(second.status, 200);
+    };
+    const first = await approve();
+    assert.equal(first.status, 200);
+    const state = savedState();
+    assert.equal(state.orientationComplete, true);
+    assert.equal(state.xp, 85, "the points were added once");
+    assert.equal(events.length, 1);
+  });
+
+  it("finishes an existing approval even after a step was sent back", async () => {
+    failProgressionWrite = true;
+    assert.equal((await approve()).status, 500);
+    failProgressionWrite = false;
+    progress = [
+      { itemId: "item-a", completed: true, verificationStatus: null },
+      { itemId: "item-b", completed: false, verificationStatus: "declined" },
+    ];
+    const finished = await approve();
+    assert.equal(finished.status, 200);
+    assert.equal(savedState().orientationComplete, true);
+  });
+
+  it("writes the audit row on a repeat when the first one failed", async () => {
+    auditFailsOnce = true;
+    const failed = await approve();
+    assert.equal(failed.status, 500);
+    assert.equal(approvals.length, 1);
+    assert.equal(audits.length, 0);
+
+    const retried = await approve();
+    assert.equal(retried.status, 200);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0]?.actorId, TEACHER.id);
+    assert.equal(audits[0]?.actorRole, "teacher");
+  });
+
+  it("answers success when the alert sync fails after a committed approval, and logs no student id", async () => {
+    syncFails = true;
+    const res = await approve();
+    assert.equal(res.status, 200);
+    assert.equal((res.json.data as { alreadyApproved: boolean }).alreadyApproved, false);
+    assert.equal(loggedErrors.length, 1);
+    assert.equal(JSON.stringify(loggedErrors[0]).includes(STUDENT), false);
   });
 
   it("sets the flag without new points when the event exists and the flag was lost", async () => {
