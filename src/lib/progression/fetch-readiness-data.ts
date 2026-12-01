@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { type ProgressionState } from "./engine";
 import { type ReadinessResult } from "./readiness-score";
 import { buildReadinessSnapshot } from "@/lib/teacher/readiness-snapshot";
+import { ORIENTATION_PENDING_STATUS } from "./orientation-waiting";
 
 export interface StudentReadinessData {
   state: ProgressionState;
@@ -37,9 +38,6 @@ export interface OrientationCounts {
   /** Items not completed whose claim waits on the instructor (`verificationStatus` "pending"). */
   pendingCount: number;
 }
-
-/** The check status a student's claim has while it waits on the instructor (OrientationProgress.verificationStatus). */
-export const ORIENTATION_PENDING_STATUS = "pending";
 
 /**
  * Splits the grouped orientation read into the completed and pending counts.

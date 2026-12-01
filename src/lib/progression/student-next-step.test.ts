@@ -9,7 +9,6 @@ import {
   DISCOVERY_STALL_ASSISTANT_TURNS,
   nextStepFromFacts,
   nextStepShortLabel,
-  orientationWaitsForInstructor,
   resolveStudentNextStep,
   type StudentNextStepSignals,
 } from "./student-next-step";
@@ -565,13 +564,6 @@ test("orientation: a complete orientation never waits, even with items still pen
   assert.equal(result.waitingOnInstructor, false);
   assert.equal(result.steps.find((s) => s.key === "orientation")?.waitingOnInstructor, undefined);
   assertFlagsAgree(result);
-});
-
-test("orientation: no items pending is never waiting, whatever the counts say", () => {
-  assert.equal(orientationWaitsForInstructor(false, { completed: 0, pending: 0, total: 0 }), false);
-  assert.equal(orientationWaitsForInstructor(false, { completed: 8, pending: 0, total: 8 }), false);
-  assert.equal(orientationWaitsForInstructor(false, { completed: 6, pending: 2, total: 8 }), true);
-  assert.equal(orientationWaitsForInstructor(true, { completed: 6, pending: 2, total: 8 }), false);
 });
 
 test("orientation: FS1's goal waiting state is unchanged and only the Goal step carries the flag", () => {

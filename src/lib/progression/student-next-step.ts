@@ -6,6 +6,7 @@ import {
   countStudentVisibleAlertsOfType,
 } from "@/lib/student-alerts";
 import type { ProgressionState } from "./engine";
+import { orientationWaitsForInstructor, type OrientationStepCounts } from "./orientation-waiting";
 import {
   fetchStudentReadinessData,
   type PerStudentReadinessData,
@@ -131,35 +132,20 @@ export interface StudentNextStepSignals {
  */
 export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
 
-export interface OrientationStepCounts {
-  completed: number;
-  pending: number;
-  total: number;
-}
+/**
+ * What the instructor does with a goal Sage wrote down. One constant, so the
+ * card title and the Goal step text always use the same verb (the owner may
+ * change "check" to "look over" later).
+ */
+const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
 
 /**
- * What the instructor does with a goal Sage wrote down or an orientation
- * step the student finished. One constant, so every waiting title and step
- * text uses the same verb (the owner may change "check" to "look over" later).
+ * The orientation waiting state's words. The verb is INSTRUCTOR_GOAL_REVIEW's,
+ * so goals and orientation say the instructor does the same thing.
  */
-const INSTRUCTOR_REVIEW = "Your instructor will check";
-
-/**
- * True when the student has done every orientation item they can and the
- * rest wait on the instructor's check: orientation is not complete, at least
- * one item is pending, and every item is completed or pending. Pure. The
- * orientation wizard applies the same rule to its item list
- * (`orientationEndState` in OrientationWizard.tsx; it cannot import this
- * module, which reads the database).
- */
-export function orientationWaitsForInstructor(orientationComplete: boolean, counts: OrientationStepCounts): boolean {
-  return !orientationComplete && counts.pending > 0 && counts.completed + counts.pending >= counts.total;
-}
-
-/** The orientation waiting state's words. */
 const ORIENTATION_WAITING_COPY: WaitingCopy = {
-  title: `${INSTRUCTOR_REVIEW} your orientation`,
-  description: `You did your part. ${INSTRUCTOR_REVIEW} the steps you finished. You don't need to do anything else now.`,
+  title: `${INSTRUCTOR_GOAL_REVIEW} your orientation`,
+  description: `You did your part. ${INSTRUCTOR_GOAL_REVIEW} the steps you finished. You don't need to do anything else now.`,
   whyItMatters: "When your instructor is done, the rest of your path opens.",
   actionLabel: "See Orientation",
 };
@@ -183,7 +169,7 @@ function waitingOnInstructorCopy(proposedGoalCount: number): WaitingCopy {
   const goals = one ? "goal" : "goals";
   const them = one ? "it" : "them";
   return {
-    title: `${INSTRUCTOR_REVIEW} your ${goals}`,
+    title: `${INSTRUCTOR_GOAL_REVIEW} your ${goals}`,
     description:
       `Sage wrote down your ${goals}. Your instructor will look at ${them} and talk with you about ${them}. ` +
       "You don't need to do anything else now.",
