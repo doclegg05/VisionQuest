@@ -10,7 +10,7 @@
  * - `proposed`: the board, through GoalsBoard, with one goal Sage wrote down.
  *   PATCH /api/goals/:id answers with the goal abandoned.
  * - `saved`: the notice shown after the first save (open with `&saved=1`).
- * Every request is recorded on window.__requests as "METHOD url".
+ * Every request is recorded on window.__goalRequests as "METHOD url".
  */
 import { createRoot } from "react-dom/client";
 import { GoalsEmptyState } from "@/components/goals/GoalsEmptyState";
@@ -20,7 +20,7 @@ import { goal } from "@/components/goals/__tests__/fixtures";
 
 declare global {
   interface Window {
-    __requests?: string[];
+    __goalRequests?: string[];
     __releaseCreate?: () => void;
   }
 }
@@ -34,7 +34,7 @@ const savedGoal = { ...goal("b1", "bhag", "welder"), createdAt: new Date().toISO
 window.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const method = init?.method ?? "GET";
-  window.__requests = [...(window.__requests ?? []), `${method} ${url}`];
+  window.__goalRequests = [...(window.__goalRequests ?? []), `${method} ${url}`];
   if (method === "POST" && url === "/api/goals") {
     if (createFails) return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
     return new Promise<Response>((resolve) => {

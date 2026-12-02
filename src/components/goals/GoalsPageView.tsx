@@ -18,14 +18,22 @@ export interface GoalsPageViewProps {
   mountain: ReactNode;
   /** True on the visit right after the first save (/goals?saved=1): shows the saved notice. */
   justSaved: boolean;
+  /** The request's clock (read in page.tsx), for the notice's recency check. */
+  now: number;
 }
+
+/** The saved notice shows only for a Big Vision saved this recently, so an old bookmarked flag says nothing. */
+const SAVED_NOTICE_WINDOW_MS = 15 * 60 * 1000;
 
 /** This page's path, so the next-step card does not link back to it. */
 const GOALS_PATH = "/goals";
 
-/** The newest Big Vision still on the page, for the saved notice. */
-function latestBigVision(goals: ReadonlyArray<StudentGoalPlanGoal>): StudentGoalPlanGoal | undefined {
-  return goals.filter((goal) => goal.level === "bhag" && goal.status !== "abandoned").at(-1);
+/** The newest Big Vision still on the page, if it was saved within the notice's window. */
+function justSavedBigVision(goals: ReadonlyArray<StudentGoalPlanGoal>, now: number): StudentGoalPlanGoal | undefined {
+  const latest = goals.filter((goal) => goal.level === "bhag" && goal.status !== "abandoned").at(-1);
+  if (!latest) return undefined;
+  const age = now - Date.parse(latest.createdAt);
+  return age >= 0 && age <= SAVED_NOTICE_WINDOW_MS ? latest : undefined;
 }
 
 /** A goal the student removed is gone from the page, so it does not count. */
@@ -38,7 +46,7 @@ export function hasGoalOnPage(goals: ReadonlyArray<Pick<StudentGoalPlanGoal, "st
  * With no goal yet it is one question and one button (FS8); the mountain,
  * the next-step card and the roadmap appear once a goal exists.
  */
-export function GoalsPageView({ goals, goalPlans, nextStep, mountain, justSaved }: GoalsPageViewProps) {
+export function GoalsPageView({ goals, goalPlans, nextStep, mountain, justSaved, now }: GoalsPageViewProps) {
   if (!hasGoalOnPage(goals)) {
     return (
       <div className="page-shell">
@@ -47,7 +55,7 @@ export function GoalsPageView({ goals, goalPlans, nextStep, mountain, justSaved 
     );
   }
 
-  const savedVision = justSaved ? latestBigVision(goals) : undefined;
+  const savedVision = justSaved ? justSavedBigVision(goals, now) : undefined;
 
   return (
     <div className="page-shell space-y-6">

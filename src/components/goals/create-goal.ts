@@ -1,4 +1,4 @@
-import { GOAL_CONTENT_MAX_LENGTH, isGoalLevel, isGoalStatus, type GoalLevel } from "@/lib/goals";
+import { GOAL_CONTENT_MAX_LENGTH, GOAL_CONTENT_TOO_LONG_CODE, isGoalLevel, isGoalStatus, type GoalLevel } from "@/lib/goals";
 import type { GoalRecord } from "./GoalsPageClient";
 
 /** What a student reads when a goal does not save. The cause stays in `detail`. */
@@ -25,11 +25,11 @@ export class GoalSaveError extends Error {
   }
 }
 
-/** The route's length refusal (POST /api/goals), the only 400 that is the student's to fix. */
-const TOO_LONG_REFUSAL = /characters or fewer/i;
+/** Where the empty page goes after the first save. The flag shows the saved notice once (saved-flag.ts). */
+export const FIRST_GOAL_SAVED_PATH = "/goals?saved=1";
 
-/** The create route's reply, checked at the boundary: a goal record or null. */
-function parseGoalRecord(payload: unknown): GoalRecord | null {
+/** A goal route's reply, checked at the boundary: the goal record, or null. */
+export function parseGoalRecord(payload: unknown): GoalRecord | null {
   if (typeof payload !== "object" || payload === null) return null;
   const goal = (payload as { goal?: unknown }).goal;
   if (typeof goal !== "object" || goal === null) return null;
@@ -41,9 +41,9 @@ function parseGoalRecord(payload: unknown): GoalRecord | null {
   return { id, level, content, status, parentId, createdAt };
 }
 
-function errorText(payload: unknown): string {
-  const error = typeof payload === "object" && payload !== null ? (payload as { error?: unknown }).error : undefined;
-  return typeof error === "string" ? error : "";
+function errorField(payload: unknown, field: "error" | "code"): string {
+  const value = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>)[field] : undefined;
+  return typeof value === "string" ? value : "";
 }
 
 /**
@@ -67,9 +67,9 @@ export async function createGoal(level: GoalLevel, content: string, parentId: st
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const serverError = errorText(payload);
-    const reason = response.status === 400 && TOO_LONG_REFUSAL.test(serverError) ? "too_long" : "failed";
-    throw new GoalSaveError(reason, `HTTP ${response.status}: ${serverError}`);
+    // The length refusal is the only one that is the student's to fix; it carries its own code.
+    const reason = errorField(payload, "code") === GOAL_CONTENT_TOO_LONG_CODE ? "too_long" : "failed";
+    throw new GoalSaveError(reason, `HTTP ${response.status}: ${errorField(payload, "error")}`);
   }
   const goal = parseGoalRecord(payload);
   if (!goal) throw new GoalSaveError("failed", `HTTP ${response.status}: reply had no goal`);
@@ -88,6 +88,55 @@ export async function submitFirstGoal(raw: string, inFlight: { current: boolean 
   inFlight.current = true;
   try {
     await createGoal(FIRST_GOAL_LEVEL, content);
+  } catch (error) {
+    inFlight.current = false;
+    throw error;
+  }
+  return "saved";
+}
+
+/**
+ * The board's add: the goal is saved by createGoal, then its plan is read.
+ * The plan read is its own step: when only it fails, the goal still counts as
+ * saved, so the student is never told a saved goal failed (and adds it twice).
+ */
+export async function createGoalWithPlan(
+  level: GoalLevel,
+  content: string,
+  parentId: string | null,
+  loadPlan: (goal: GoalRecord) => Promise<void>,
+): Promise<{ goal: GoalRecord; planLoaded: boolean }> {
+  const goal = await createGoal(level, content, parentId);
+  const planLoaded = await loadPlan(goal).then(
+    () => true,
+    () => false,
+  );
+  return { goal, planLoaded };
+}
+
+interface FirstGoalSave {
+  raw: string;
+  inFlight: { current: boolean };
+  /** Celebrations bookkeeping; a failure here never turns a saved goal into an error. */
+  checkProgression: () => Promise<void>;
+  /** router.replace in the app: Back then skips the empty form. */
+  navigate: (href: string) => void;
+}
+
+/**
+ * The empty page's whole save: submitFirstGoal, then the progression check,
+ * then one navigation to FIRST_GOAL_SAVED_PATH. The empty page is never on
+ * that address when it saves (saved-flag.ts clears it on arrival), so this
+ * never navigates to the address it is on. If the navigation itself throws,
+ * the guard is reset so the student is not left on "Saving…".
+ */
+export async function saveFirstGoalAndOpenBoard({ raw, inFlight, checkProgression, navigate }: FirstGoalSave): Promise<"saved" | "skipped"> {
+  if ((await submitFirstGoal(raw, inFlight)) === "skipped") return "skipped";
+  // checkProgression handles its own failures (ProgressionProvider); this only
+  // makes sure a surprise rejection cannot report a saved goal as failed.
+  await checkProgression().catch(() => undefined);
+  try {
+    navigate(FIRST_GOAL_SAVED_PATH);
   } catch (error) {
     inFlight.current = false;
     throw error;

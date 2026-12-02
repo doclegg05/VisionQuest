@@ -56,7 +56,7 @@ async function open(page: Page, query: string): Promise<void> {
 }
 
 const routerCalls = (page: Page) => page.evaluate(() => window.__routerCalls ?? []);
-const requests = (page: Page) => page.evaluate(() => window.__requests ?? []);
+const requests = (page: Page) => page.evaluate(() => window.__goalRequests ?? []);
 
 test("a goal Sage wrote down: Remove this goal opens Undo, and closing it saves and refreshes once", async ({ page }) => {
   await open(page, "case=proposed");

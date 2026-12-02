@@ -1,15 +1,13 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { WarningCircle } from "@phosphor-icons/react";
 import AskSageLink from "@/components/sage/AskSageLink";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { GOAL_CONTENT_MAX_LENGTH } from "@/lib/goals";
-import { GOAL_SAVE_FAILED, GoalSaveError, submitFirstGoal } from "./create-goal";
-
-/** Where the board goes after the first save. The flag shows the saved notice (SavedGoalNotice). */
-export const FIRST_GOAL_SAVED_PATH = "/goals?saved=1";
+import { FIRST_GOAL_SAVED_PATH, GOAL_SAVE_FAILED, GoalSaveError, saveFirstGoalAndOpenBoard } from "./create-goal";
+import { clearSavedFlagFromAddress } from "./saved-flag";
 
 const NOT_SURE_PROMPT = "Help me figure out what job I want. Ask me what I like and what I'm good at.";
 
@@ -30,21 +28,33 @@ export function GoalsEmptyState() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<GoalSaveError | null>(null);
 
+  // A stale saved flag (a bookmark, or Back after removing the last goal) is
+  // cleared on arrival, so the save below never navigates to the address it is on.
+  useEffect(() => {
+    clearSavedFlagFromAddress();
+  }, []);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      if ((await submitFirstGoal(content, inFlight)) === "skipped") {
-        // A blank answer: nothing is saving. A repeat tap: the first save still is.
-        if (!inFlight.current) setSaving(false);
+      const result = await saveFirstGoalAndOpenBoard({
+        raw: content,
+        inFlight,
+        checkProgression,
+        // Replace, so Back does not return to the empty form.
+        navigate: (href) => router.replace(href),
+      });
+      // A blank answer: nothing is saving. A repeat tap: the first save still is.
+      if (result === "skipped" && !inFlight.current) setSaving(false);
+    } catch (caught) {
+      if (!(caught instanceof GoalSaveError)) {
+        // The goal saved but the router could not move: load the board directly.
+        window.location.assign(FIRST_GOAL_SAVED_PATH);
         return;
       }
-      await checkProgression();
-      // Replace, so Back does not return to the empty form.
-      router.replace(FIRST_GOAL_SAVED_PATH);
-    } catch (caught) {
-      setError(caught instanceof GoalSaveError ? caught : new GoalSaveError("failed", String(caught)));
+      setError(caught);
       setSaving(false);
       inputRef.current?.focus();
     }

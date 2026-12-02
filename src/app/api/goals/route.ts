@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { badRequest } from "@/lib/api-error";
+import { ApiError, badRequest } from "@/lib/api-error";
 import { withRegistry } from "@/lib/registry/middleware";
 import { cached, invalidatePrefix } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import { ensureGoalLevelProgression } from "@/lib/goal-progression";
-import { GOAL_CONTENT_MAX_LENGTH, goalCountsTowardPlan, isGoalLevel, isGoalStatus, type GoalStatus } from "@/lib/goals";
+import { GOAL_CONTENT_MAX_LENGTH, GOAL_CONTENT_TOO_LONG_CODE, goalCountsTowardPlan, isGoalLevel, isGoalStatus, type GoalStatus } from "@/lib/goals";
 
 function parseGoalStatusFilters(url: URL): GoalStatus[] | null {
   const rawStatuses = url.searchParams.getAll("status")
@@ -65,7 +65,8 @@ export const POST = withRegistry("goals.create", async (session, req, _ctx, _too
   }
 
   if (content.length > GOAL_CONTENT_MAX_LENGTH) {
-    throw badRequest(`Goal content must be ${GOAL_CONTENT_MAX_LENGTH} characters or fewer.`);
+    // Same status and message as before, with its own code (FS8): the Goals page reads it.
+    throw new ApiError(400, `Goal content must be ${GOAL_CONTENT_MAX_LENGTH} characters or fewer.`, GOAL_CONTENT_TOO_LONG_CODE);
   }
 
   if (!isGoalStatus(rawStatus)) {

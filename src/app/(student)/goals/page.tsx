@@ -12,6 +12,11 @@ interface GoalsPageProps {
 /** The flag the empty page's save adds (FIRST_GOAL_SAVED_PATH), read once per visit. */
 const SAVED_FLAG = "1";
 
+/** When this request is served, for the saved notice's recency check (outside render, for purity). */
+function requestTime(): number {
+  return Date.now();
+}
+
 export default async function GoalsPage({ searchParams }: GoalsPageProps) {
   const session = await getSession();
   if (!session) return null;
@@ -30,6 +35,7 @@ export default async function GoalsPage({ searchParams }: GoalsPageProps) {
       goals={initialGoals}
       goalPlans={initialGoalPlans}
       justSaved={params.saved === SAVED_FLAG}
+      now={requestTime()}
       nextStep={{
         currentStepKey: nextStep.currentStepKey,
         title: nextStep.title,

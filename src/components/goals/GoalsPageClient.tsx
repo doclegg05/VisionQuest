@@ -18,8 +18,10 @@ import { isLockedByProposal, PROPOSED_TOGGLE_HINT } from "./goal-locks";
 import { AskSageModal } from "./AskSageModal";
 import { createConfettiEngine, type ConfettiEngine } from "./confetti";
 import { GoalRowActions } from "./GoalRowActions";
-import { createGoal } from "./create-goal";
 import { ProposedGoalNote } from "./ProposedGoalNote";
+import { AddMonthlyCard } from "./AddMonthlyCard";
+import { GoalBoardMessage, type BoardMessage } from "./GoalBoardMessage";
+import { createGoalWithPlan, GOAL_SAVE_FAILED } from "./create-goal";
 import { commitGoalRemoval, removalConfirmation, showsBigVisionBlock } from "./goal-removal";
 
 export { commitGoalRemoval, removalConfirmation, sendGoalRemoval, showsBigVisionBlock } from "./goal-removal";
@@ -88,7 +90,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
   const [, setSavingGoalId] = useState<string | null>(null);
   const [savingLinkId, setSavingLinkId] = useState<string | null>(null);
   const [, setCreatingGoal] = useState(false);
-  const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<BoardMessage | null>(null);
   // A failed removal reports about 6s after the tap, when the student is usually
   // down in a card and this banner is off-screen above them. Bring it into view.
   const messageRef = useRef<HTMLDivElement>(null);
@@ -110,8 +112,6 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
   const [addingTaskToParentId, setAddingTaskToParentId] = useState<string | null>(null);
   const [addingTaskContent, setAddingTaskContent] = useState("");
 
-  const [addingMonthly, setAddingMonthly] = useState(false);
-  const [addingMonthlyContent, setAddingMonthlyContent] = useState("");
 
   const [addingBhag, setAddingBhag] = useState(false);
   const [addingBhagContent, setAddingBhagContent] = useState("");
@@ -201,16 +201,13 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
     setMessage(null);
 
     try {
-      const createdGoal = await createGoal(level, trimmed, parentId);
+      // The plan read cannot turn a saved goal into an error (FS8 round 3).
+      const { goal: createdGoal } = await createGoalWithPlan(level, trimmed, parentId, (goal) => refreshGoalPlan(goal.id));
       setGoals((current) => [...current, createdGoal]);
-      await refreshGoalPlan(createdGoal.id);
       setMessage({ tone: "success", text: `${GOAL_LEVEL_META[level].label} added.` });
       await checkProgression();
     } catch (error) {
-      setMessage({
-        tone: "error",
-        text: error instanceof Error ? error.message : "Could not create the goal.",
-      });
+      setMessage({ tone: "error", text: error instanceof Error ? error.message : GOAL_SAVE_FAILED });
     } finally {
       setCreatingGoal(false);
     }
@@ -382,6 +379,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
   // 2. BHAG goals
   const bhags = activeGoals.filter((g) => g.level === "bhag");
   const showBigVision = showsBigVisionBlock(activeGoals);
+  const boardEmpty = activeGoals.length === 0;
 
   // 3. Build child mapping
   const childMap = new Map<string, GoalRecord[]>();
@@ -498,21 +496,9 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
       {/* Confetti canvas overlay */}
       <canvas ref={confettiCanvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 h-screen w-screen" />
 
-      <p className="text-sm text-[var(--ink-muted)]">Your instructor can see what you check off.</p>
+      <p className="text-sm text-[var(--ink-muted)]">Your instructor can see the steps you mark done.</p>
 
-      {message ? (
-        <div
-          ref={messageRef}
-          role={message.tone === "error" ? "alert" : "status"}
-          className={`surface-section scroll-my-24 p-4 text-sm ${
-            message.tone === "success"
-              ? "border border-[var(--border-strong)] bg-[var(--badge-success-bg)] text-[var(--badge-success-text)]"
-              : "border border-[var(--border-strong)] bg-[var(--urgency-critical-bg)] text-[var(--urgency-critical-text)]"
-          }`}
-        >
-          {message.text}
-        </div>
-      ) : null}
+      {message ? <GoalBoardMessage message={message} messageRef={messageRef} /> : null}
 
       {/* Long-term Big Vision goal */}
       {/* The home page's next-step card and the chat's goal receipt link here
@@ -595,7 +581,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
                   </div>
                 )}
                 {bhag.status === "proposed" && (
-                  <ProposedGoalNote goalId={bhag.id} onRemove={() => handleRemoveGoal(bhag.id)} />
+                  <ProposedGoalNote goalId={bhag.id} goalContent={bhag.content} onRemove={() => handleRemoveGoal(bhag.id)} />
                 )}
               </div>
             ))
@@ -642,12 +628,19 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
       {/* Main Board Label */}
       {/* The home page's next-step card and the chat's goal receipt link here
           (/goals#goal-roadmap). scroll-mt-28 keeps the heading below the phone's fixed top bar. */}
-      <div id="goal-roadmap" className="scroll-mt-28 pt-2 border-t border-[var(--border)]">
-        <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Goal Roadmap</h2>
-        <p className="text-sm text-[var(--ink-muted)]">
-          Manage your monthly plans, weekly milestones, and checklist items here.
+      {boardEmpty ? (
+        // The last goal is waiting out its Undo window; on close the page reloads into the empty state.
+        <p className="pt-2 border-t border-[var(--border)] text-sm font-semibold text-[var(--ink-strong)]">
+          You removed your goal. Tap Undo to bring it back, or close the message to start over.
         </p>
-      </div>
+      ) : (
+        <div id="goal-roadmap" className="scroll-mt-28 pt-2 border-t border-[var(--border)]">
+          <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Goal Roadmap</h2>
+          <p className="text-sm text-[var(--ink-muted)]">
+            Manage your monthly plans, weekly milestones, and checklist items here.
+          </p>
+        </div>
+      )}
 
       {/* Grid of Note Cards */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
@@ -801,7 +794,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
                 )}
 
                 {isMProposed && (
-                  <ProposedGoalNote goalId={monthly.id} onRemove={() => handleRemoveGoal(monthly.id)} />
+                  <ProposedGoalNote goalId={monthly.id} goalContent={monthly.content} onRemove={() => handleRemoveGoal(monthly.id)} />
                 )}
               </div>
 
@@ -1224,60 +1217,8 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemo
           </article>
         )}
 
-        {/* Add Monthly Goal Card — Styled like a dashed blank card */}
-        <article className="rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--surface-muted)] p-6 min-h-[220px] flex flex-col justify-center items-center text-center">
-          {addingMonthly ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleCreateGoal("monthly", addingMonthlyContent);
-                setAddingMonthly(false);
-                setAddingMonthlyContent("");
-              }}
-              className="w-full space-y-3"
-            >
-              <label htmlFor="new-monthly-goal" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                Create Monthly Focus
-              </label>
-              <textarea
-                id="new-monthly-goal"
-                rows={3}
-                placeholder="What milestone do you want to hit this month?"
-                value={addingMonthlyContent}
-                onChange={(e) => setAddingMonthlyContent(e.target.value)}
-                className="textarea-field resize-none p-3 text-sm focus:outline-none"
-                autoFocus
-              />
-              <div className="flex justify-end gap-2">
-                <button type="submit" className="primary-button min-h-11 px-4 py-2 text-xs" disabled={!addingMonthlyContent.trim()}>
-                  Create Card
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAddingMonthly(false)}
-                  className="inline-flex min-h-11 items-center rounded-full border border-[var(--border)] px-4 py-2 text-xs text-[var(--ink-muted)]"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div>
-              <span className="text-3xl mb-2 block">📅</span>
-              <h3 className="font-display text-lg text-[var(--ink-strong)] mb-1">Focus on a New Month</h3>
-              <p className="text-xs text-[var(--ink-muted)] max-w-xs mb-4">
-                Create a new monthly goal card to map out your weekly plans and checklist tasks.
-              </p>
-              <button
-                type="button"
-                onClick={() => setAddingMonthly(true)}
-                className="min-h-11 rounded-full border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2 text-sm font-semibold text-[var(--ink-strong)] transition hover:-translate-y-0.5 hover:bg-[var(--surface-raised)]"
-              >
-                Add Monthly Goal Card
-              </button>
-            </div>
-          )}
-        </article>
+        {/* Not while the board is empty: the line above says what to do (FS8 round 3). */}
+        {!boardEmpty && <AddMonthlyCard onCreate={(content) => handleCreateGoal("monthly", content)} />}
       </div>
 
       {sageModalGoal && <AskSageModal goal={sageModalGoal} onClose={() => setSageModalGoal(null)} />}

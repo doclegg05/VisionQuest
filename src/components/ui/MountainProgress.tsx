@@ -544,7 +544,7 @@ export default function MountainProgress({
 
       {/* Screen reader text */}
       <div className="sr-only">
-        <h3>Mountain Climb Progress</h3>
+        <h2>Mountain Climb Progress</h2>
         <p>Overall readiness: {Math.round(readinessScore)}%</p>
         <ul>
           {MILESTONES.map((m) => {

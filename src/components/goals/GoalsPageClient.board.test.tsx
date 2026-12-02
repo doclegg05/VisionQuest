@@ -100,9 +100,9 @@ describe("A goal Sage wrote down (FS8 review B2, B3, B7)", () => {
 });
 
 describe("The board's words (FS8 review B5, B6)", () => {
-  it("says only that the instructor can see what the student checks off", () => {
+  it("says only that the instructor can see the steps the student marks done", () => {
     const html = render([goal("b1", "bhag", "Welder")]);
-    assert.ok(html.includes("Your instructor can see what you check off."));
+    assert.ok(html.includes("Your instructor can see the steps you mark done."));
     assert.ok(!html.includes("Build your goals here"));
     assert.ok(!html.includes("match your dashboard"));
   });

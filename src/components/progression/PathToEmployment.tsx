@@ -136,8 +136,12 @@ export function PathToEmployment({
       return (
         <div data-testid="current-target-cta" className={IN_PLACE_CARD_CLASSES}>
           {summary}
-          <p className="mt-1 text-sm text-[var(--ink-strong)]">{title}</p>
-          {isWaiting && <p className="mt-0.5 text-sm text-[var(--ink-muted)]">{NOTHING_TO_DO_NOW}</p>}
+          {/* Waiting: the line above already says who acts, so the title would repeat it. */}
+          {isWaiting ? (
+            <p className="mt-0.5 text-sm text-[var(--ink-muted)]">{NOTHING_TO_DO_NOW}</p>
+          ) : (
+            <p className="mt-1 text-sm text-[var(--ink-strong)]">{title}</p>
+          )}
         </div>
       );
     }

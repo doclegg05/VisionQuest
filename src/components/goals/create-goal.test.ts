@@ -1,6 +1,6 @@
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { GOAL_CONTENT_MAX_LENGTH } from "@/lib/goals";
+import { GOAL_CONTENT_MAX_LENGTH, GOAL_CONTENT_TOO_LONG_CODE } from "@/lib/goals";
 import {
   createGoal,
   GOAL_SAVE_FAILED,
@@ -116,9 +116,14 @@ describe("createGoal errors are plain words, with the detail kept (FS8 review A2
 
   it("says the answer is too long when the server still refuses it for length", async () => {
     stubFetch(async () =>
-      new Response(JSON.stringify({ error: `Goal content must be ${GOAL_CONTENT_MAX_LENGTH} characters or fewer.` }), {
-        status: 400,
-      }),
+      // The route's answer carries its own code (round 3); src/app/api/goals/__tests__ uses the real one.
+      new Response(
+        JSON.stringify({
+          error: `Goal content must be ${GOAL_CONTENT_MAX_LENGTH} characters or fewer.`,
+          code: GOAL_CONTENT_TOO_LONG_CODE,
+        }),
+        { status: 400 },
+      ),
     );
     const error = await createGoal("bhag", "welder").catch((caught: unknown) => caught);
     assert.ok(error instanceof GoalSaveError);
