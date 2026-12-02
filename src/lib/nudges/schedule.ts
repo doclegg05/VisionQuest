@@ -186,7 +186,8 @@ async function loadConnectionSnapshots(): Promise<ConnectionSnapshot[]> {
       employer: { select: { name: true } },
       jobLead: { select: { title: true } },
       // FS14: the interview text names the Appointments page only for an
-      // approved student (FS10). One more field, read with the connections.
+      // approved student (FS10). Prisma reads this relation select as one more
+      // batched query per sweep, not one per connection.
       student: { select: { orientationApprovedAt: true } },
       interviewAppointment: {
         select: { startsAt: true, status: true, locationLabel: true, locationType: true },
