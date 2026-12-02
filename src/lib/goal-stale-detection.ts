@@ -95,25 +95,43 @@ async function syncStudentGoalStaleAlerts(
   }, STUDENT_TRANSACTION_OPTIONS);
 }
 
-/** Runs `work` for every item, at most `limit` at a time. */
+/**
+ * Runs `work` for every item, at most `limit` at a time. When one item
+ * throws, no worker takes a new item; the call waits for the items already
+ * running, logs every failure (two workers can fail in the same window),
+ * then rethrows the first, so nothing is still writing when the caller
+ * reports it. The log carries the error only, never the item.
+ */
 async function forEachLimited<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
+  let stopped = false;
   const worker = async () => {
-    while (next < items.length) {
+    while (!stopped && next < items.length) {
       const item = items[next];
       next += 1;
-      await work(item);
+      try {
+        await work(item);
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const settled = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const failures = settled.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+  for (const failure of failures) {
+    logger.error("Goal-stale detection failed for one student", { error: errorForLog(failure.reason) });
+  }
+  if (failures.length > 0) throw failures[0].reason;
 }
 
 /**
  * Upserts the stale goals' alerts and resolves the rest, one student per
  * transaction. A student whose alert-sync lock stays busy past the timeout is
  * skipped and counted; tomorrow's run or the student's next sync covers them.
- * Any other failure fails the run, though students already written stay
- * written.
+ * Any other failure stops the run: no new student is started, the ones
+ * already running finish, and the error is rethrown. Students already
+ * written stay written.
  */
 async function syncGoalStaleAlerts(
   stale: StaleGoalAlert[],

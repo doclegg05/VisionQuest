@@ -375,6 +375,8 @@ export async function applyStudentAlertSyncPlan({
   now: Date;
   existing: StudentAlertSyncContext["existing"];
   desiredAlerts: AlertDescriptor[];
+  /** Names the caller in the skip warning: "alert_sync", or "alert_sync_retry" for the one retry. */
+  surface?: string;
 }): Promise<AlertSyncResult> {
   const desiredKeys = new Set(desiredAlerts.map((alert) => alert.alertKey));
   const existingByKey = new Map(existing.map((alert) => [alert.alertKey, alert]));
@@ -390,7 +392,7 @@ export async function applyStudentAlertSyncPlan({
   } catch (error) {
     if (!isLockTimeout(error)) throw error;
     logger.warn("alert sync skipped: the student's alert-sync lock stayed busy", {
-      surface: "alert_sync",
+      surface,
       student: studentLogKey(studentId),
     });
     return { skipped: true };
