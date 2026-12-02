@@ -56,6 +56,9 @@ That path is in a temporary folder and a restart can clear it.
 13. The student home mock (`sh1/student-home-mock`) and its nine choices, and the instructor home mock (`ih1/instructor-home-mock`) once its second round is rendered.
 14. From FS8: whether "Big Vision" should be renamed for students, and whether the mountain waits until a monthly goal exists.
 
+15. The permissions page from RH1: `docs/permissions/who-can-do-what.md` on local branch `rh1/permission-table` (head `9d8eb9d5`). Britt approves the table, reads the list of things the code does today, and says which to fix. The ones to read first: instructors and chat archives (item 11), the coordinator packet download, the staff sign-up key, and grant targets being broken for regional coordinators.
+16. Whether RH1's list of findings may be pushed to the public GitHub repository. Until Britt says, the branch stays local and its database test (295 cases) stays unrun.
+
 One cleanup for Britt's terminal: `pkill -f "bridge.mjs 55433"` stops a leftover in-memory database process a builder started.
 
 ## Next for the orchestrator
