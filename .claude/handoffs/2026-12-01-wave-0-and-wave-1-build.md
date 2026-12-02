@@ -13,14 +13,14 @@ This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Brit
 | The orientation lock alone | Local branch `fs10/orientation-approval`, head `0e75b33c` | FS10 on top of the integration branch. Not pushed. |
 | FS8, the empty Goals page | Local branch `fs8/empty-goals-one-field`, head `0da1548f` (on the wave 1 integration head) | Through review. Its browser test has never run. |
 | FS13, Sage goals need confirmation | Local branch `fs13/sage-goal-needs-confirmation`, head `a7e12869` (on the wave 1 integration head) | Through review. |
-| RH1, the permissions table | Local branch `rh1/permission-table`, head `9d8eb9d5` (on `c6048f7e`, apart from wave 1) | Built and reviewed by reading. Its database test (295 cases) has never run. Held off GitHub: see item 16. |
+| RH1, the permissions table | Branch `rh1/permission-table`, head `9d8eb9d5` (on `c6048f7e`, apart from wave 1), draft pull request #322 since 2026-12-02 | Built and reviewed by reading. Its database test (295 cases) gets its first run in #322's CI. Lookout's first verdict failed with no finding, because it could not read 32 files. Merge #317 first. |
 | The two home-screen mocks | Local branches `sh1/student-home-mock` (`4c0c1f6c`) and `ih1/instructor-home-mock` (`296f8f32`), one HTML file each under `docs/mocks/` | Rendered and looked at. Waiting for Britt's yes. Images are in `/Users/brittlegg/.t3/userdata/attachments/`. |
 
 `c6048f7e` is `main` plus the open test-infrastructure pull requests. Every wave 1 branch starts there.
 
 ## What was decided, and why
 
-- **Wave 1 stays on local branches until Britt says who is merging.** Pull requests were merged and marked ready from Britt's GitHub account during the session, some within seconds of being marked ready and one with "Do not merge" at the top. Nobody in the session did it and Lookout's code does not. Wave 1 changes what the live demo shows, and the plan says Britt names the day it merges.
+- **Wave 1 stays on local branches until Britt says who is merging.** Pull requests were merged and marked ready from Britt's GitHub account during the session, some within seconds of being marked ready and one with "Do not merge" at the top. Nobody in the session did it and Lookout's code does not. On 2026-12-02 Britt said they merged them personally, so this hold is over. Wave 1 is still local: Britt asked only for RH1 to be pushed, Render is failing deploys, and the orientation lock's questions are open. Wave 1 changes what the live demo shows, and the plan says Britt names the day it merges.
 - **Nothing merges until OW1 is answered.** Production has not deployed `main` since Nov 10. A merge starts a Render deploy, and the likeliest cause of the stall is a start-up check added in #300.
 - **The orientation lock (FS10) keeps its approval in a new table.** `OrientationApproval` is insert-only for the app's database role. One column on the student row mirrors it and only a database trigger sets it, so the session reads the lock in the query it already makes and both launch-metric pins stay where they were. Routes open during orientation by declaring it, and two walk tests fail when a route or page has no declaration. This design passed security, database, code and UX review. Britt has not yet seen the schema change.
 - **OW3 is on hold.** As first written it would have put the production admin database key in a secret on a public repository. MON2 built a role that reads a health summary only.
@@ -43,8 +43,8 @@ That path is in a temporary folder and a restart can clear it.
 
 ## Waiting on Britt
 
-1. Who or what is merging and marking pull requests ready from Britt's GitHub account.
-2. OW1: why Render has not deployed `main` since Nov 10. Read the Render Events page for the `visionquest` service.
+1. Answered 2026-12-02: Britt merges and marks pull requests ready personally. Open in its place: a go to push wave 1 without the orientation lock as draft pull requests.
+2. OW1: why Render has not deployed `main` since Nov 10. On 2026-12-02 Britt said Render is failing the deploy and will send the build logs. Look first for a line starting "Boot probe failure".
 3. May the held plan commits be pushed to #301.
 4. Sign-off on IH2a's alert table and its three choices (the low-mood notice, the two crisis-detector guards, the good-news item).
 5. The orientation lock. Sixteen questions are listed under "Open for Britt" in the FS10 section of the specs file. The ones that block a merge: the schema change, which existing students are let through at deploy, and what a locked student can reach in a crisis (the mood check-in and chat are closed while locked; Help shows the 988 lines).
@@ -60,13 +60,13 @@ That path is in a temporary folder and a restart can clear it.
 14. From FS8: whether "Big Vision" should be renamed for students, and whether the mountain waits until a monthly goal exists.
 
 15. The permissions page from RH1: `docs/permissions/who-can-do-what.md` on local branch `rh1/permission-table` (head `9d8eb9d5`). Britt approves the table, reads the list of things the code does today, and says which to fix. The ones to read first: instructors and chat archives (item 11), the coordinator packet download, the staff sign-up key, and grant targets being broken for regional coordinators.
-16. Whether RH1's list of findings may be pushed to the public GitHub repository. Until Britt says, the branch stays local and its database test (295 cases) stays unrun.
+16. Answered 2026-12-02: yes. RH1 is draft pull request #322.
 
 One cleanup for Britt's terminal: `pkill -f "bridge.mjs 55433"` stops a leftover in-memory database process a builder started.
 
 ## Next for the orchestrator
 
 1. Nothing is running. Every wave 2 task not already built waits on Britt: SH1 and IH1 on the mocks, IH2b on the alert table, IH2c on a yes, FS11 and FS12 on the orientation lock's table, FS9 and SH4 on SH1.
-2. RH1 changes no behaviour and starts from `c6048f7e`, so it can go up as its own pull request once Britt answers item 16. Its first CI run must show the step "Run permission table RLS agreement test" ending in 295 passing tests. FS8 and FS13 sit on the wave 1 stack and stay local with it. When FS8 meets the orientation lock, the day-one benchmark's tap count returns to 14 and its note needs one edit.
+2. RH1 is draft pull request #322, starting from `c6048f7e`, so #317 merges first. Its first CI run must show the step "Run permission table RLS agreement test" ending in 295 passing tests; if it fails, send the failure to the RH1 builder. Run `lookout check --again` only after CI finishes, because each run counts toward Lookout's five. FS8 and FS13 sit on the wave 1 stack and stay local with it. When FS8 meets the orientation lock, the day-one benchmark's tap count returns to 14 and its note needs one edit.
 3. When Britt answers, push wave 1 in the order the plan gives, each with a merge commit, and let CI prove what the sandbox could not.
 4. Older follow-ups: close #306 once #310 merges; reconcile #305's OW3 step with #315; rename `INSTRUCTOR_GOAL_REVIEW`.
