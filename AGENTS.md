@@ -1,5 +1,9 @@
 # VisionQuest — Team Instructions
 
+## Project Stage: pre-launch (Britt, 2026-12-02)
+
+VisionQuest is still being built. It is not live, and it is not deployed to students or instructors. `CLAUDE.md`, Project Stage, says what that changes for merges, deploys and data. Read it before judging the risk of any of them.
+
 ## Agent Onboarding Rule
 The primary agent MUST read this AGENTS.md first, then follow the Documentation Context Map below to read only the docs relevant to the current task. Subagents should NOT read the entire project — the primary agent determines which specific files and context each subagent needs.
 
@@ -41,7 +45,7 @@ Read when deciding what to build, cut, simplify, or automate.
 - **Tech stack**: Next.js 16 (App Router), TypeScript, Prisma 6, Supabase (PostgreSQL + Storage), Google Gemini 3.1 Flash Lite (+ optional local Ollama provider), Tailwind CSS 4, Sentry
 - **Hosting**: Render.com (Starter plan — no instance sleep)
 - **Repo**: https://github.com/doclegg05/VisionQuest.git
-- **Live URL**: https://visionquest.onrender.com
+- **Hosted build** (pre-launch, see Project Stage): https://visionquest.onrender.com
 
 ## Architecture Notes
 - Auth: JWT in httpOnly cookies (SameSite=strict), scrypt password hashing (legacy PBKDF2 rehashed on login), TOTP MFA, `sessionVersion` invalidation

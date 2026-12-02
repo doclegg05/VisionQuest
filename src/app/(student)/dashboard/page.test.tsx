@@ -16,9 +16,18 @@ mock.module("@/components/dashboard/dashboard.module.css", { defaultExport: { wo
 const zero = async () => 0;
 const none = async () => null;
 const prismaMock = {
-  goal: { count: async () => 1, findFirst: none },
+  goal: {
+    count: async () => 1,
+    findFirst: none,
+    // The next step's grouped goal read, answering the same 1 planning goal.
+    groupBy: async () => [{ level: "monthly", status: "active", _count: { _all: 1 } }],
+  },
   progression: { findUnique: none },
-  orientationProgress: { count: async () => 1 },
+  orientationProgress: {
+    count: async () => 1,
+    // The shell's grouped orientation read (FS7), answering the same 1 completed item.
+    groupBy: async () => [{ completed: true, verificationStatus: null, _count: { _all: 1 } }],
+  },
   orientationItem: { count: async () => 1, findMany: async () => [] },
   certification: { count: zero, findMany: async () => [] },
   certTemplate: { findMany: async () => [] },

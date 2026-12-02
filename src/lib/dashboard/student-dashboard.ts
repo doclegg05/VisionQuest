@@ -13,7 +13,7 @@
  * the per-student readers.
  */
 import type { CertTemplate } from "@prisma/client";
-import { readinessFromFacts, type StudentReadinessData } from "@/lib/progression/fetch-readiness-data";
+import { readinessFromFacts, type PerStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { prisma } from "@/lib/db";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
@@ -39,7 +39,7 @@ export interface DashboardSignals {
  * fallback and retries it; the other regions render.
  */
 export interface StudentDashboard {
-  readonly readinessData: StudentReadinessData;
+  readonly readinessData: PerStudentReadinessData;
   readonly goalCount: number;
   readonly smsAwaitingConfirmation: boolean;
   readonly overview: DashboardOverview | undefined;
@@ -49,10 +49,11 @@ export interface StudentDashboard {
 
 type ReadinessInputs = Pick<DashboardSignals, "shell" | "slow"> & { readonly globals: Pick<DashboardGlobals, "orientationTotalCount"> };
 
-export function readinessOf({ shell, slow, globals }: ReadinessInputs): StudentReadinessData {
+export function readinessOf({ shell, slow, globals }: ReadinessInputs): PerStudentReadinessData {
   return readinessFromFacts({
     progressionState: shell.progressionState,
     orientationCompletedCount: shell.orientationCompletedCount,
+    orientationAwaitingCheckCount: shell.orientationAwaitingCheckCount,
     orientationTotalCount: globals.orientationTotalCount,
     bhagCompleted: slow.bhagCompleted,
     certificationsEarned: slow.certificationsEarned,
@@ -63,13 +64,15 @@ export function readinessOf({ shell, slow, globals }: ReadinessInputs): StudentR
 }
 
 /** The advising region, next step included. Pure. */
-export function supportOf(signals: Pick<DashboardSignals, "shell" | "slow" | "live">, readinessData: StudentReadinessData, now = new Date()): DashboardSupport {
+export function supportOf(signals: Pick<DashboardSignals, "shell" | "slow" | "live">, readinessData: PerStudentReadinessData, now = new Date()): DashboardSupport {
   const { shell, slow, live } = signals;
   const nextStep = nextStepFromFacts(readinessData, {
     careerDiscoveryComplete: slow.careerDiscoveryComplete,
     goalCount: shell.goalPlanningCount,
     monthlyGoalCount: slow.monthlyGoalCount,
     sageProposedUnconfirmedGoalCount: slow.sageProposedUnconfirmedGoalCount,
+    proposedGoalCount: slow.proposedGoalCount,
+    proposedGoalSection: slow.proposedGoalSection,
     discoveryAssistantTurnCount: slow.discoveryAssistantTurnCount,
     completedMilestoneCount: slow.completedMilestoneCount,
     savedJobCount: live.savedJobCount,

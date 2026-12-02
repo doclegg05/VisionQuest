@@ -1,5 +1,15 @@
 # VisionQuest — Team Instructions
 
+## Project Stage: pre-launch (Britt, 2026-12-02)
+
+VisionQuest is still being built. It is not live, and it is not deployed to students or instructors.
+
+- **"Production", "prod" and "live" in this repo name the hosted build**: the Render service at https://visionquest.onrender.com and its Supabase database. No student or instructor works in it.
+- **Treat every deploy as a test deploy.** Judge a merge or a deploy by what it does to the build, the data and the tests. Class schedules and harm to current students are not factors, because there are none.
+- **On who uses VisionQuest today, this section wins** over any document that describes a pilot, a cohort or students on the site.
+- **The launch standard already applies.** `.claude/rules/security.md` and the rules on secrets, PII and the hosted database hold exactly as written: the product is built for TANF/SNAP students, and that database is the only one.
+- Britt announces launch. Rewrite this section first when that happens.
+
 ## Agent Onboarding Rule
 The primary agent MUST read this CLAUDE.md first, then follow the Documentation Context Map below to read only the docs relevant to the current task. Subagents should NOT read the entire project — the primary agent determines which specific files and context each subagent needs.
 

@@ -4,12 +4,13 @@
 - **Name**: VisionQuest
 - **Description**: AI-coach portal for SPOKES workforce development. Sage is the AI coach. Production serves it from a local model, `gemma4:12b`, through the Mac relay with cloud inference blocked; Gemini 3.1 Flash Lite is the model CI's evals call. Students land on a dashboard home with Sage one tap away
 - **Tech stack**: Next.js 16, TypeScript, Prisma 6, Supabase Postgres (pgvector) + Storage, Tailwind 4, Playwright
-- **Repo**: https://github.com/doclegg05/VisionQuest.git · Live: https://visionquest.onrender.com
+- **Repo**: https://github.com/doclegg05/VisionQuest.git · Hosted build: https://visionquest.onrender.com
 
 ## Current Status
 Summary as of the last handoff (2026-10-19). The full earlier text is in `.claude/handoffs/2026-10-21-status-archive.md`.
-- **Live on `main`**: Sage chat-first coach, the 2026-09 security wave (#185 to #202), Match & Connect and the benchmark suite (#204, dark behind flags), the charter Phases 1 to 5 (#158), log-PII lint (#164), the crisis re-cut (#173), HIG Phases 1 and 2 (#223), Sage Evals and nightly benchmarks on OpenRouter (#234, #241), the benchmark runner stack (#243, #245, #246) and the scheduled stall detectors and alert sync (#240, #244, #247).
-- **Open PRs**: the 2026-12-01 review findings plan (#301) and the task pull requests built from it. The plan's Progress table lists each one and its state.
+- **Stage**: pre-launch. Not live, and not deployed to students or instructors (Britt, 2026-12-02). `CLAUDE.md`, Project Stage, has the full text.
+- **Merged to `main`**: Sage chat-first coach, the 2026-09 security wave (#185 to #202), Match & Connect and the benchmark suite (#204, dark behind flags), the charter Phases 1 to 5 (#158), log-PII lint (#164), the crisis re-cut (#173), HIG Phases 1 and 2 (#223), Sage Evals and nightly benchmarks on OpenRouter (#234, #241), the benchmark runner stack (#243, #245, #246) and the scheduled stall detectors and alert sync (#240, #244, #247).
+- **Open PRs**: the task pull requests built from the 2026-12-01 review findings plan (#301, merged 2026-12-02). The plan's Progress table lists each one and its state.
 - **SPOKES Design System**: PR 1 (#239) is merged. PR 2, the student sweep, starts on a new branch from `main`.
 - **Cron re-registration**: #187 (F1) is merged. The F1 owner-step record is in `docs/decisions/closed-items.md`.
 - **Blocked on Britt**: the FERPA ruling on cloud fail-open (VQ-R-002 and 003), CareerOneStop credentials, the first per-role local model bake-off, and retention durations.
