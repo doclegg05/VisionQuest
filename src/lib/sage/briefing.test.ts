@@ -109,6 +109,8 @@ function primeHappyMocks() {
     id: "student-a",
     isActive: true,
     role: "student",
+    // FS14: an approved student; a locked one gets no briefing.
+    orientationApprovedAt: new Date("2026-11-30T00:00:00Z"),
   }));
   panelFindUnique.mock.mockImplementation(async () => null);
   panelUpsert.mock.mockImplementation(async () => ({ id: "panel-1" }));
@@ -192,6 +194,28 @@ describe("runDailyBriefing", () => {
       4000,
       "the bundle must be sliced to 4000 before sanitizeForPrompt sees it",
     );
+  });
+
+  it("FS14: briefs no student whose orientation is not approved, before any panel or AI call", async () => {
+    for (const orientationApprovedAt of [null, undefined]) {
+      studentFindUnique.mock.mockImplementation(async () => ({
+        id: "student-a",
+        isActive: true,
+        role: "student",
+        orientationApprovedAt,
+      }));
+      await briefing.runDailyBriefing("student-a");
+    }
+    assert.equal(panelFindUnique.mock.callCount(), 0);
+    assert.equal(panelUpsert.mock.callCount(), 0);
+    assert.equal(logSageActionMock.mock.callCount(), 0);
+  });
+
+  it("FS14: reads the approval in the same student read, adding no query", async () => {
+    await briefing.runDailyBriefing("student-a");
+    assert.equal(studentFindUnique.mock.callCount(), 1);
+    const args = studentFindUnique.mock.calls[0].arguments[0] as { select: Record<string, boolean> };
+    assert.equal(args.select.orientationApprovedAt, true);
   });
 
   it("no-ops when SAGE_AUTOPILOT_ENABLED is not 'true'", async () => {

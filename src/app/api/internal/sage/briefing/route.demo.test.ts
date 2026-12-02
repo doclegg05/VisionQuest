@@ -6,20 +6,32 @@ import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 // fake table below applies the `where` the route sends, so a sweep that
 // forgets the filter enqueues a job for a demo student and the test sees it.
 
-type FakeStudent = { id: string; role: string; isActive: boolean; demoAccount: string | null };
+type FakeStudent = {
+  id: string;
+  role: string;
+  isActive: boolean;
+  demoAccount: string | null;
+  orientationApprovedAt: Date | null;
+};
 
+// FS14: every row is approved, so this file still tests the demo rule alone.
+const APPROVED = new Date("2026-11-30T00:00:00Z");
 const TABLE: FakeStudent[] = [
-  { id: "real-1", role: "student", isActive: true, demoAccount: null },
-  { id: "demo-1", role: "student", isActive: true, demoAccount: "student" },
-  { id: "real-2", role: "student", isActive: true, demoAccount: null },
-  { id: "demo-2", role: "student", isActive: true, demoAccount: "student" },
+  { id: "real-1", role: "student", isActive: true, demoAccount: null, orientationApprovedAt: APPROVED },
+  { id: "demo-1", role: "student", isActive: true, demoAccount: "student", orientationApprovedAt: APPROVED },
+  { id: "real-2", role: "student", isActive: true, demoAccount: null, orientationApprovedAt: APPROVED },
+  { id: "demo-2", role: "student", isActive: true, demoAccount: "student", orientationApprovedAt: APPROVED },
 ];
+
+/** Equality, and Prisma's `{ not: x }`. */
+function matches(have: unknown, wanted: unknown): boolean {
+  if (wanted && typeof wanted === "object" && "not" in wanted) return have !== (wanted as { not: unknown }).not;
+  return have === wanted;
+}
 
 const findManyMock = mock.fn(async (args: { where: Record<string, unknown> }) =>
   TABLE.filter((row) =>
-    Object.entries(args.where).every(
-      ([key, wanted]) => row[key as keyof FakeStudent] === wanted,
-    ),
+    Object.entries(args.where).every(([key, wanted]) => matches(row[key as keyof FakeStudent], wanted)),
   ).map(({ id }) => ({ id })),
 );
 mock.module("@/lib/db", {

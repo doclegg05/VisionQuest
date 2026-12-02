@@ -128,6 +128,9 @@ function keyIsWrite(node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment
   if (keys.some((key) => WRITE_KEYS.has(key))) return true;
   if (ts.isPropertyAssignment(node) && node.initializer.kind === ts.SyntaxKind.TrueKeyword) return false;
   if (keys.length > 0 && READ_KEYS.has(keys[0])) return false;
+  // Anything under a `where` with no write key above it only filters, a
+  // relation filter included: `where: { student: { orientationApprovedAt: ... } }`.
+  if (keys.includes("where")) return false;
   const passedOn =
     PASS_ON_SITES.has(fileName) &&
     ts.isPropertyAssignment(node) &&
@@ -249,6 +252,7 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["a select constant", `const SELECT = { id: true, ${COLUMN}: true } as const;`],
       ["a where filter", `prisma.student.count({ where: { ${COLUMN}: { not: null } } });`],
       ["a nested where", `prisma.student.findMany({ where: { OR: [{ ${COLUMN}: null }] } });`],
+      ["a relation filter in a where", `prisma.enrollment.findMany({ where: { student: { role: "student", ${COLUMN}: { not: null } } } });`],
       ["a property read", `const approved = row.${COLUMN} !== null;`],
       ["an element read", `const approved = row["${COLUMN}"] !== null;`],
     ];
@@ -260,6 +264,7 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["an update's data", `prisma.student.update({ where: { id }, data: { ${COLUMN}: new Date() } });`, "object key"],
       ["a create's data", `prisma.student.create({ data: { id, ${COLUMN}: new Date() } });`, "object key"],
       ["an upsert", `prisma.student.upsert({ where: { id }, create: { ${COLUMN}: now }, update: {} });`, "object key"],
+      ["a nested create under a where", `prisma.x.update({ where: { id }, data: { student: { update: { ${COLUMN}: now } } } });`, "object key"],
       ["a shorthand key", `const ${COLUMN} = new Date(); prisma.student.update({ where: { id }, data: { ${COLUMN} } });`, "object key"],
       ["a loose object", `const patch = { ${COLUMN}: new Date() };`, "object key"],
       ["a read value put into data", `prisma.student.update({ where: { id }, data: { ${COLUMN}: other.${COLUMN} } });`, "object key"],

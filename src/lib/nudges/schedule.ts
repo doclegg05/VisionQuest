@@ -954,7 +954,9 @@ async function planWeeklyJobsNudges(
     where: {
       status: "active",
       ...(scopedClassIds !== null ? { classId: { in: scopedClassIds } } : {}),
-      student: { role: "student", isActive: true },
+      // FS14: the text sends the student to the Career page, which stays
+      // closed until an instructor approves their orientation (FS10).
+      student: { role: "student", isActive: true, orientationApprovedAt: { not: null } },
     },
     // Ordered, because an unordered `take` makes WHICH students get the text a
     // property of the planner. Deduped BEFORE the cap, because a student in

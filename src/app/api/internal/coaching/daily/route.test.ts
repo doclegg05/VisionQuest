@@ -164,3 +164,63 @@ describe("GET /api/internal/coaching/daily", () => {
     }
   });
 });
+
+// FS14: the daily prompt sends a student to Sage (/chat), which the FS10 lock
+// closes, so a student whose orientation is not approved gets none. The roster
+// stub applies the route's own `where`, so the filter itself is under test.
+describe("GET /api/internal/coaching/daily and the orientation lock (FS14)", () => {
+  interface RosterRow {
+    id: string;
+    role: string;
+    isActive: boolean;
+    orientationApprovedAt: Date | null;
+  }
+  const ROSTER: RosterRow[] = [
+    { id: "approved", role: "student", isActive: true, orientationApprovedAt: new Date("2026-11-30") },
+    { id: "locked", role: "student", isActive: true, orientationApprovedAt: null },
+    { id: "teacher", role: "teacher", isActive: true, orientationApprovedAt: null },
+  ];
+
+  /** The parts of a Prisma `where` this roster read uses: equality and `{ not: null }`. */
+  function matches(row: RosterRow, where: Record<string, unknown>): boolean {
+    return Object.entries(where).every(([key, want]) => {
+      const have = row[key as keyof RosterRow];
+      if (want && typeof want === "object" && "not" in want) return have !== (want as { not: unknown }).not;
+      return have === want;
+    });
+  }
+
+  beforeEach(() => {
+    process.env.CRON_SECRET = "test-cron-secret";
+    sendMultiChannelNotificationMock.mock.resetCalls();
+    findManyMock.mock.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      ROSTER.filter((row) => matches(row, where)).map(({ id }) => ({ id })),
+    );
+    getOrCreateCoachingArcMock.mock.mockImplementation(async () => ({ status: "active", weekNumber: 1, startedAt: new Date() }));
+    gatherDailyPromptContextMock.mock.mockImplementation(async () => ({ displayName: "Sam" }));
+    sendMultiChannelNotificationMock.mock.mockImplementation(async () => ({ inApp: true, email: false, sms: false }));
+  });
+  afterEach(() => {
+    delete process.env.CRON_SECRET;
+  });
+
+  it("sends no prompt to a student whose orientation is not approved", async () => {
+    const res = await route.GET(request("Bearer test-cron-secret"));
+    assert.equal(res.status, 200);
+    const sentTo = sendMultiChannelNotificationMock.mock.calls.map((call: any) => call.arguments[0]);
+    assert.ok(!sentTo.includes("locked"), "the locked student got a prompt");
+  });
+
+  it("sends an approved student the same prompt as before", async () => {
+    const res = await route.GET(request("Bearer test-cron-secret"));
+    assert.deepEqual(await res.json(), { sent: 1, total: 1 });
+    const calls = sendMultiChannelNotificationMock.mock.calls.map((call: any) => call.arguments);
+    assert.deepEqual(calls, [["approved", { type: "sage_daily_prompt", title: "Today", body: "One small step." }, 20]]);
+  });
+
+  it("still never prompts staff: the roster is students only, as before", async () => {
+    await route.GET(request("Bearer test-cron-secret"));
+    const sentTo = sendMultiChannelNotificationMock.mock.calls.map((call: any) => call.arguments[0]);
+    assert.ok(!sentTo.includes("teacher"));
+  });
+});

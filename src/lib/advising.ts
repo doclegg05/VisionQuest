@@ -205,6 +205,8 @@ export async function syncStudentAlerts(
         studentName: studentSignals.displayName,
         studentLabel: studentSignals.studentId,
         studentEmail: studentSignals.email,
+        // FS14: a locked student is sent only the nudges about orientation.
+        orientationApproved: studentSignals.orientationApprovedAt instanceof Date,
         alerts: desiredAlerts,
         evidenceEntries: goalEvidenceEntries,
         reviewQueue: goalReviewItems,

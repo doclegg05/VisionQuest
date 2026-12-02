@@ -170,6 +170,7 @@ async function runSync(): Promise<void> {
     studentName: "Jane Doe",
     studentLabel: "S-001",
     studentEmail: null,
+    orientationApproved: true,
     alerts: [],
     evidenceEntries: [],
     reviewQueue: [],

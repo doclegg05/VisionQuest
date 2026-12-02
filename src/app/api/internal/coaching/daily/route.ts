@@ -51,7 +51,8 @@ async function sendDailyPromptForStudent(studentId: string) {
 /**
  * GET /api/internal/coaching/daily
  *
- * Cron endpoint — sends a personalized daily coaching prompt to every active student.
+ * Cron endpoint — sends a personalized daily coaching prompt to every active
+ * student whose orientation is approved.
  * Runs once per day at 8 AM ET (13:00 UTC) via Render cron.
  *
  * Auth: Bearer CRON_SECRET. The request carries no session, so the
@@ -63,8 +64,11 @@ export async function GET(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // FS14: the prompt sends the student to Sage, which stays closed until an
+  // instructor approves their orientation (FS10), so only approved students
+  // are on the roster. Same query, one more condition.
   const students = await prisma.student.findMany({
-    where: { role: "student", isActive: true },
+    where: { role: "student", isActive: true, orientationApprovedAt: { not: null } },
     select: { id: true },
   });
 

@@ -37,9 +37,11 @@ async function handle(req: Request): Promise<NextResponse> {
   }
 
   // demoAccount: null leaves out cohort demo students. They are made up and
-  // numerous, and each briefing is a paid AI job.
+  // numerous, and each briefing is a paid AI job. FS14: a briefing is a home
+  // panel from Sage, and both stay closed until an instructor approves the
+  // student's orientation (FS10), so only approved students are on the roster.
   const students = await prisma.student.findMany({
-    where: { role: "student", isActive: true, demoAccount: null },
+    where: { role: "student", isActive: true, demoAccount: null, orientationApprovedAt: { not: null } },
     select: { id: true },
     orderBy: { createdAt: "asc" },
   });

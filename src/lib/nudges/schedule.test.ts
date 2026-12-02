@@ -105,9 +105,12 @@ const prismaAdmin = {
       // would. A mock that took first and filtered after would make the
       // scope-intersection case pass with the intersection removed.
       const scoped: string[] | undefined = where?.classId?.in;
-      const rows = scoped
-        ? state.enrollments.filter((row: any) => scoped.includes(row.classId))
-        : state.enrollments;
+      // FS14: honours the student filter too. A row with no `approved` flag is
+      // an approved student, as every case before FS14 assumed.
+      const wantsApproved = where?.student?.orientationApprovedAt?.not === null;
+      const rows = state.enrollments
+        .filter((row: any) => !scoped || scoped.includes(row.classId))
+        .filter((row: any) => !wantsApproved || row.approved !== false);
       return typeof take === "number" ? rows.slice(0, take) : rows;
     }),
   },
@@ -593,6 +596,43 @@ describe('"got an interview?" after a self-directed apply', () => {
     ];
     const result = await runNudges({ now: NOW });
     assert.equal(result.textsPlanned, 0);
+  });
+});
+
+// FS14: "Reply Y to see them on your Career page" sends the student to a page
+// the FS10 lock closes, so a student whose orientation is not approved gets no
+// weekly text. The texts about a real employer event stay (see the sender list).
+describe("the weekly jobs nudge and the orientation lock (FS14)", () => {
+  it("texts no student whose orientation is not approved, and an approved one exactly as before", async () => {
+    state.leads = [{ id: "lead_new" }];
+    state.enrollments = [
+      { studentId: "stu_ok", classId: "class_1", approved: true },
+      { studentId: "stu_locked", classId: "class_1", approved: false },
+    ];
+    state.rankedFits = [{ lead: { id: "lead_new" }, fit: { score: 80 } }];
+
+    const result = await runNudges({ now: MONDAY });
+    assert.equal(result.weeklySlot, true);
+    assert.deepEqual(state.sent.map((call: any) => call.studentId), ["stu_ok"]);
+    const [call] = state.sent as any[];
+    assert.equal(call.templateKey, "weekly_jobs");
+    assert.equal(call.expectsReply, "weekly_jobs");
+    assert.match(call.body, /^SPOKES: 1 new job near you this week\. Reply Y to see them on your Career page\./);
+  });
+
+  it("asks the roster query for approved students only, in the same query", async () => {
+    state.leads = [{ id: "lead_new" }];
+    state.enrollments = [{ studentId: "stu_ok", classId: "class_1" }];
+    state.rankedFits = [{ lead: { id: "lead_new" }, fit: { score: 80 } }];
+    await runNudges({ now: MONDAY });
+    const weeklyCall = prismaAdmin.studentClassEnrollment.findMany.mock.calls.find(
+      (c: any) => c.arguments[0]?.take !== undefined,
+    );
+    assert.deepEqual(weeklyCall?.arguments[0].where.student, {
+      role: "student",
+      isActive: true,
+      orientationApprovedAt: { not: null },
+    });
   });
 });
 

@@ -21,12 +21,14 @@ import {
 
 type TeacherNudgeSpec = ReturnType<typeof buildTeacherInterventionNotifications>[number];
 import type { AlertDescriptor } from "./advising-alerts";
+import { OPEN_STUDENT_PAGES } from "./orientation-gate";
 
 export async function syncInterventionNotifications({
   studentId,
   studentName,
   studentLabel,
   studentEmail,
+  orientationApproved,
   alerts,
   evidenceEntries,
   reviewQueue,
@@ -36,6 +38,12 @@ export async function syncInterventionNotifications({
   studentName: string;
   studentLabel: string;
   studentEmail: string | null;
+  /**
+   * FS14: whether an instructor has approved the student's orientation. While
+   * it is not, the student is sent only the nudges that link to a page the
+   * FS10 lock leaves open. Teacher nudges are never filtered.
+   */
+  orientationApproved: boolean;
   alerts: AlertDescriptor[];
   evidenceEntries: ReturnType<typeof buildGoalEvidenceEntries>;
   reviewQueue: ReturnType<typeof buildGoalReviewQueue>;
@@ -45,7 +53,7 @@ export async function syncInterventionNotifications({
     alerts,
     evidenceEntries,
     now,
-  });
+  }).filter((spec) => orientationApproved || OPEN_STUDENT_PAGES.includes(studentInterventionHref(spec.type)));
 
   await Promise.allSettled(
     studentSpecs.map((spec) =>
