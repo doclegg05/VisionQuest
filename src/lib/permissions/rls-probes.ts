@@ -125,6 +125,8 @@ function rlsGrantAllows(grant: RlsGrant, actor: Actor, row: ProbeRow): boolean {
       return row.ledger === "student-actor" && isSelf(actor, row);
     case "staff-ledger":
       return row.ledger === "staff-untargeted";
+    case "active-row":
+      return row.status === "active";
     default:
       return grantAllows(grant, actor, row.resource);
   }
@@ -204,6 +206,10 @@ export async function seedWorld(db: PrismaClient, suffix: string): Promise<World
     data: [
       { classId: classIn, studentId: users.studentIn, status: "active" },
       { classId: classOut, studentId: users.studentOut, status: "active" },
+      // Staff enrolled in the OUTSIDE class, so their own enrollment rows exercise the SELF
+      // grant without making them managed students of any actor (only teacherOut teaches it).
+      { classId: classOut, studentId: users.teacher, status: "active" },
+      { classId: classOut, studentId: users.coordinator, status: "active" },
     ],
   });
   return { regionIn, regionOut, classIn, classOut, users };

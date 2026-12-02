@@ -40,6 +40,8 @@ async function seedRegionInstructors({ db, world }: ProbeContext): Promise<Probe
     data: [
       { regionId: world.regionIn, instructorId: world.users.teacher },
       { regionId: world.regionOut, instructorId: world.users.teacherOut },
+      // The coordinator in the OUTSIDE region, so only the SELF grant reaches the row.
+      { regionId: world.regionOut, instructorId: world.users.coordinator },
     ],
     skipDuplicates: true,
   });
@@ -47,7 +49,7 @@ async function seedRegionInstructors({ db, world }: ProbeContext): Promise<Probe
     ...personRow(world, `${regionId}|${world.users[owner]}`, owner),
     resource: { shape: "person", type: "studentWork", subjectId: world.users[owner], classIds: [], regionIds: [regionId] },
   });
-  return [row("teacher", world.regionIn), row("teacherOut", world.regionOut)];
+  return [row("teacher", world.regionIn), row("teacherOut", world.regionOut), row("coordinator", world.regionOut)];
 }
 
 async function seedGrantGoals({ db, world }: ProbeContext): Promise<ProbeRow[]> {
@@ -157,10 +159,17 @@ export const CORE_PROBES = {
   enrollment: {
     seed: async ({ db, world }) => {
       const rows = await db.studentClassEnrollment.findMany({
-        where: { studentId: { in: [world.users.studentIn, world.users.studentOut] } },
+        where: { studentId: { in: [world.users.studentIn, world.users.studentOut, world.users.teacher, world.users.coordinator] } },
         select: { id: true, studentId: true },
       });
-      return rows.map((row) => personRow(world, row.id, row.studentId === world.users.studentIn ? "studentIn" : "studentOut"));
+      const staff = new Map<string, OwnerKey>([[world.users.teacher, "teacher"], [world.users.coordinator, "coordinator"]]);
+      return rows.map((row): ProbeRow => {
+        const staffOwner = staff.get(row.studentId);
+        if (!staffOwner) return personRow(world, row.id, row.studentId === world.users.studentIn ? "studentIn" : "studentOut");
+        // A staff enrollment sits in the outside class and region.
+        const base = personRow(world, row.id, staffOwner);
+        return { ...base, resource: { shape: "person", type: "studentWork", subjectId: world.users[staffOwner], classIds: [world.classOut], regionIds: [world.regionOut] } };
+      });
     },
     read: (tx, ids) => tx.studentClassEnrollment.findMany(byIds(ids)),
   },

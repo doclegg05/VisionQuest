@@ -53,7 +53,7 @@ const EXPECTED_CASES =
   ROLES.length * (SHAPE_NAMES.length + UPDATE_SHAPES.length + INSERT_SHAPES.length + DELETE_SHAPES.length) + 1;
 
 /** The --min the CI step "Run permission table RLS agreement test" holds. Change both together. */
-const CI_MIN = 271;
+const CI_MIN = 295;
 
 type Outcome = "done" | "skipped" | "refused";
 

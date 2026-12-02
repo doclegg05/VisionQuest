@@ -25,7 +25,7 @@ A program generates this page from the rules in the code, and a test fails if th
 | Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | Own, read only | My classes, read only | My region, read only | All, read only | All, read only | None |
 | A student's uploaded files | Own | My classes and their own; changes: Their own only; download: My classes | Their own only | Their own only | All; changes: Their own only; download: All | Their own only |
 | A student's forms, signatures and consents | Own | My classes | None | None | All | None |
-| A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status | Own, read only | My classes, read only | None to see; download: My region | None to see; download: All | All, read only | None |
+| A student's signed intake packet: name, date of birth, home address, phone, email, emergency contact, gender, race, ethnicity, household, language, education, TANF case number, signature and the internet address it was signed from | Own, read only | My classes, read only | None to see; download: My region | None to see; download: All | All, read only | None |
 | A student's SPOKES record: referral, background, checklists, job follow-up | None | My classes | None | None | All | None |
 | A student's resume, cover letters, job applications and saved jobs | Own | My classes and their own; changes: Their own only; download: My classes | Their own only | Their own only | All; changes: Their own only; download: All | Their own only |
 | A student's introductions to employers | Own | My classes | None | None | All | None |
@@ -58,11 +58,11 @@ A program generates this page from the rules in the code, and a test fails if th
 ## Things the code does today that you may not expect
 
 - An instructor can get the whole of a student's chats with Sage today. Downloading the student's archive gives every chat in full, and the AI Review page shows up to 8,000 letters of a chat. Your 2026-07-20 decision says instructors get no access to chats. Each download is logged.
-- Regional and program coordinators can download the intake packets of every active student they oversee. Each packet carries the student's date of birth, home address, phone, email, emergency contact and TANF status. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.
+- Regional coordinators can download the signed intake packets of every active student in their region, and program coordinators of every active student in the state, including applicants not yet in a class. A packet shows the student's full legal name and preferred name, date of birth, home address, county and ZIP code, phone and email, emergency contact and phone, gender, race, ethnicity, household, primary language, highest education, TANF or other assistance status with the case number, the drawn signature, and the time and internet address it was signed from. The download also lists, by name and login ID, every student with no packet on file. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.
 - Regional coordinators cannot see or set grant targets. The screen exists, but the database refuses them, so only an administrator can use it. This goes against your decision that regional coordinators edit grant targets.
 - Program Setup shows instructors the orientation steps and the SPOKES checklists as if they could edit them, but only an administrator's changes save.
 - Any instructor can change program-wide settings that every class sees: career events, career pathways, job openings, form templates, employers and which documents Sage reads.
-- Regional and program coordinators cannot open a student's record in the app. They see each student's name with goal, orientation and alert counts for their region, and they can download the intake packets described above.
+- Regional and program coordinators cannot open a student's record in the app. They see each student's name with goal, orientation and alert counts, regional coordinators for their region and program coordinators for the whole state, and they can download the intake packets described above.
 - Coordinators cannot open the staff guides. Instructors and coordinators cannot open documents marked for students only, so they cannot see exactly what a student sees.
 - Only an administrator can download form answers as a spreadsheet.
 - Only an administrator can move a student from one class to another.
@@ -71,7 +71,7 @@ A program generates this page from the rules in the code, and a test fails if th
 - Any instructor can send the reminder emails for every appointment in the program, not only their own students'.
 - Program coordinators cannot see referrals waiting for a class, though your decision R16 says they should.
 - Coordinators can ask Sage which students in their region need attention most. Sage answers with names and counts of open alerts, never what the alerts say.
-- Anyone who holds the administrator key can turn any active instructor into an administrator by typing that instructor's email. No password is asked for.
+- Anyone who holds the administrator key can turn any active instructor into an administrator by typing that instructor's email. The instructor's password is not needed, the instructor is signed out everywhere and is not told, and the record of who did it shows only an internet address.
 
 ## Access that does not depend on a role
 
@@ -81,7 +81,7 @@ A program generates this page from the rules in the code, and a test fails if th
 | An employer's page about a shared student | The student's packet and resume, without contact details, and buttons to reply. | A secret link sent to that employer, which stops working when it expires or once the employer has answered. |
 | Checking that a document is real | Whether a document VisionQuest issued is genuine. It shows nothing about the person. | A token in the QR code printed on the document. |
 | Accepting a staff invite | The invited role and region. | A single-use link valid for 14 days, plus a 6-digit emailed code unless an administrator made a link-only invite. |
-| Making a staff account with the shared staff key | Anyone who holds the instructor key can create an instructor account. Anyone who holds the administrator key can create an administrator account, or turn any active instructor into an administrator by giving that instructor's email, with no password. | Two secret keys, and three limits per 15 minutes: 5 tries from one internet address; 20 tries in total from everyone, right or wrong; and 5 uses of any one key, correct uses included. |
+| Making a staff account with the shared staff key | Anyone who holds the instructor key can create an instructor account, and anyone who holds the administrator key an administrator account. The email is never checked, and the new account is signed in at once, before it has a second sign-in step. The record of the sign-up names the new account itself, so the only trace of who held the key is an internet address. With the administrator key and the exact email of an active instructor, it instead makes that instructor an administrator: the instructor's password is not needed, the instructor is signed out everywhere and is not told, and the record of it is written afterwards and may be missing. | Two secret keys, and three limits per 15 minutes: 5 tries from one internet address; 20 tries in total from everyone, right or wrong; and 5 uses of any one key, correct uses included. Because the 20 is shared, anyone with no account can close staff sign-up for everyone for 15 minutes. |
 | The public intake form | Creates an applicant's records from what they type. It hands back no account and no session. | A limit on how often one internet address can send it. |
 | Signing in and getting back into an account | Password sign-in, the forgotten-password and security-question resets, and Google sign-in. | The password, the security answers or the Google account, with limits on repeated tries. |
 | The health check | Whether the app, the database and Sage are up. It shows nothing about any person. | Nothing: anyone can ask. |
@@ -93,7 +93,7 @@ Some code reads the database with a special account that skips the database's ow
 - **Signing in, password reset, sign-in codes and session checks** (16 files). Each reads only the account signing in, found by its own login.
 - **Staff accounts, invites, region placement and promotion** (10 files). The code checks who may invite or place whom, and in which region, first. The database does not check it again.
 - **An instructor resetting a student's password** (1 file). Only after checking the student is in one of the instructor's classes.
-- **Coordinator views: the follow-up list, signed form packets, form rollups** (4 files). Each lookup is limited to the coordinator's own regions.
+- **Coordinator views: the follow-up list, signed form packets, form rollups** (4 files). Each lookup is limited to a regional coordinator's own regions; a program coordinator's reaches the whole state.
 - **Offboarding a student** (1 file). Administrators only.
 - **Crisis alerts, alert recipients and notifications to staff** (8 files). Finds the student's assigned instructors; sends a category, never chat text.
 - **Scheduled and background work: coaching, daily briefing, memory, alert sweeps, nudges, wagers, job boards** (27 files). Runs without a person signed in. Each job works on one student at a time or on program-wide data.
@@ -134,10 +134,10 @@ These system tables are left out of the table on purpose:
 The table has 210 pairs of a kind of record and an action. Each rests on one or more of three proofs:
 
 - Agreement tests run the same checks those routes call, with a fake database, and compare each answer with the table for every role. They run the real archive and packet downloads with storage, logging and the packet lookup faked, the real case-note change and removal, and the real staff-invite code. They cover 67 of 210 (32%) pairs.
-- The database test checks the database's own rules against a written model of them kept in the code, table by table. It runs only in CI, on a test database. A separate test compares that model with this table and names a reason for every place they differ. It covers 86 of 210 (41%) pairs. 19 of the database tables behind this table are not probed by it.
-- Every other cell was set by reading the routes. That leaves 95 of 210 (45%) pairs resting on reading alone.
+- The database test checks the database's own rules against a written model of them kept in the code, table by table. It runs only in CI, on a test database. A separate test compares that model with this table and names a reason for every place they differ. It covers 90 of 210 (43%) pairs. 18 of the database tables behind this table are not probed by it.
+- Every other cell was set by reading the routes. That leaves 91 of 210 (43%) pairs resting on reading alone.
 
-Together, 115 of 210 (55%) pairs rest on at least one test, 38 of them on both.
+Together, 119 of 210 (57%) pairs rest on at least one test, 38 of them on both.
 
 ## Full detail
 
@@ -211,7 +211,7 @@ Download means a spreadsheet, a report, a packet of files or a student's archive
 | Confirm | None | My classes | None | None | All | None |
 | Download | None | My classes | None | None | All | None |
 
-### A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status
+### A student's signed intake packet: name, date of birth, home address, phone, email, emergency contact, gender, race, ethnicity, household, language, education, TANF case number, signature and the internet address it was signed from
 
 | Action | Student | Instructor | Regional coordinator | Program coordinator | Admin | Career Development Consultant |
 | --- | --- | --- | --- | --- | --- | --- |

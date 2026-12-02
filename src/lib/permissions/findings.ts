@@ -10,6 +10,7 @@
 export const FINDING_IDS = [
   "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
   "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25", "P26",
+  "P27", "P28", "P29", "P30", "P31", "P32", "P33", "P34",
 ] as const;
 export type FindingId = (typeof FINDING_IDS)[number];
 
@@ -43,9 +44,9 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/teacher/classes/export-packets/route.ts; src/lib/teacher/cohort-packets.ts; src/lib/intake/pdf-stamped-packet.ts",
     symbol: "export-packets GET; listCohortPacketStudents",
     today:
-      "The route admits teacher, coordinator, program_coordinator and admin by its own role list, scopes by listManagedStudentIds, and reads each student's newest intake packet through the admin client on purpose (RLS hides FileUpload from tree readers). The packets are the orientation-intake and student-intake PDFs: date of birth, home address, phone, email, emergency contact and phone, and TANF status. So a regional coordinator downloads these in bulk for every active student in their region, and a program coordinator for the state. The route gives the PDF and the first and last name used for the file name, nothing else: the table records it as its own record type, the intake packet. This sits against decision R10 (coordinators do not read alert text or upload summaries, because they can carry sensitive content). The owner accepted this export for the demo and single-site pilot on 2026-10-26 (docs/decisions/engineering-log.md), a decision about its in-memory size and missing rate limit, not about who receives it.",
+      "The route admits teacher, coordinator, program_coordinator and admin by its own role list and scopes by listManagedStudentIds over active accounts: a regional coordinator's region, and for a program coordinator every active student in the state, applicants not yet in a class included. Students, their names and their submissions come through the RLS client; only the lookup of each newest packet file goes through the admin client, because RLS hides FileUpload from tree readers. The zip holds each packet PDF, named by first and last name, and MISSING_PACKETS.txt, which lists the display name and login ID of every in-scope student with no packet. A packet prints the full legal name and preferred name, date of birth, home address, county and ZIP code, phone and email, emergency contact and phone, gender, race, ethnicity, household, primary language, highest education, TANF or other assistance status with the case number, the drawn signature, and the time and internet address it was signed from. Each export writes one audit row with counts only. This sits against decision R10 (coordinators do not read alert text or upload summaries, because they can carry sensitive content). The owner accepted this export for the demo and single-site pilot on 2026-10-26 (docs/decisions/engineering-log.md), a decision about its in-memory size and missing rate limit, not about who receives it.",
     plainWords:
-      "Regional and program coordinators can download the intake packets of every active student they oversee. Each packet carries the student's date of birth, home address, phone, email, emergency contact and TANF status. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.",
+      "Regional coordinators can download the signed intake packets of every active student in their region, and program coordinators of every active student in the state, including applicants not yet in a class. A packet shows the student's full legal name and preferred name, date of birth, home address, county and ZIP code, phone and email, emergency contact and phone, gender, race, ethnicity, household, primary language, highest education, TANF or other assistance status with the case number, the drawn signature, and the time and internet address it was signed from. The download also lists, by name and login ID, every student with no packet on file. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.",
   },
   {
     id: "P2",
@@ -85,7 +86,7 @@ export const FINDINGS: readonly Finding[] = [
     today:
       "isStaffRole is teacher or admin, so every withTeacherAuth route refuses both coordinator roles. Coordinators get, by student name, goal and orientation counts through the class drilldown, and the signed form packets of their region's students through export-packets (admin client, scoped by listManagedStudentIds). Row-level security maps coordinators to the teacher role and would let them read their region's goals, student rows, case notes, form submissions, SPOKES records, job-search records, notification settings (phone numbers) and model-call logs, and every consent record (P19).",
     plainWords:
-      "Regional and program coordinators cannot open a student's record in the app. They see each student's name with goal, orientation and alert counts for their region, and they can download the intake packets described above.",
+      "Regional and program coordinators cannot open a student's record in the app. They see each student's name with goal, orientation and alert counts, regional coordinators for their region and program coordinators for the whole state, and they can download the intake packets described above.",
   },
   {
     id: "P6",
@@ -230,7 +231,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "prisma/migrations (tables whose RLS lets a person reach rows no route serves them)",
     symbol: "owner and admin branches",
     today:
-      "Several tables let the database answer yes where no route asks: a cdc, or a coordinator on tables whose tree-reader block exempts their own rows, can read rows they own in chat, mood, memory and alert tables; an instructor can read their own region-assignment rows; staff can read their own security answers. Each is listed per table in rls-model.ts. None reaches another person's records.",
+      "Most student tables let the database answer yes where no route asks, on the actor's own rows only. On forms, consents, intake packets, SPOKES records, appointments, alerts, enrollments, chat lists, Sage notes, the Sage ledger and Sage memories, any account may read, add and change rows that name itself as the student, staff accounts included, though no staff account has such rows today; an instructor may change their own open appointment times and read their own region-assignment rows; staff can read their own security answers. The rule in rls-compare.ts files exactly these: a read, add or change where the database adds only the actor's own rows. Own-row deletes, own sign-in secrets, chats, mood check-ins and account rows are filed by hand (P27 to P31). None reaches another person's records.",
     plainWords: null,
   },
   {
@@ -239,7 +240,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "prisma/migrations (teacher and admin branches of the student-scoped policies)",
     symbol: "*_access policies",
     today:
-      "The database is a coarser backstop than the routes. On most student tables the teacher role may read, insert, change and delete a managed student's rows, and admin any row, where no route does: chats and messages, mood entries, files, alerts, failed extractions, job-search records, notification settings, class job boards. The outbound message queue (BackgroundJob) is admin-only at the database and read by no route. An instructor named as the advisor on an appointment reads and changes it at the database even for a student outside their classes, where the routes ask for the class. On program tables any instructor may change any learning link, document or archived event at the database layer, where routes limit links to their creator and filter archived rows. Each gap is listed per record type and role in rls-model.ts.",
+      "The database is a coarser backstop than the routes. On most student tables the teacher role may read, add, change and delete a managed student's rows, and admin any row, where no route does: chats and messages, mood entries, files, alerts, failed extractions, job-search records, notification settings, class job boards. The outbound message queue (BackgroundJob) is admin-only at the database and read by no route. An instructor named as the advisor on an appointment reads and changes it at the database even for a student outside their classes, where the routes ask for the class. On program tables any instructor may change any learning link, document or archived event at the database layer, where routes limit links to their creator and filter archived rows. The rule in rls-compare.ts files a read, add or change that adds only the teacher role's own or class rows, or (admin) all rows; deletes, writes to accounts and the sensitive record types are filed by hand (P27 to P32). Each gap is listed per record type and role in rls-model.ts.",
     plainWords: null,
   },
   {
@@ -258,7 +259,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/lib/permissions/records.ts; prisma/migrations",
     symbol: "record types that group tables",
     today:
-      "A record type groups tables a person thinks of together, but the database answers table by table. Where a route writes one table of a group (a Sage note, a dismissed panel) the database may refuse the same action on another table of the group (the Sage action ledger has no delete policy). The database also adds conditions the table does not model: a student inserts a connection only as proposed, and changes it only before hired. Each such entry is pinned in rls-disagreements.json.",
+      "A record type groups tables a person thinks of together, but the database answers table by table. Where a route writes one table of a group (a Sage note, a dismissed panel) the database may refuse the same action on another table of the group (the Sage action ledger has no delete policy). The database also adds conditions the table does not model: a student inserts a connection only as proposed, and changes it only before hired; everyone but admin reads only active open appointment times and their own, where the table says all. Each such entry is pinned in rls-disagreements.json.",
     plainWords: null,
   },
   {
@@ -267,8 +268,80 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/auth/register-teacher/route.ts; src/lib/promote-staff-account.ts",
     symbol: "POST (promotable branch), promoteTeacherToAdmin",
     today:
-      "The administrator key does two things: it creates an administrator account, and, when the email names an active instructor who has not been offboarded, it promotes that instructor to administrator with no password check (the promotable branch). The route limits tries to 5 per IP, 20 in total across everyone, and 5 uses of any one key value, each per 15 minutes, correct uses included.",
+      "With the instructor key the route creates an instructor; with the administrator key, an administrator. It never verifies the email, and signs the new account in at once, before any second factor exists. The creation audit row names the new account itself as the actor, so nothing identifies who held the key beyond the IP address in its metadata. With the administrator key and the exact email of an account whose role is exactly teacher, active and not offboarded, it instead promotes that account to admin: the instructor's password is not needed, every session of that account is signed out, the account is not told, and the audit row is written after the role change, best effort (a failed write is logged, not retried). Limits per 15 minutes: 5 tries per IP, 20 tries in total across everyone (right or wrong), and 5 uses of any one key value (correct uses included). The shared 20 lets anyone, with no account, close staff sign-up for everyone for that window.",
     plainWords:
-      "Anyone who holds the administrator key can turn any active instructor into an administrator by typing that instructor's email. No password is asked for.",
+      "Anyone who holds the administrator key can turn any active instructor into an administrator by typing that instructor's email. The instructor's password is not needed, the instructor is signed out everywhere and is not told, and the record of who did it shows only an internet address.",
+  },
+  {
+    id: "P27",
+    severity: "low",
+    file: "prisma/migrations (student_self_access and its later revisions)",
+    symbol: "Student DELETE policy",
+    today:
+      "At the database layer a student, a cdc and both coordinator roles may delete their own account row, an instructor any managed student's row (and their own), and admin any row. Deleting a Student row cascades to most of that student's records. No route deletes an account: offboarding deactivates it. The database test pins each answer. This is a backstop gap only, reachable through a code bug that deletes a Student row on the RLS client.",
+    plainWords: null,
+  },
+  {
+    id: "P28",
+    severity: "low",
+    file: "prisma/migrations (student_self_access; PasswordResetToken and SecurityQuestionAnswer policies)",
+    symbol: "sign-in secret policies",
+    today:
+      "RLS works on rows, not columns, so wherever a role may read or write a Student row it may read or write that row's password hash and MFA secret too. At the database layer admin reads, inserts and deletes every account's secrets, reset tokens and security answers; an instructor inserts and deletes managed students' account rows; everyone reads and deletes their own reset tokens and security answers. Routes only change secrets (a password reset, an MFA enrolment) and never return them. No route reads, adds or deletes them this way.",
+    plainWords: null,
+  },
+  {
+    id: "P29",
+    severity: "low",
+    file: "prisma/migrations (FOR ALL and DELETE policies on student and program tables)",
+    symbol: "delete branches",
+    today:
+      "The database allows deletes no route makes: an owner deletes their own forms, consents, intake packets, SPOKES rows, notification settings, appointments, enrollments, alerts, Sage notes and Sage memories; the teacher role deletes managed students' rows of the same tables, their files, job-search records and failed extractions, and its classes' rosters and job boards; admin deletes any of them, and any employer, staff guide, staff invite (routes revoke, never delete) and queued message. Open appointment times: admin deletes any slot, where the route lets an advisor delete only their own. Each is pinned in rls-disagreements.json. No route makes these deletes.",
+    plainWords: null,
+  },
+  {
+    id: "P30",
+    severity: "low",
+    file: "prisma/migrations (Conversation and Message policies)",
+    symbol: "message and conversation write branches",
+    today:
+      "At the database layer anyone may change messages in their own chats; the teacher role may add, change and delete messages, and delete whole chats, of managed students, and admin of any student. Routes only append messages to the actor's own chat and delete a chat its owner removes. A rewritten message would change the record a crisis card or an AI Review item was built from. No route rewrites or deletes another person's chat.",
+    plainWords: null,
+  },
+  {
+    id: "P31",
+    severity: "low",
+    file: "prisma/migrations (MoodEntry policies)",
+    symbol: "mood_entry write branches",
+    today:
+      "At the database layer anyone may change and delete their own mood check-ins, the teacher role may add, change and delete managed students' check-ins, and admin anyone's. Routes only let a student add their own and let staff read them. Coordinators and cdc accounts may read and write check-ins of their own, which no route serves. No route changes or deletes a check-in.",
+    plainWords: null,
+  },
+  {
+    id: "P32",
+    severity: "low",
+    file: "prisma/migrations (AuditLog policies)",
+    symbol: "audit_log admin branch",
+    today:
+      "AuditLog's admin-only policy is FOR ALL, so an admin-context session may insert, change and delete audit rows at the database layer. Routes write audit rows through the admin client and never change or delete one. Nothing in the database keeps the log append-only.",
+    plainWords: null,
+  },
+  {
+    id: "P33",
+    severity: "low",
+    file: "prisma/migrations (CareerEvent, Opportunity, FormTemplate read policies)",
+    symbol: "read branches without an active or published filter",
+    today:
+      "Routes show students, coordinators and cdc accounts only the career events, job openings and form templates in use. At the database layer all of them read every career event and job opening, archived ones included, and coordinators also every form template, unpublished ones included. A route that forgot its filter would show archived events and openings to students.",
+    plainWords: null,
+  },
+  {
+    id: "P34",
+    severity: "note",
+    file: "src/lib/permissions/rls-unprobed.ts",
+    symbol: "progressCounts, regionReports",
+    today:
+      "Progress counts and region reports have no table of their own: routes build them from goals, orientation, alerts and classes. The database test cannot check them as a record type, so each role's access to them rests on the agreement tests and on reading the routes. The tables they are built from are probed.",
+    plainWords: null,
   },
 ];

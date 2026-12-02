@@ -50,9 +50,9 @@ export const NON_ROLE_ACCESS: readonly NonRoleAccess[] = [
   {
     what: "Making a staff account with the shared staff key",
     exposes:
-      "Anyone who holds the instructor key can create an instructor account. Anyone who holds the administrator key can create an administrator account, or turn any active instructor into an administrator by giving that instructor's email, with no password.",
+      "Anyone who holds the instructor key can create an instructor account, and anyone who holds the administrator key an administrator account. The email is never checked, and the new account is signed in at once, before it has a second sign-in step. The record of the sign-up names the new account itself, so the only trace of who held the key is an internet address. With the administrator key and the exact email of an active instructor, it instead makes that instructor an administrator: the instructor's password is not needed, the instructor is signed out everywhere and is not told, and the record of it is written afterwards and may be missing.",
     guard:
-      "Two secret keys, and three limits per 15 minutes: 5 tries from one internet address; 20 tries in total from everyone, right or wrong; and 5 uses of any one key, correct uses included.",
+      "Two secret keys, and three limits per 15 minutes: 5 tries from one internet address; 20 tries in total from everyone, right or wrong; and 5 uses of any one key, correct uses included. Because the 20 is shared, anyone with no account can close staff sign-up for everyone for 15 minutes.",
   },
   {
     what: "The public intake form",
@@ -120,7 +120,7 @@ export const ADMIN_CLIENT_GROUPS: readonly AdminClientGroup[] = [
   },
   {
     what: "Coordinator views: the follow-up list, signed form packets, form rollups",
-    limits: "Each lookup is limited to the coordinator's own regions.",
+    limits: "Each lookup is limited to a regional coordinator's own regions; a program coordinator's reaches the whole state.",
     files: ["lib/teacher/dashboard.ts", "lib/teacher/cohort-packets.ts", "lib/forms/region-rollup.ts", "lib/sage/agent/teacher-tools.ts"],
   },
   {

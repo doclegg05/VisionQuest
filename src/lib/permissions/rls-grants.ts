@@ -18,7 +18,9 @@ export type RlsOnlyGrant =
   /** A ledger row a student acted in themselves (sage_operation_read student branch). */
   | { readonly kind: "own-student-actor" }
   /** A ledger row a staff member acted in with no target student (the CASE ... ELSE true branch). */
-  | { readonly kind: "staff-ledger" };
+  | { readonly kind: "staff-ledger" }
+  /** An active row (advisor_availability_read: active = true). */
+  | { readonly kind: "active-row" };
 
 export const STAFF_ROW: RlsOnlyGrant = { kind: "staff-row" };
 export const STAFF_SUBJECT: RlsOnlyGrant = { kind: "staff-subject" };
@@ -28,4 +30,4 @@ export const SELF_IF_PROPOSED: RlsOnlyGrant = { kind: "self-if-proposed" };
 export const SELF_BEFORE_HIRED: RlsOnlyGrant = { kind: "self-before-hired" };
 export const OWN_STUDENT_ACTOR: RlsOnlyGrant = { kind: "own-student-actor" };
 export const STAFF_LEDGER: RlsOnlyGrant = { kind: "staff-ledger" };
-
+export const ACTIVE_ROW: RlsOnlyGrant = { kind: "active-row" };

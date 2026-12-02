@@ -113,5 +113,5 @@ export const RLS_TABLES: { readonly [M in ClassifiedModel]: RlsTableEntry } = {
   FormAssignment: notProbed("Read by admin and the teacher role, and by students for their own or their class's assignments."),
   CertRequirement: notProbed("Through its certification, as the owner-managed tables."),
   CampaignStep: notProbed("Through its campaign, as the owner-managed tables."),
-  AdvisorAvailability: notProbed("Active slots for everyone, the advisor's own slots, or admin."),
+  AdvisorAvailability: shape("advisorAvailability"),
 };

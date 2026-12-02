@@ -5,26 +5,29 @@
  *   node --import tsx scripts/permissions/write-rls-disagreements.ts           # check only
  *   node --import tsx scripts/permissions/write-rls-disagreements.ts --write   # add new entries
  *
- * --write adds new entries with no findings, so a rule (P21, P22) or a person
- * must explain them, and keeps unchanged entries as they are. It refuses, and
- * writes nothing, when any pinned entry's route or database answer changed or
- * an entry vanished: that is exactly the regression the snapshot exists to
- * show. Edit those entries by hand after reviewing the change, then rerun.
+ * --write adds each new entry marked "unreviewed": true, which no rule clears.
+ * A person then replaces the marker with "rule": "P21" or "P22" (the check
+ * confirms the rule really gives that id for the entry) or with "findings".
+ * It keeps unchanged entries as they are, and refuses, writing nothing, when a
+ * pinned entry's route or database answer changed or an entry vanished: that
+ * is exactly the regression the snapshot exists to show. Both modes exit
+ * non-zero while anything is unreviewed or unexplained.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { checkSnapshot, disagreements, mergeForWrite, parseSnapshot } from "../../src/lib/permissions/rls-compare";
+import { checkSnapshot, disagreements, mergeForWrite, parseSnapshot, serializeEntry } from "../../src/lib/permissions/rls-compare";
 
 const target = path.join(process.cwd(), "src", "lib", "permissions", "rls-disagreements.json");
 const pinned = existsSync(target) ? parseSnapshot(JSON.parse(readFileSync(target, "utf8"))) : [];
 const current = disagreements();
 
-if (!process.argv.includes("--write")) {
-  const problems = checkSnapshot(pinned, current);
+function report(problems: readonly string[], total: number): never {
   for (const problem of problems) process.stdout.write(`${problem}\n`);
-  process.stdout.write(`${problems.length} problem(s) in ${pinned.length} pinned entries\n`);
+  process.stdout.write(`${problems.length} problem(s) in ${total} pinned entries\n`);
   process.exit(problems.length > 0 ? 1 : 0);
 }
+
+if (!process.argv.includes("--write")) report(checkSnapshot(pinned, current), pinned.length);
 
 const { next, refused } = mergeForWrite(pinned, current);
 if (refused.length > 0) {
@@ -33,7 +36,6 @@ if (refused.length > 0) {
   process.exit(1);
 }
 
-const lines = next.map(({ findings, ...entry }) => `  ${JSON.stringify(findings.length > 0 ? { ...entry, findings } : entry)}`);
-writeFileSync(target, `[\n${lines.join(",\n")}\n]\n`);
-const unexplained = checkSnapshot(next, current).length;
-process.stdout.write(`wrote ${next.length} entries; ${unexplained} still need a finding\n`);
+writeFileSync(target, `[\n${next.map((entry) => `  ${serializeEntry(entry)}`).join(",\n")}\n]\n`);
+process.stdout.write(`wrote ${next.length} entries\n`);
+report(checkSnapshot(next, current), next.length);

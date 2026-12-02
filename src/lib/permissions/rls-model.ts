@@ -13,46 +13,14 @@
  *   RLS_TABLES and EXPLANATIONS live in rls-tables.ts: which shape answers
  *   for each table, and the finding behind each disagreement.
  */
-import type { ModelName } from "./records";
-import { ADVISOR, EVERY_STUDENT, OWN_STUDENT_ACTOR, SELF_BEFORE_HIRED, SELF_IF_PROPOSED, STAFF_LEDGER, STAFF_ROW, STAFF_SUBJECT, type RlsOnlyGrant } from "./rls-grants";
-import { A, MC, MR, MY_CLASSES, MY_REGION, NONE, P, S, S_MC, SELF, type Grant, type Role } from "./vocabulary";
+import { EVERY_STUDENT, STAFF_ROW, STAFF_SUBJECT } from "./rls-grants";
+import { RELATION_SHAPES } from "./rls-model-relations";
+import { NO_ACCESS, readOnly, same, type RlsShape } from "./rls-model-types";
+import { A, MC, MR, MY_CLASSES, MY_REGION, NONE, P, S, S_MC, SELF } from "./vocabulary";
 
-export type RlsGrant = Grant | RlsOnlyGrant;
-export type RlsCell = readonly RlsGrant[];
+export * from "./rls-model-types";
 
-export const DB_ACTIONS = ["read", "create", "update", "delete"] as const;
-export type DbAction = (typeof DB_ACTIONS)[number];
-
-export interface RlsRoleRules {
-  readonly read: RlsCell;
-  readonly create: RlsCell;
-  readonly updateUsing: RlsCell;
-  readonly updateCheck: RlsCell;
-  readonly delete: RlsCell;
-}
-
-export type RlsRules = { readonly [R in Role]: RlsRoleRules };
-
-/** Which actions the database test tries for a shape. Reads always. */
-export type ProbedWrites = "none" | "update" | "create-update" | "create-update-delete";
-
-export interface RlsShape {
-  readonly probe: ModelName;
-  readonly writes: ProbedWrites;
-  readonly rules: RlsRules;
-}
-
-function same(cell: RlsCell, writes: RlsCell = cell): RlsRoleRules {
-  return { read: cell, create: writes, updateUsing: writes, updateCheck: writes, delete: writes };
-}
-
-function readOnly(cell: RlsCell): RlsRoleRules {
-  return same(cell, NONE);
-}
-
-const NO_ACCESS = same(NONE);
-
-export const RLS_SHAPES = {
+const CORE_SHAPES = {
   /** "studentId" = me, or a managed student for the teacher role, or admin; tree readers write only their own rows. */
   ownerManaged: {
     probe: "Goal",
@@ -315,72 +283,8 @@ export const RLS_SHAPES = {
       cdc: readOnly(A),
     },
   },
-  /** appointment_access: own rows, the advisor's rows and managed students for the teacher role, or admin. */
-  appointment: {
-    probe: "Appointment",
-    writes: "create-update-delete",
-    rules: {
-      student: same(S),
-      teacher: same([SELF, MY_CLASSES, ADVISOR]),
-      admin: same(A),
-      coordinator: same([SELF, MY_REGION, ADVISOR], S),
-      program_coordinator: same([SELF, EVERY_STUDENT, ADVISOR], S),
-      cdc: same(S),
-    },
-  },
-  /**
-   * Connection: a student reads their own, inserts only as "proposed", and
-   * changes their own only before hired (and only to approve or withdraw).
-   * No delete policy, so nobody deletes through RLS.
-   */
-  connection: {
-    probe: "Connection",
-    writes: "create-update",
-    rules: {
-      student: { read: S, create: [SELF_IF_PROPOSED], updateUsing: [SELF_BEFORE_HIRED], updateCheck: S, delete: NONE },
-      // connection_read's owner clause applies to every role; insert and update have none for non-students.
-      teacher: { read: S_MC, create: MC, updateUsing: MC, updateCheck: MC, delete: NONE },
-      admin: { read: A, create: A, updateUsing: A, updateCheck: A, delete: NONE },
-      // The teacher branch reaches managed students; the tree-reader policies allow only own rows; together, none.
-      coordinator: { read: [SELF, MY_REGION], create: NONE, updateUsing: NONE, updateCheck: NONE, delete: NONE },
-      program_coordinator: { read: [SELF, EVERY_STUDENT], create: NONE, updateUsing: NONE, updateCheck: NONE, delete: NONE },
-      cdc: { read: S, create: [SELF_IF_PROPOSED], updateUsing: [SELF_BEFORE_HIRED], updateCheck: S, delete: NONE },
-    },
-  },
-  /**
-   * SPOKES checklist, module and follow-up rows, through their SpokesRecord.
-   * The subquery runs under SpokesRecord's own policy, which keeps unlinked
-   * records admin-only, so the teacher branch's "studentId IS NULL" reaches
-   * nothing.
-   */
-  spokesChild: {
-    probe: "SpokesChecklistProgress",
-    writes: "none",
-    rules: {
-      student: readOnly(S),
-      teacher: same(S_MC),
-      admin: same(A),
-      coordinator: readOnly([SELF, MY_REGION]),
-      program_coordinator: readOnly([SELF, EVERY_STUDENT]),
-      cdc: readOnly(S),
-    },
-  },
-  /**
-   * sage_operation_read, _write (insert) and _update, and the tree-reader block
-   * on actorId. No delete policy. Only reads are probed.
-   */
-  sageOperation: {
-    probe: "SageOperation",
-    writes: "none",
-    rules: {
-      student: { read: [OWN_STUDENT_ACTOR], create: [OWN_STUDENT_ACTOR], updateUsing: NONE, updateCheck: NONE, delete: NONE },
-      teacher: { read: [MY_CLASSES, STAFF_LEDGER], create: A, updateUsing: A, updateCheck: A, delete: NONE },
-      admin: { read: A, create: A, updateUsing: A, updateCheck: A, delete: NONE },
-      coordinator: { read: S, create: S, updateUsing: S, updateCheck: S, delete: NONE },
-      program_coordinator: { read: S, create: S, updateUsing: S, updateCheck: S, delete: NONE },
-      cdc: { read: NONE, create: [OWN_STUDENT_ACTOR], updateUsing: NONE, updateCheck: NONE, delete: NONE },
-    },
-  },
 } as const satisfies Record<string, RlsShape>;
+
+export const RLS_SHAPES = { ...CORE_SHAPES, ...RELATION_SHAPES } as const;
 
 export type RlsShapeName = keyof typeof RLS_SHAPES;

@@ -361,14 +361,15 @@ jobs:
 
       - name: Run permission table RLS agreement test
         # RH1: row-level security answers what the model in
-        # src/lib/permissions/rls-model.ts says, for 6 roles and 24 policy
-        # shapes. Reads are checked on every shape; updates on 10; inserts on
-        # 6 and deletes on 5 (goals, mood entries, case notes, consent records,
-        # appointments; connections insert and update only). Other writes are
-        # not checked here. The test asserts its own case count (271) against
+        # src/lib/permissions/rls-model.ts says, for 6 roles and 25 policy
+        # shapes. Reads are checked on every shape; updates on 11; inserts on
+        # 7 and deletes on 6 (goals, mood entries, case notes, consent records,
+        # appointments, advisor availability; connections insert and update
+        # only). Other writes are not checked here. The test asserts its own
+        # case count (295) against
         # the --min below, and refuses any database that is not loopback and
         # named *_ci or *_local. Same hermetic Postgres as above.
-        run: node scripts/ci/check-db-suite.mjs --min 271 -- npm run test:permissionrls
+        run: node scripts/ci/check-db-suite.mjs --min 295 -- npm run test:permissionrls
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"

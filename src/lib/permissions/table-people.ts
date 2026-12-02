@@ -99,11 +99,15 @@ export const PEOPLE_TABLE = {
   /**
    * The intake packet: the orientation-intake and student-intake submissions
    * and their signed PDF. /api/teacher/classes/export-packets admits teacher,
-   * both coordinator roles and admin by its own role list, scopes by
-   * listManagedStudentIds (active accounts only, a limit), and reads each
-   * newest packet through the admin client (src/lib/teacher/cohort-packets.ts;
-   * finding P23). It gives the PDF and the first and last name, nothing else.
-   * A student opens their own through /api/forms; staff through files/download.
+   * both coordinator roles and admin by its own role list and scopes by
+   * listManagedStudentIds over active accounts (a limit): a regional
+   * coordinator's region, a program coordinator's whole state. Students,
+   * names and submissions come through the RLS client; only each newest
+   * packet's file lookup goes through the admin client
+   * (src/lib/teacher/cohort-packets.ts). The zip holds the PDFs, named by
+   * first and last name, and MISSING_PACKETS.txt with the display name and
+   * login ID of every in-scope student with no packet (finding P23). A student
+   * opens their own through /api/forms; staff through files/download.
    */
   intakePacket: {
     student: { read: S, create: NONE, update: NONE, delete: NONE, approve: NONE, export: NONE },

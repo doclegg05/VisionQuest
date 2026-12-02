@@ -35,7 +35,8 @@ export const RECORD_LABELS: { readonly [T in RecordType]: string } = {
   studentFiles: "A student's uploaded files",
   formsAndSignatures: "A student's forms, signatures and consents",
   intakePacket:
-    "A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status",
+    "A student's signed intake packet: name, date of birth, home address, phone, email, emergency contact, " +
+    "gender, race, ethnicity, household, language, education, TANF case number, signature and the internet address it was signed from",
   spokesRecord: "A student's SPOKES record: referral, background, checklists, job follow-up",
   jobSearch: "A student's resume, cover letters, job applications and saved jobs",
   connections: "A student's introductions to employers",

@@ -9,7 +9,7 @@
  *   SpokesRecord.studentId  one record per owner, plus one unlinked
  *   SpokesChecklistProgress (recordId, templateId)  one per record
  *   SageOperation.id has no default  suffixed per row
- *   JobLead, SpokesChecklistTemplate  no unique key
+ *   JobLead, SpokesChecklistTemplate, AdvisorAvailability  no unique key
  */
 import { OWNER_KEYS, OWNER_ROLE, PROBE_TEXT, personRow, type OwnerKey, type ProbeRow } from "./rls-probes";
 import { CORE_PROBES } from "./rls-probe-tables";
@@ -92,6 +92,30 @@ async function seedLedger({ db, world, suffix }: ProbeContext): Promise<ProbeRow
   return rows;
 }
 
+async function seedAvailability({ db, world }: ProbeContext): Promise<ProbeRow[]> {
+  // Each owner has an inactive slot of their own; the outside instructor also has an active one.
+  const slot = (advisorId: string, active: boolean) => db.advisorAvailability.create({ data: availabilityData(advisorId, active) });
+  const rows: ProbeRow[] = [];
+  for (const owner of OWNER_KEYS) {
+    rows.push({ ...personRow(world, (await slot(world.users[owner], false)).id, owner), status: "inactive" });
+  }
+  rows.push({ ...personRow(world, (await slot(world.users.teacherOut, true)).id, "teacherOut"), status: "active" });
+  return rows;
+}
+
+const availabilityData = (advisorId: string, active: boolean) =>
+  ({ advisorId, weekday: 1, startMinutes: 540, endMinutes: 600, active, locationLabel: PROBE_TEXT }) as const;
+
+const availability: Probe = {
+  seed: seedAvailability,
+  read: (tx, ids) => tx.advisorAvailability.findMany(byIds(ids)),
+  update: (tx, id) => tx.advisorAvailability.updateMany({ where: { id }, data: { locationLabel: PROBE_TEXT } }),
+  insert: (tx, _ctx, advisorId) => tx.advisorAvailability.createMany({ data: [availabilityData(advisorId, false)] }),
+  seedOne: ({ db }, advisorId) => db.advisorAvailability.create({ data: availabilityData(advisorId, false) }),
+  remove: (tx, id) => tx.advisorAvailability.deleteMany({ where: { id } }),
+  rowFor: ({ world }, owner) => ({ ...personRow(world, "new", owner), status: "inactive" }),
+};
+
 const appointmentData = (studentId: string, advisorId: string) =>
   ({ studentId, advisorId, title: PROBE_TEXT, startsAt: HORIZON, endsAt: HORIZON, status: "completed" }) as const;
 
@@ -133,5 +157,6 @@ export const PROBES: { readonly [S in RlsShapeName]: Probe } = {
   connection,
   spokesChild: { seed: seedSpokesChildren, read: (tx, ids) => tx.spokesChecklistProgress.findMany(byIds(ids)) },
   sageOperation: { seed: seedLedger, read: (tx, ids) => tx.sageOperation.findMany(byIds(ids)) },
+  advisorAvailability: availability,
 };
 

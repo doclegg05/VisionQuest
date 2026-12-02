@@ -9,9 +9,10 @@ import { REASONS } from "./reasons";
 import { RECORD_SHAPE, RECORD_TABLES, SHAPES, UNCLASSIFIED_MODELS } from "./records";
 import { reachesBeyondSelf, renderWhoCanDoWhat, renderWhyEachRole, summaryCell } from "./render-doc";
 import { Prisma } from "@prisma/client";
-import { checkSnapshot, disagreements, parseSnapshot, shapeFor } from "./rls-compare";
+import { checkSnapshot, disagreements, parseSnapshot, shapeFor, shapesOf } from "./rls-compare";
 import { RLS_SHAPES, type RlsShapeName } from "./rls-model";
 import { RLS_TABLES } from "./rls-tables";
+import { UNPROBED_RECORD_FINDINGS } from "./rls-unprobed";
 import { policySignature, readFinalPolicies, readRlsEnabledTables } from "./rls-policy-text";
 import { PERMISSION_TABLE, cellFor } from "./table";
 import { ACTIONS, RECORD_TYPES, ROLES, isRecordType, isRole } from "./vocabulary";
@@ -106,6 +107,9 @@ describe("RLS model", () => {
     assert.deepEqual(off, [], "tables whose policies would mean nothing");
   });
 
+});
+
+describe("where the database and the routes disagree", () => {
   it("pins every place the database and the routes disagree (rls-disagreements.json)", () => {
     const file = path.join(ROOT, "src", "lib", "permissions", "rls-disagreements.json");
     const snapshot = parseSnapshot(JSON.parse(readFileSync(file, "utf8")));
@@ -122,6 +126,22 @@ describe("RLS model", () => {
         const entry = RLS_TABLES[table];
         if (entry.status === "by-record-type") assert.ok(shapeFor(type, table), `${type} ${table}`);
       }
+    }
+  });
+});
+
+describe("record types the database test cannot check", () => {
+  const unprobed = RECORD_TYPES.filter((type) => shapesOf(type).length === 0);
+
+  it("lists exactly the record types with no probed table", () => {
+    assert.deepEqual(Object.keys(UNPROBED_RECORD_FINDINGS).sort(), [...unprobed].sort());
+  });
+
+  it("names a finding for every role holding any grant on one", () => {
+    for (const type of unprobed) {
+      const named = UNPROBED_RECORD_FINDINGS[type] ?? {};
+      const holders = ROLES.filter((role) => ACTIONS.some((action) => cellFor(role, type, action).length > 0));
+      assert.deepEqual(Object.keys(named).sort(), [...holders].sort(), type);
     }
   });
 });
