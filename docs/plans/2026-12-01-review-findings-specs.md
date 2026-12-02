@@ -291,7 +291,7 @@ Rewrite the outcome strings in `src/lib/dashboard/readers.ts:87-90` in this patt
 
 **For the instructor.** The home page shows the class in numbers. Any number opens the list of students behind it, and any student in a list opens that student's record (V2, Britt's direction on 2026-12-01).
 
-**Today.** `src/app/(teacher)/teacher/page.tsx` renders, in order: `SageAvailability` (`:43`), the class switcher (`:50`), a hero banner, three link cards that repeat the menu (`:55-120`), `TodayRoster` (`:122`), `InterventionQueuePanel` (`:123`) and `ClassOverview` (`:124`). On the live demo the page is 18,531 px tall with 513 controls. It lists every student one by one before it says anything about the class. The class numbers it does have (students, pending verifications, average XP, upcoming appointments) sit near the bottom, under the roster and the queue. Britt's note on 2026-12-01: the page takes too much scrolling, and the numbers are what he wants first.
+**Today.** `src/app/(teacher)/teacher/page.tsx` renders, in order: `SageAvailability` (`:43`), the class switcher (`:50`), a hero banner, three link cards that repeat the menu (`:55-120`), `TodayRoster` (`:122`), `InterventionQueuePanel` (`:123`) and `ClassOverview` (`:124`). On the live demo the page is 18,531 px tall with 513 controls. It lists every student one by one before it says anything about the class. The class numbers it does have (students, pending verifications, average XP, upcoming appointments) sit near the bottom, under the roster and the queue. Britt's note on 2026-12-01: the page takes too much scrolling, and the numbers come first.
 
 **The three layers.**
 
