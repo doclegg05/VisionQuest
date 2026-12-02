@@ -19,6 +19,11 @@ export interface PathToEmploymentProps {
    * "compact": one line naming the same next step, so the page's own content
    * starts at the top of the viewport instead of a screen below it.
    */
+  /**
+   * The path of the page the card sits on. When the next step is on that same
+   * page, the compact card names the step without linking back to it.
+   */
+  currentPath?: string;
   variant?: "full" | "compact";
   /**
    * The current step waits on the instructor (StudentNextStepResult): the
@@ -65,6 +70,14 @@ export function stepStatusPhrase(step: PathStep, isCurrent: boolean): string {
   }
 }
 
+const COMPACT_CARD_CLASSES =
+  "surface-section flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 shadow-sm";
+
+/** A link's path without its #section or ?query. */
+function pathOf(link: string): string {
+  return link.split(/[?#]/, 1)[0];
+}
+
 export function PathToEmployment({
   currentStepKey,
   title,
@@ -75,6 +88,7 @@ export function PathToEmployment({
   steps,
   variant = "full",
   waitingOnInstructor,
+  currentPath,
 }: PathToEmploymentProps) {
   const currentIndex = steps.findIndex((step) => step.key === currentStepKey);
   const currentStep = currentIndex >= 0 ? steps[currentIndex] : undefined;
@@ -89,33 +103,45 @@ export function PathToEmployment({
     currentIndex >= 0 ? `Step ${currentIndex + 1} of ${steps.length}` : null;
 
   if (variant === "compact") {
+    const summary = (
+      <span className="min-w-0">
+        {positionLabel && (
+          <span className="block text-xs text-[var(--ink-muted)]">{positionLabel}</span>
+        )}
+        <span className="flex min-w-0 items-center gap-1 text-sm font-semibold text-[var(--ink-strong)]">
+          {isWaiting && <Clock size={16} weight="bold" aria-hidden="true" className="shrink-0" />}
+          <span className="truncate">
+            {currentStep
+              ? isWaiting
+                ? `${currentStep.label}: ${WAITING_ON_INSTRUCTOR}`
+                : `Next: ${currentStep.label}`
+              : "Next step"}
+          </span>
+        </span>
+        {isBlockedNow && (
+          <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--badge-error-text)]">
+            <WarningCircle size={14} weight="fill" aria-hidden="true" />
+            Needs attention.
+          </span>
+        )}
+      </span>
+    );
+    // A link to the page the student is already on does nothing, so there
+    // the card only names the step (FS1 review).
+    if (currentPath !== undefined && pathOf(actionLink) === currentPath) {
+      return (
+        <div data-testid="current-target-cta" className={COMPACT_CARD_CLASSES}>
+          {summary}
+        </div>
+      );
+    }
     return (
       <Link
         href={actionLink}
         data-testid="current-target-cta"
-        className="surface-section flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 shadow-sm transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]"
+        className={`${COMPACT_CARD_CLASSES} transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]`}
       >
-        <span className="min-w-0">
-          {positionLabel && (
-            <span className="block text-xs text-[var(--ink-muted)]">{positionLabel}</span>
-          )}
-          <span className="flex min-w-0 items-center gap-1 text-sm font-semibold text-[var(--ink-strong)]">
-            {isWaiting && <Clock size={16} weight="bold" aria-hidden="true" className="shrink-0" />}
-            <span className="truncate">
-              {currentStep
-                ? isWaiting
-                  ? `${currentStep.label}: ${WAITING_ON_INSTRUCTOR}`
-                  : `Next: ${currentStep.label}`
-                : "Next step"}
-            </span>
-          </span>
-          {isBlockedNow && (
-            <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--badge-error-text)]">
-              <WarningCircle size={14} weight="fill" aria-hidden="true" />
-              Needs attention.
-            </span>
-          )}
-        </span>
+        {summary}
         <span className={`flex shrink-0 items-center ${isWaiting ? "text-[var(--ink-strong)]" : "text-success"}`}>
           <span className="sr-only">{actionLabel}</span>
           <ArrowRight size={20} weight="bold" aria-hidden="true" />

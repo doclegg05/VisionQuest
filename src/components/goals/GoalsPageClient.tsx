@@ -18,6 +18,9 @@ import { isLockedByProposal, PROPOSED_TOGGLE_HINT } from "./goal-locks";
 import { AskSageModal } from "./AskSageModal";
 import { createConfettiEngine, type ConfettiEngine } from "./confetti";
 import { GoalRowActions } from "./GoalRowActions";
+import { createGoal } from "./create-goal";
+import { GOAL_RECEIPT_TEXT } from "@/components/chat/GoalReceipt";
+import { WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
 import {
   Square,
   CheckSquare,
@@ -239,23 +242,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
     setMessage(null);
 
     try {
-      const response = await fetch("/api/goals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          level,
-          content: trimmed,
-          status: "active",
-          parentId,
-        }),
-      });
-
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.goal) {
-        throw new Error(payload?.error || "Could not create the goal.");
-      }
-
-      const createdGoal = payload.goal as GoalRecord;
+      const createdGoal = await createGoal(level, trimmed, parentId);
       setGoals((current) => [...current, createdGoal]);
       await refreshGoalPlan(createdGoal.id);
       setMessage({ tone: "success", text: `${GOAL_LEVEL_META[level].label} added.` });
@@ -430,6 +417,10 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
 
   // 2. BHAG goals
   const bhags = activeGoals.filter((g) => g.level === "bhag");
+  // Every goal is one Sage wrote down: the student waits on the instructor, so
+  // no prompt to start a Big Vision sits above the goal they have (FS1 review).
+  const showBigVision =
+    bhags.length > 0 || activeGoals.length === 0 || activeGoals.some((g) => g.status !== "proposed");
 
   // 3. Build child mapping
   const childMap = new Map<string, GoalRecord[]>();
@@ -570,120 +561,122 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       {/* Long-term Big Vision goal */}
       {/* The next-step card links here (/goals#big-vision) while a proposed Big
           Vision waits on the instructor. scroll-mt-28 clears the phone's fixed top bar. */}
-      <div id="big-vision" className="scroll-mt-28 surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
-        <div className="tape-effect bg-warning/40 border-warning/20" />
-        <div className="flex items-center gap-2 mb-3">
-          <Sparkle className="text-warning animate-pulse" size={24} weight="fill" />
-          <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Big Vision</h2>
-        </div>
-        <p className="text-sm text-[var(--ink-muted)] mb-4 leading-relaxed">
-          Your long-term career goal: the work and future you are building toward.
-        </p>
+      {showBigVision && (
+        <div id="big-vision" className="scroll-mt-28 surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
+          <div className="tape-effect bg-warning/40 border-warning/20" />
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkle className="text-warning animate-pulse" size={24} weight="fill" />
+            <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Big Vision</h2>
+          </div>
+          <p className="text-sm text-[var(--ink-muted)] mb-4 leading-relaxed">
+            Your long-term career goal: the work and future you are building toward.
+          </p>
 
-        {bhags.length > 0 ? (
-          bhags.map((bhag) => (
-            <div key={bhag.id} className="bg-white/80 dark:bg-black/20 p-4 rounded-xl border border-warning/60 shadow-sm">
-              {bhag.status === "proposed" && (
-                <span className="mb-2 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-warning bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">
-                  <Clock size={16} weight="bold" aria-hidden="true" />
-                  Waiting on your instructor
-                </span>
-              )}
-              {editingGoalId === bhag.id ? (
+          {bhags.length > 0 ? (
+            bhags.map((bhag) => (
+              <div key={bhag.id} className="bg-white/80 dark:bg-black/20 p-4 rounded-xl border border-warning/60 shadow-sm">
+                {bhag.status === "proposed" && (
+                  <span className="mb-2 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-warning bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">
+                    <Clock size={16} weight="bold" aria-hidden="true" />
+                    {WAITING_ON_INSTRUCTOR}
+                  </span>
+                )}
+                {editingGoalId === bhag.id ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSaveInlineGoal(bhag.id, editingGoalContent);
+                    }}
+                    className="flex flex-wrap gap-2"
+                  >
+                    <input
+                      type="text"
+                      aria-label="Big Vision"
+                      value={editingGoalContent}
+                      onChange={(e) => setEditingGoalContent(e.target.value)}
+                      className="min-h-11 flex-1 px-3 py-2 text-sm border border-warning rounded-lg bg-[var(--surface-raised)] text-[var(--ink-strong)] focus:outline-none focus:ring-1 focus:ring-warning"
+                      autoFocus
+                    />
+                    <button type="submit" className="primary-button min-h-11 px-4 py-2 text-sm">Save</button>
+                    <button type="button" onClick={() => setEditingGoalId(null)} className="min-h-11 rounded-full border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)]">Cancel</button>
+                  </form>
+                ) : (
+                  <div className="flex items-start justify-between gap-3 group">
+                    <p className="text-lg font-medium text-[var(--ink-strong)] font-display italic leading-relaxed">
+                      &ldquo;{bhag.content}&rdquo;
+                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleReadAloud(bhag.id, `My Big Vision: ${bhag.content}`)}
+                        className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-warning-soft text-[var(--ink-muted)] hover:text-warning transition-colors ${speakingId === bhag.id ? "text-warning animate-pulse bg-warning-soft" : ""}`}
+                        aria-label="Read Big Vision aloud"
+                        title="Read Big Vision aloud"
+                      >
+                        <SpeakerHigh size={16} weight={speakingId === bhag.id ? "fill" : "regular"} />
+                      </button>
+                      <div className="flex gap-1">
+                        <button
+                          onClick={() => {
+                            setEditingGoalId(bhag.id);
+                            setEditingGoalContent(bhag.content);
+                          }}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-warning-soft text-[var(--ink-muted)] hover:text-warning"
+                          aria-label="Edit Big Vision"
+                        >
+                          <PencilSimple size={16} />
+                        </button>
+                        <button
+                          onClick={() => handleRemoveGoal(bhag.id)}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-danger-soft text-[var(--ink-muted)] hover:text-danger"
+                          aria-label="Remove Big Vision"
+                        >
+                          <Trash size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))
+          ) : (
+            <div className="border border-dashed border-warning/60 rounded-xl p-4 text-center">
+              {addingBhag ? (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    handleSaveInlineGoal(bhag.id, editingGoalContent);
+                    handleCreateGoal("bhag", addingBhagContent);
+                    setAddingBhag(false);
+                    setAddingBhagContent("");
                   }}
                   className="flex flex-wrap gap-2"
                 >
+                  <label htmlFor={bhagInputId} className="w-full text-left text-sm font-medium text-[var(--ink-strong)]">
+                    What is your ultimate dream career?
+                  </label>
                   <input
+                    id={bhagInputId}
                     type="text"
-                    aria-label="Big Vision"
-                    value={editingGoalContent}
-                    onChange={(e) => setEditingGoalContent(e.target.value)}
+                    placeholder="e.g. Become a certified welder"
+                    value={addingBhagContent}
+                    onChange={(e) => setAddingBhagContent(e.target.value)}
                     className="min-h-11 flex-1 px-3 py-2 text-sm border border-warning rounded-lg bg-[var(--surface-raised)] text-[var(--ink-strong)] focus:outline-none focus:ring-1 focus:ring-warning"
                     autoFocus
                   />
-                  <button type="submit" className="primary-button min-h-11 px-4 py-2 text-sm">Save</button>
-                  <button type="button" onClick={() => setEditingGoalId(null)} className="min-h-11 rounded-full border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)]">Cancel</button>
+                  <button type="submit" className="primary-button min-h-11 px-4 py-2 text-sm" disabled={!addingBhagContent.trim()}>Add</button>
+                  <button type="button" onClick={() => setAddingBhag(false)} className="min-h-11 rounded-full border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)]">Cancel</button>
                 </form>
               ) : (
-                <div className="flex items-start justify-between gap-3 group">
-                  <p className="text-lg font-medium text-[var(--ink-strong)] font-display italic leading-relaxed">
-                    &ldquo;{bhag.content}&rdquo;
-                  </p>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => handleReadAloud(bhag.id, `My Big Vision: ${bhag.content}`)}
-                      className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-warning-soft text-[var(--ink-muted)] hover:text-warning transition-colors ${speakingId === bhag.id ? "text-warning animate-pulse bg-warning-soft" : ""}`}
-                      aria-label="Read Big Vision aloud"
-                      title="Read Big Vision aloud"
-                    >
-                      <SpeakerHigh size={16} weight={speakingId === bhag.id ? "fill" : "regular"} />
-                    </button>
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => {
-                          setEditingGoalId(bhag.id);
-                          setEditingGoalContent(bhag.content);
-                        }}
-                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-warning-soft text-[var(--ink-muted)] hover:text-warning"
-                        aria-label="Edit Big Vision"
-                      >
-                        <PencilSimple size={16} />
-                      </button>
-                      <button
-                        onClick={() => handleRemoveGoal(bhag.id)}
-                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-danger-soft text-[var(--ink-muted)] hover:text-danger"
-                        aria-label="Remove Big Vision"
-                      >
-                        <Trash size={16} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <button
+                  onClick={() => setAddingBhag(true)}
+                  className="mx-auto flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-warning hover:underline"
+                >
+                  <Plus size={16} weight="bold" /> Define your Big Vision
+                </button>
               )}
             </div>
-          ))
-        ) : (
-          <div className="border border-dashed border-warning/60 rounded-xl p-4 text-center">
-            {addingBhag ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleCreateGoal("bhag", addingBhagContent);
-                  setAddingBhag(false);
-                  setAddingBhagContent("");
-                }}
-                className="flex flex-wrap gap-2"
-              >
-                <label htmlFor={bhagInputId} className="w-full text-left text-sm font-medium text-[var(--ink-strong)]">
-                  What is your ultimate dream career?
-                </label>
-                <input
-                  id={bhagInputId}
-                  type="text"
-                  placeholder="e.g. Become a certified welder"
-                  value={addingBhagContent}
-                  onChange={(e) => setAddingBhagContent(e.target.value)}
-                  className="min-h-11 flex-1 px-3 py-2 text-sm border border-warning rounded-lg bg-[var(--surface-raised)] text-[var(--ink-strong)] focus:outline-none focus:ring-1 focus:ring-warning"
-                  autoFocus
-                />
-                <button type="submit" className="primary-button min-h-11 px-4 py-2 text-sm" disabled={!addingBhagContent.trim()}>Add</button>
-                <button type="button" onClick={() => setAddingBhag(false)} className="min-h-11 rounded-full border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)]">Cancel</button>
-              </form>
-            ) : (
-              <button
-                onClick={() => setAddingBhag(true)}
-                className="mx-auto flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-warning hover:underline"
-              >
-                <Plus size={16} weight="bold" /> Define your Big Vision
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Main Board Label */}
       {/* The next-step card links here (/goals#goal-roadmap) while a goal waits on
@@ -750,7 +743,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft text-warning px-2 py-0.5 text-xs font-semibold">
                             <Clock size={12} weight="bold" aria-hidden="true" />
-                            Waiting on your instructor
+                            {WAITING_ON_INSTRUCTOR}
                           </span>
                         </>
                       )}
@@ -847,7 +840,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
 
                 {isMProposed && (
                   <div className="mt-2 callout text-xs text-[var(--ink-strong)]">
-                    <p className="font-semibold">Sage wrote this goal down for you. Your instructor will look it over with you.</p>
+                    <p className="font-semibold">{GOAL_RECEIPT_TEXT}</p>
                     <p className="mt-1">Not a good fit? You can remove it.</p>
                     <div className="mt-2 flex gap-2">
                       <button
