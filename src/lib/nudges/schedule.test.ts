@@ -882,6 +882,43 @@ describe("guards that stop the run entirely", () => {
   });
 });
 
+describe("the interview text and the orientation lock (FS14)", () => {
+  // Through the loader: the connection row's student read fills the approval
+  // flag, so flipping that line in schedule.ts turns one of these red.
+  function interviewTomorrow(orientationApprovedAt: Date | null) {
+    return {
+      ...unviewedConnection(),
+      status: "interview_scheduled",
+      employerViewedAt: daysBefore(2),
+      interviewAppointmentId: "apt_1",
+      interviewAppointment: {
+        status: "scheduled",
+        startsAt: new Date(NOW.getTime() + 20 * 60 * 60 * 1000),
+        locationLabel: "Mountain Metals, Gate 2",
+      },
+      student: { orientationApprovedAt },
+    };
+  }
+
+  it("points an approved student with a place at the Appointments page", async () => {
+    state.connections = [interviewTomorrow(daysBefore(30))];
+    await runNudges({ now: NOW });
+    const [call] = state.sent as any[];
+    assert.equal(call?.templateKey, "interview_confirm:apt_1");
+    assert.match(call.body, /See where on your SPOKES appointments page\./);
+    assert.doesNotMatch(call.body, /Ask your teacher/);
+  });
+
+  it("tells a student whose orientation is not approved to ask their teacher", async () => {
+    state.connections = [interviewTomorrow(null)];
+    await runNudges({ now: NOW });
+    const [call] = state.sent as any[];
+    assert.equal(call?.templateKey, "interview_confirm:apt_1");
+    assert.match(call.body, /Ask your teacher for the address\./);
+    assert.doesNotMatch(call.body, /appointments page/);
+  });
+});
+
 describe("one open question at a time", () => {
   it("defers a retention text while a heard-back question is still open", async () => {
     // Both are answered with one character, and a reply resolves the most

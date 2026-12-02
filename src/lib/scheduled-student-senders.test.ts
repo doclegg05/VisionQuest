@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import ts from "typescript";
@@ -252,18 +252,21 @@ function bodyBuilders(file: string): string[] {
   return names;
 }
 
-/** The /api/internal routes the migrations' SQL calls, comments stripped. */
+/**
+ * Every /api/ route the migrations' SQL calls, comments stripped. Any /api/
+ * URL, not only /api/internal: a pg_cron job calling a route outside
+ * /api/internal is a scheduled sender too, and the route walk above would
+ * not see it.
+ */
 function cronRoutes(): string[] {
   const dir = join(process.cwd(), "prisma/migrations");
   const found = new Set<string>();
   for (const folder of readdirSync(dir)) {
     const path = join(dir, folder, "migration.sql");
-    try {
-      const sql = readFileSync(path, "utf8").replace(/--[^\n]*/gu, "").replace(/\/\*[\s\S]*?\*\//gu, "");
-      for (const match of sql.matchAll(/\/api\/internal\/[a-z0-9/-]+/gu)) found.add(match[0]);
-    } catch {
-      continue; // a folder with no migration.sql (the lock file sits beside them)
-    }
+    // A folder with no migration.sql (the lock file sits beside them) calls nothing.
+    if (!existsSync(path)) continue;
+    const sql = readFileSync(path, "utf8").replace(/--[^\n]*/gu, "").replace(/\/\*[\s\S]*?\*\//gu, "");
+    for (const match of sql.matchAll(/\/api\/[a-z0-9/_-]+/gu)) found.add(match[0].replace(/\/$/u, ""));
   }
   return [...found].sort();
 }
@@ -302,7 +305,7 @@ describe("FS14: every scheduled or automatic student message has a lock decision
   it("lists every route a pg_cron job in the migrations calls", () => {
     const listed = new Set(Object.keys(INTERNAL_ROUTES).map((file) => file.replace(/^src\/app/u, "").replace(/\/route\.ts$/u, "")));
     const unlisted = cronRoutes().filter((route) => !listed.has(route));
-    assert.deepEqual(unlisted, [], "a scheduled entry point is not on INTERNAL_ROUTES");
+    assert.deepEqual(unlisted, [], "a route a pg_cron job calls is not on INTERNAL_ROUTES; list it with its decision");
   });
 
   it("pins every student nudge type and the page it links to", () => {
