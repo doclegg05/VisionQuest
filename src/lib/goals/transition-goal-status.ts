@@ -25,8 +25,11 @@ import { invalidatePrefix } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import { ensureGoalLevelProgression } from "@/lib/goal-progression";
 import { GOAL_STATUS_LABELS, goalCountsTowardPlan, isGoalLevel, isGoalStatus, type GoalStatus } from "@/lib/goals";
+import { errorForLog } from "@/lib/log-error";
+import { logger } from "@/lib/logger";
 import { recordBhagCompleted } from "@/lib/progression/engine";
 import { updateProgression } from "@/lib/progression/service";
+import { recordGoalConfirmationMemory } from "@/lib/sage/memory/operation-memory";
 
 export type GoalActor =
   | { readonly kind: "student"; readonly id: string }
@@ -172,22 +175,23 @@ function awaitsInstructor(goal: GoalTransitionSnapshot): boolean {
 /**
  * FS13: a goal Sage wrote down cannot count toward the plan until an
  * instructor has confirmed it. The matrix lets a student bring back a goal
- * they dismissed, and lets staff move a proposed goal straight into a
- * counting status. For a Sage goal nobody has confirmed:
- * - a student's revive returns it to `proposed`, so it waits for the
- *   instructor again instead of counting;
- * - a staff move into a counting status IS the instructor accepting it, so it
- *   records who confirmed it and when, like the confirm branch does.
+ * they dismissed (or move a legacy row such as `paused`), and lets staff move
+ * a proposed goal straight into a counting status. For a Sage goal nobody
+ * has confirmed, moving into a counting status:
+ * - by a student, from a STORED status that does not count (abandoned, or a
+ *   legacy value), returns it to `proposed`, so it waits for the instructor
+ *   again instead of counting;
+ * - by staff, IS the instructor accepting it, so it records who confirmed it
+ *   and when, like the confirm branch does.
  */
 function awaitingInstructorRule(
   actor: GoalActor,
   goal: GoalTransitionSnapshot,
-  from: GoalStatus,
   to: GoalTransitionTarget,
 ): GoalStatusChange {
   if (!awaitsInstructor(goal) || !goalCountsTowardPlan(to)) return { to, confirms: false };
   if (actor.kind === "staff") return { to, confirms: true };
-  return from === "abandoned" ? { to: "proposed", confirms: false } : { to, confirms: false };
+  return goalCountsTowardPlan(goal.status) ? { to, confirms: false } : { to: "proposed", confirms: false };
 }
 
 /**
@@ -221,13 +225,16 @@ export function decideGoalTransition(
     return refuse("invalid", "A goal cannot be moved back to proposed.");
   }
 
-  // A stored value outside the lifecycle (legacy rows) reads as `active` so
-  // the goal can still be repaired instead of being stuck.
+  // A stored value outside the lifecycle (legacy rows such as `paused`) reads
+  // as `active` for the matrix, and may always be repaired to `active` itself,
+  // so the goal is never stuck. The FS13 rule above still decides whether
+  // that repair confirms the goal or sends it back to the instructor.
   const from: GoalStatus = isGoalStatus(goal.status) ? goal.status : "active";
-  if (!GOAL_TRANSITIONS[actor.kind][from].includes(to)) {
+  const repair = !isGoalStatus(goal.status) && to === "active";
+  if (!repair && !GOAL_TRANSITIONS[actor.kind][from].includes(to)) {
     return matrixRefusal(goal, from, to);
   }
-  return { ok: true, change: awaitingInstructorRule(actor, goal, from, to) };
+  return { ok: true, change: awaitingInstructorRule(actor, goal, to) };
 }
 
 function statusData(actor: GoalActor, change: GoalStatusChange | null) {
@@ -251,18 +258,59 @@ export interface ApplyGoalTransitionInput {
   readonly goal: GoalTransitionSnapshot;
   readonly request: GoalTransitionRequest;
   readonly fields?: GoalTransitionFields;
+  /**
+   * Runs right after a write that records a STAFF confirmation, before the
+   * progression side effects, so a failure there cannot strand it. The staff
+   * route writes its audit row here. Must not throw.
+   */
+  readonly onStaffConfirmed?: (goal: GoalRow) => Promise<unknown>;
+}
+
+/**
+ * Sage's "teacher confirmed the goal" memory (operation-memory.ts): the
+ * moment a proposal became the student's real plan. Fire-and-forget and
+ * idempotent per goal; a failed write never fails the confirmation.
+ */
+function rememberStaffConfirmation(studentId: string, goal: GoalRow): void {
+  recordGoalConfirmationMemory({
+    studentId,
+    goalId: goal.id,
+    level: goal.level,
+    content: goal.content,
+    at: goal.confirmedAt ?? undefined,
+  }).catch((error: unknown) => {
+    logger.error("goal confirmation memory failed (non-fatal)", { error: errorForLog(error) });
+  });
+}
+
+/** Level-set progression and BHAG-completed XP, owed after the write. */
+async function progressionAfterWrite(
+  studentId: string,
+  updated: GoalRow,
+  change: GoalStatusChange | null,
+): Promise<void> {
+  if (goalCountsTowardPlan(updated.status) && isGoalLevel(updated.level)) {
+    await ensureGoalLevelProgression(studentId, [updated.level]);
+  }
+  // Paid on the move INTO completed, never on a later edit of a completed one.
+  if (updated.level === "bhag" && change?.to === "completed") {
+    await updateProgression(studentId, recordBhagCompleted);
+  }
 }
 
 /**
  * Decide, then write the goal and run every side effect the status change
- * owes: goals cache invalidation, level-set progression for statuses that
- * count toward the plan, and BHAG-completed XP.
+ * owes: goals cache invalidation, the staff confirmation record (memory and
+ * the caller's hook), level-set progression for statuses that count toward
+ * the plan, and BHAG-completed XP. The confirmation record runs before the
+ * awaited progression, which can throw after the write.
  */
 export async function applyGoalTransition({
   actor,
   goal,
   request,
   fields,
+  onStaffConfirmed,
 }: ApplyGoalTransitionInput): Promise<GoalTransitionResult> {
   const decision = decideGoalTransition(actor, goal, request);
   if (!decision.ok) return decision;
@@ -271,17 +319,14 @@ export async function applyGoalTransition({
   if (Object.keys(data).length === 0) return { ok: true, changed: false };
 
   const updated = await prisma.goal.update({ where: { id: goal.id }, data });
-
   invalidatePrefix(`goals:${goal.studentId}`);
 
-  if (goalCountsTowardPlan(updated.status) && isGoalLevel(updated.level)) {
-    await ensureGoalLevelProgression(goal.studentId, [updated.level]);
+  const confirmed = decision.change?.confirms === true;
+  if (confirmed && actor.kind === "staff") {
+    rememberStaffConfirmation(goal.studentId, updated);
+    await onStaffConfirmed?.(updated);
   }
 
-  // When a BHAG is marked completed, award XP and check tier unlocks.
-  if (updated.level === "bhag" && updated.status === "completed") {
-    await updateProgression(goal.studentId, recordBhagCompleted);
-  }
-
-  return { ok: true, changed: true, goal: updated, confirmed: decision.change?.confirms === true };
+  await progressionAfterWrite(goal.studentId, updated, decision.change);
+  return { ok: true, changed: true, goal: updated, confirmed };
 }

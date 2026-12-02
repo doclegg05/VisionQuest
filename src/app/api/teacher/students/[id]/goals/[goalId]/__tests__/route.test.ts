@@ -11,7 +11,8 @@ import { mockRequest, mockStudentSession, mockTeacherSession } from "@/lib/test-
 // record who confirmed it and when. The rule lives in
 // src/lib/goals/transition-goal-status.ts, which this file does NOT mock.
 // The classroom predicate (assertStaffCanManageStudent) is real too; only
-// @/lib/db and the side-effect modules are mocked.
+// @/lib/db, the session read in @/lib/auth, the audit write and the
+// side-effect modules are mocked.
 //
 // The calls the teacher screen sends today (GoalsPlanTab.tsx: `confirm`,
 // `reviewed`; GoalPathwayAssigner.tsx: `pathwayId`) are pinned below so the

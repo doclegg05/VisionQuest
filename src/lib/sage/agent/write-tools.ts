@@ -29,33 +29,12 @@ import { formatCohortDateTime } from "@/lib/timezone";
 import { isValidUrl } from "@/lib/validation";
 import { normalizePortfolioItemType, PORTFOLIO_ITEM_TYPES } from "@/lib/portfolio";
 import { applyStudentOrientationCompletion } from "@/lib/orientation-completion";
-import type { GoalStatus } from "@/lib/goals";
 import { applyGoalTransition, decideGoalTransition, goalActorFor } from "@/lib/goals/transition-goal-status";
-import { recordGoalConfirmationMemory } from "@/lib/sage/memory/operation-memory";
+import { goalStatusCard, goalStatusOutcome, GOAL_STATUS_TRANSITIONS, loadToolGoal, toolGoalStatus } from "./goal-status-tool";
 import { markRequirementComplete } from "../cert-actions";
 import { operationIdFor, recordOperation, type OperationActorType } from "../operations";
 import { createConfirmationToken, verifyConfirmationToken } from "./confirmation";
 import type { AgentTool, AgentToolContext, AgentToolResult } from "./types";
-
-const GOAL_STATUS_TRANSITIONS = ["active", "paused", "completed"] as const;
-type ToolGoalStatus = (typeof GOAL_STATUS_TRANSITIONS)[number];
-
-/**
- * Tool vocabulary → stored lifecycle status. "paused" has no lifecycle status
- * of its own (GOAL_STATUSES in @/lib/goals); "blocked" is the closest, and it
- * keeps the goal out of the plan count the same way the old raw write did not.
- */
-const TOOL_GOAL_STATUS: Record<ToolGoalStatus, GoalStatus> = {
-  active: "active",
-  paused: "blocked",
-  completed: "completed",
-};
-
-function toolGoalStatus(value: string): GoalStatus | null {
-  return (GOAL_STATUS_TRANSITIONS as ReadonlyArray<string>).includes(value)
-    ? TOOL_GOAL_STATUS[value as ToolGoalStatus]
-    : null;
-}
 
 function actorTypeFor(role: string): OperationActorType {
   if (role === "teacher") return "teacher";
@@ -363,24 +342,11 @@ const updateGoalStatus: AgentTool = {
   async execute(args, ctx): Promise<AgentToolResult> {
     const goalId = String(args.goalId ?? "");
     const status = String(args.status ?? "");
-    const studentId = ctx.targetStudentId ?? ctx.session.id;
-
     const to = toolGoalStatus(status);
     if (!to) {
       return { status: "error", summary: "Goals can only be set to active, paused, or completed here." };
     }
-    const goal = await prisma.goal.findFirst({
-      where: { id: goalId, studentId },
-      select: {
-        id: true,
-        studentId: true,
-        level: true,
-        content: true,
-        status: true,
-        sourceMessageId: true,
-        confirmedAt: true,
-      },
-    });
+    const goal = await loadToolGoal(goalId, ctx.targetStudentId ?? ctx.session.id);
     if (!goal) return { status: "error", summary: "That goal was not found on this account." };
 
     // Same policy as PATCH /api/goals/[id]. Decide BEFORE the confirm card so
@@ -390,45 +356,16 @@ const updateGoalStatus: AgentTool = {
     if (!decision.ok) return { status: "error", summary: decision.message };
     if (!decision.change) return { status: "success", summary: `That goal is already ${to}.` };
 
-    const goalText = goal.content.slice(0, 80);
-    const backToInstructor = decision.change.to === "proposed";
-    const gate = await confirmationGate(
-      "update_goal_status",
-      { goalId, status },
-      ctx,
-      backToInstructor
-        ? `Bring back the goal "${goalText}"? Your instructor will check it before it counts.`
-        : `Mark the goal "${goalText}" as ${status}?`,
-      backToInstructor ? "Bring it back" : `Mark ${status}`,
-    );
+    const card = goalStatusCard(goal.content, status, decision.change);
+    const gate = await confirmationGate("update_goal_status", { goalId, status }, ctx, card.summary, card.label);
     if (gate) return gate;
 
     return executeAndLedger("update_goal_status", { goalId, status }, ctx, async () => {
-      // The shared transition path: write + goals cache invalidation +
-      // level progression + BHAG XP, exactly what the HTTP route does.
+      // The shared transition path: write, confirmation memory, goals cache
+      // invalidation, level progression and BHAG XP, as the HTTP routes do.
       const result = await applyGoalTransition({ actor, goal, request: { to } });
       if (!result.ok) throw new Error(result.message);
-      // A staff move that accepted a Sage goal recorded a confirmation; tell
-      // Sage, as the staff goal route does. Fire-and-forget, idempotent per goal.
-      if (result.changed && result.confirmed) {
-        void recordGoalConfirmationMemory({
-          studentId: goal.studentId,
-          goalId: goal.id,
-          level: result.goal.level,
-          content: result.goal.content,
-          at: result.goal.confirmedAt ?? undefined,
-        });
-      }
-      // FS13: a dismissed Sage goal nobody confirmed comes back as proposed.
-      // The student reads this summary, so say what happened in plain words.
-      const stored = result.changed ? result.goal.status : to;
-      if (stored === "proposed") {
-        return {
-          summary: "Your goal is back on your list. Your instructor will check it before it counts.",
-          data: { goalId, status: stored },
-        };
-      }
-      return { summary: `Goal updated to ${to}.`, data: { goalId, status: stored } };
+      return goalStatusOutcome(goalId, status, to, result);
     });
   },
 };
