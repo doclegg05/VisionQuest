@@ -285,6 +285,14 @@ Rewrite the outcome strings in `src/lib/dashboard/readers.ts:87-90` in this patt
 
 **Proved by.** Component tests at 375 px find no search box, select or paging on the student home, and find staff views unchanged. Unit tests pin the new strings for the empty, partial and complete states. A browser harness spec in the CI e2e job measures the page under 1,400 px for a new student. `npm run ui-copy:readability` passes. `npm run readiness -- --only=M1 --no-write` shows M1 has not risen.
 
+**Found by the mock, 2026-12-01.** The designer's mock (`docs/mocks/2026-12-02-student-home.html` on local branch `sh1/student-home-mock`) turned up five things this spec had wrong or had missed. Each was checked in the code.
+
+- A student first sees Home after an instructor approves orientation (V7, FS10). The "new student" this spec measures is that student: orientation done, the Discover step current, no tasks. The mock's page for them measures 1,321 px at 375 px, against the 1,400 target.
+- Removing the page heading would remove the only way to Sage from Home on a computer. The "Talk to Sage" link lives in the heading (`src/app/(student)/dashboard/page.tsx`), and the student side menu has no Sage item. The build keeps a header row on wide screens with the heading "Home" and "Talk to Sage". On a phone the heading is hidden but present for screen readers, and the bottom bar has Sage. FS9's one name, "Home", applies to that heading.
+- That "Talk to Sage" link is close to invisible in the light theme today. `.secondary-button` in `src/app/globals.css` is white words on a translucent white fill, made for a dark banner, and has no light-theme rule. The contrast check in CI cannot see it because the fill is a gradient. The class has 23 uses under `src/`; only this one was read. The build gives the home's button a style that passes in both themes and checks the other 22.
+- The next-step card paints a blocked step in the danger colour (`src/components/progression/PathToEmployment.tsx`), which breaks V3: red is for safety only. The mock shows it in the warning colour. The build changes it there, with a test.
+- "2 done. 1 checked by your instructor. 1 waiting to be checked." can read as four certificates when there are two. The mock uses "2 done: 1 checked by your instructor, 1 waiting to be checked." and the same shape for the Ready-to-Work row. Britt picks between them in the mock's list of choices.
+
 **Agent.** `frontend-designer` with `impeccable`, after Britt approves V2.
 
 ## IH1: the instructor home is a class dashboard in three layers
