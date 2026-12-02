@@ -143,6 +143,21 @@ jobs:
       - name: Process tooling tests
         run: npm run test:process-tools
 
+      - name: Script unit tests
+        # Tests beside scripts/ that sat outside every other glob and ran in
+        # no workflow (TS3). test:preview covers the macOS developer-preview
+        # tool's helpers, which run on Linux too.
+        run: |
+          npm run test:scripts
+          npm run test:preview
+
+      - name: Prove every test file runs in a workflow
+        # Fails on a tracked test or spec file that no workflow `run:` line
+        # reaches, directly or through an npm script, unless
+        # scripts/ci/unwired-tests.txt lists it with a reason. Database suites
+        # must be named, because a glob loads them skipped. DB-free.
+        run: node scripts/ci/check-unwired-tests.mjs
+
       - name: Catalog integrity (hard gate — DB-free checks only)
         # catalog:validate needs a live DB ONLY for the program_document node
         # type (fetching ProgramDocument rows to diff title/audience/category
@@ -180,6 +195,7 @@ jobs:
           # NODE_OPTIONS and a cleared NODE_TEST_CONTEXT would overwrite the
           # report file. The check then fails loudly on a short list; it never
           # passes a dropped file. No test under src/ does this today.
+          # pii-log-grep reads this step's saved output and needs the spec reporter on stdout.
           NODE_OPTIONS: >-
             --test-reporter=spec --test-reporter-destination=stdout
             --test-reporter=./scripts/ci/reported-files-reporter.mjs
@@ -271,6 +287,18 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           JOB_REAPER_DB_TEST_ENABLED: "true"
 
+      - name: Run cron health monitor role integration test
+        # MON2: the nightly Cron Health key is the vq_cron_monitor role. As
+        # that role, monitoring.cron_health() returns the summary, and no
+        # student, pg_cron or pg_net table can be read or written, and no
+        # other role can be taken. Builds pg_cron and pg_net stand-ins, which
+        # this database lacks, and drops them afterwards.
+        run: node scripts/ci/check-db-suite.mjs --min 28 -- npm run test:cronmonitor
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          CRON_MONITOR_DB_TEST_ENABLED: "true"
+
       - name: Run demo closeout integration test
         # H10: the closeout deletes the marked demo accounts and everything
         # attached to them in one transaction. Only a real database can show
@@ -309,6 +337,62 @@ jobs:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DB_TRANSACTION_TEST_ENABLED: "true"
+
+      - name: Run coordinator forms rollup region integration test
+        # C7: with two real regions in one database, the coordinator forms
+        # rollup counts only its own region's students and suppresses small
+        # cells. Mocks cannot show a `where` clause that does not bind. Same
+        # hermetic Postgres as the steps above.
+        run: node scripts/ci/check-db-suite.mjs --min 6 -- npm run test:regionrollup
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          REGION_ROLLUP_DB_TEST: "true"
+
+      - name: Run staff recipients integration test
+        # W2 and S1: findAssignedInstructors returns only active staff
+        # instructors of live classes, from real rows and joins. Same hermetic
+        # Postgres as the steps above.
+        run: node scripts/ci/check-db-suite.mjs --min 8 -- npm run test:staffrecipients
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          STAFF_RECIPIENTS_DB_TEST: "true"
+
+      # The next two suites refuse a shared database. Each starts its own
+      # throwaway Postgres cluster from the runner's PostgreSQL binaries
+      # (socket-only for the first, a random loopback port for the second),
+      # replays the migrations into it and removes it afterwards. The
+      # migrations need pgvector, which the runner's PostgreSQL lacks, so it is
+      # installed for the newest PostgreSQL the runner carries.
+      - name: Install pgvector for the runner's PostgreSQL
+        run: |
+          set -euo pipefail
+          version="$(ls /usr/lib/postgresql 2>/dev/null | sort -n | tail -1)"
+          if [ -z "$version" ]; then
+            echo "::error::This runner has no PostgreSQL server binaries under /usr/lib/postgresql."
+            exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "postgresql-$version-pgvector"
+          echo "RUNNER_PG_BIN=/usr/lib/postgresql/$version/bin" >> "$GITHUB_ENV"
+
+      - name: Run dashboard task RLS test in a disposable cluster
+        # StudentTask ownership, teacher scope, optimistic versions and bulk
+        # rollback, through the real task service as the restricted vq_app
+        # role. scripts/verify-dashboard-rls.mjs builds the cluster; the test
+        # checks it is talking to that cluster and nothing else.
+        run: node scripts/ci/check-db-suite.mjs --min 7 -- npm run test:dashboardtasks
+        env:
+          DASHBOARD_PG_BIN: ${{ env.RUNNER_PG_BIN }}
+
+      - name: Run embedding index migration test in a disposable cluster
+        # The embeddinggemma index switch activates and rolls back atomically
+        # and rejects stale sources and settings, against real pgvector.
+        run: node scripts/ci/check-db-suite.mjs --min 1 -- npm run test:embeddingindex
+        env:
+          VQ_TEST_MIGRATION_DB: "1"
+          PG_BIN: ${{ env.RUNNER_PG_BIN }}
 
       # --- Gate-tier benchmarks ------------------------------------------
       # Numbers, not pass/fail: each suite writes reports/benchmarks/latest/
@@ -407,7 +491,8 @@ jobs:
   #   - e2e/placement-bridge.spec.ts and e2e/orientation-student-profile
   #     .spec.ts: both hard-read DATABASE_URL from .env.local (absent in CI)
   #     and expect `npm run db:seed` data — dev-DB-coupled; porting them to
-  #     the env-first helper in e2e/helpers/db.ts is a follow-up.
+  #     the env-first helper in e2e/helpers/db.ts is a follow-up. Both are on
+  #     scripts/ci/unwired-tests.txt, which the verify job checks.
   #   - e2e/a11y-authenticated.spec.ts moved INTO the gating step below
   #     (D4, 2026-09-07): the `axe-authenticated` benchmark (gate tier,
   #     config/benchmarks/axe-authenticated.json) measures 0 violations —
@@ -539,6 +624,11 @@ jobs:
           e2e/theme-variant.spec.ts
           e2e/cohort-demo-off.spec.ts
           e2e/first-day-journey.spec.ts
+          e2e/theme-default.spec.ts
+          e2e/goals-layout.spec.ts
+          e2e/resume-print-csp.spec.ts
+          e2e/ui-primitives.spec.ts
+          e2e/vision-board-undo.spec.ts
           --reporter=line --timeout=120000
 
       # Cohort demo mode, switch ON. COHORT_DEMO_MODE is set on this step and
