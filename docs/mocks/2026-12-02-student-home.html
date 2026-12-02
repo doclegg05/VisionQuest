@@ -119,7 +119,7 @@ body {
   --focus-halo: rgba(211, 178, 87, 0);
 }
 .vq *:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; box-shadow: 0 0 0 5px var(--focus-halo); }
-.vq a { color: inherit; }
+:where(.vq a) { color: inherit; }   /* zero specificity: any class on a link (button, tab) sets its own colour */
 .vq svg { flex-shrink: 0; }
 .vq .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -137,8 +137,7 @@ body {
 .vq.full .scroll { overflow: visible; }
 .vq.phone.full .scroll { flex: none; }
 .vq.full .topbar, .vq.full .bottombar { position: static; }
-.vq.desktop.full { height: auto; align-items: flex-start; }
-.vq.desktop.full .sidebar-wrap { height: 800px; }
+.vq.desktop.full { height: auto; min-height: 800px; align-items: stretch; }
 
 /* Phone top bar (MobileTopBar) */
 .topbar {
@@ -166,7 +165,9 @@ body {
   display: flex; align-items: flex-end; justify-content: space-around; padding: 6px 8px 8px;
 }
 .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 12px; min-height: 44px; text-decoration: none; color: var(--ink-muted); font-size: 13px; font-weight: 500; line-height: 1.2; }
-.tab.on { color: var(--success-text); }
+.tab.on { color: var(--success-text); font-weight: 700; }
+.tab .pill { display: grid; place-items: center; width: 48px; height: 28px; border-radius: 999px; }
+.tab.on .pill { background: var(--badge-success-bg); box-shadow: inset 0 0 0 1px var(--accent-green); }
 .tab .dot { width: 4px; height: 4px; border-radius: 2px; background: var(--accent-green); margin-top: 2px; }
 .tab.sage { padding-top: 0; }
 .tab.sage .fab { width: 44px; height: 44px; margin-top: -16px; border-radius: 999px; background: var(--accent-green); color: var(--on-accent); display: grid; place-items: center; box-shadow: 0 4px 16px var(--glow-green); }
@@ -255,7 +256,7 @@ body {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 44px; padding: 8px 14px; border-radius: var(--radius-md);
   border: 1px solid var(--ink-strong); background: transparent; color: var(--ink-strong);
-  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none;
 }
 .btn-outline:hover { background: var(--surface-interactive); }
 .btn-text { min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--ink-strong); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
@@ -297,9 +298,9 @@ body {
 .prog { list-style: none; margin: 8px 0 0; padding: 0; }
 .prog li + li { border-top: 1px solid var(--border); }
 .prog a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; text-decoration: none; }
-.prog .body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.5; }
-.prog .lab { font-weight: 700; margin-right: 8px; }
-.prog .val { color: var(--ink-muted); }
+.prog .body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.5; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.prog .lab { font-weight: 700; flex: none; }
+.prog .val { color: var(--ink-muted); flex: 0 1 auto; min-width: 0; }  /* basis = its full width, so it drops to its own line whole */
 .prog .val span { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
 .prog .val .k-none { white-space: normal; display: inline; }
 .prog .val svg { align-self: center; }
@@ -308,7 +309,7 @@ body {
 /* 5. Daily check-in (MoodCheckInCard, copied) */
 .mood .q { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
 .faces { margin-top: 8px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
-.faces button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; min-width: 44px; padding: 6px 4px; border-radius: 12px; border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.faces button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; line-height: 1.25; gap: 2px; min-height: 44px; min-width: 44px; padding: 6px 4px; border-radius: 12px; border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .faces button:hover { background: var(--surface-interactive); }
 .faces .e { font-size: 22px; line-height: 1; }
 .mood .saved { margin: 6px 0 0; font-size: 15px; color: var(--ink-muted); }
@@ -352,7 +353,7 @@ body {
     <h2>What changed from today's home</h2>
     <ul>
       <li>A student first sees Home after their instructor approves their orientation. Their first visit points them to Sage.</li>
-      <li>On that first visit, on a phone, the page is about a third as tall as today (about 1,290 px instead of 4,191 px; the counter above the frame shows the real number).</li>
+      <li>On that first visit, on a phone, the page is about a third as tall as today (about 1,320 px instead of 4,191 px; the counter above the frame shows the real number).</li>
       <li>Tasks are plain cards with one "Mark done" button each. Search, filters, columns, select-all and page numbers are gone for students. Instructors keep theirs.</li>
       <li>The next appointment and notes from the instructor show only when there is one. The boxes that said "nothing here" are gone.</li>
       <li>Progress is four short rows in plain words. Each opens its own page. "Done", "checked by your instructor" and "waiting to be checked" each have their own mark.</li>
@@ -539,14 +540,14 @@ body {
   function bottomBar(s) {
     function tab(key, on) {
       var n = NAV[key];
-      return '<a class="tab' + (on ? " on" : "") + '" href="#"' + (on ? ' aria-current="page"' : "") + '>' + icon(n.icon, 22, on ? 2.4 : 1.8) + '<span>' + n.label + '</span>' + (on ? '<span class="dot"></span>' : "") + '</a>';
+      return '<a class="tab' + (on ? " on" : "") + '" href="#"' + (on ? ' aria-current="page"' : "") + '><span class="pill">' + icon(n.icon, 22, on ? 2.4 : 1.8) + '</span><span>' + n.label + '</span>' + (on ? '<span class="dot"></span>' : "") + '</a>';
     }
     var all = s.main.concat(s.lower);
     return '<nav class="bottombar" aria-label="Main navigation">' +
       tab(all[0], true) + tab(all[1], false) +
       '<a class="tab sage" href="#" aria-label="Open Sage chat"><span class="fab">' + icon("chat", 22) + '</span><span>Sage</span></a>' +
       tab("learning", false) +
-      '<button class="tab" type="button" aria-label="More navigation options" style="border:0;background:none;font:inherit;font-size:13px">' + icon("dots", 22) + '<span>More</span></button>' +
+      '<button class="tab" type="button" aria-label="More navigation options" style="border:0;background:none;font:inherit;font-size:13px">' + '<span class="pill">' + icon("dots", 22) + '</span><span>More</span></button>' +
       '</nav>';
   }
   function sidebar(s) {
