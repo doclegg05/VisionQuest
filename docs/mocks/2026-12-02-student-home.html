@@ -19,7 +19,7 @@ body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 16px; line-height: 1.5;
 }
-.chrome { max-width: 1340px; margin: 0 auto; padding: 16px; }
+.chrome { max-width: 1560px; margin: 0 auto; padding: 16px; }
 .chrome h1 { font-size: 20px; margin: 0 0 4px; }
 .chrome .sub { margin: 0 0 12px; color: #4b5563; font-size: 14px; }
 .strip {
@@ -43,6 +43,11 @@ body {
 }
 .device.phone { width: 395px; }   /* 375 screen + 2 x 10 bezel */
 .device.desktop { width: 1300px; border-radius: 12px; } /* 1280 screen */
+.sheet { display: flex; flex-direction: column; align-items: center; gap: 32px; }
+.sheet .row3 { display: flex; gap: 24px; align-items: flex-start; }
+.sheet .frame { display: flex; flex-direction: column; gap: 8px; }
+.sheet .flabel { margin: 0; font-size: 14px; font-weight: 600; color: #1f2328; text-align: center; }
+.sheet .device { margin: 0; }
 .notes {
   max-width: 760px; margin: 24px auto 48px; background: #fff; border-radius: 8px; padding: 20px 24px;
   font-size: 16px; line-height: 1.6;
@@ -75,8 +80,6 @@ body {
   --badge-info-text: #004071;
   --badge-success-bg: rgba(55, 181, 80, 0.08);
   --badge-success-text: #1e7a2e;
-  --badge-error-bg: rgba(167, 37, 63, 0.1);
-  --badge-error-text: #a7253f;
   --grad-progress: linear-gradient(90deg, #007baf 0%, #d3b257 100%);
   --progress-edge: #004071;
   --glow-green: rgba(55, 181, 80, 0.15);
@@ -108,8 +111,6 @@ body {
   --badge-info-text: #ffffff;
   --badge-success-bg: rgba(55, 181, 80, 0.2);
   --badge-success-text: #ffffff;
-  --badge-error-bg: rgba(167, 37, 63, 0.35);
-  --badge-error-text: #ffffff;
   --alert-mark: #d3b257;   /* --accent-gold, dark */
   --progress-edge: #d3b257;
   --glow-green: rgba(55, 181, 80, 0.25);
@@ -131,6 +132,13 @@ body {
 .phone .scroll { display: flex; flex-direction: column; }
 .phone .page { padding: 14px 14px 108px; flex: 1; }     /* page-shell + app-main pb-28, less the in-flow bar */
 .desktop .scroll { padding: 20px 20px 40px 16px; }
+/* All at once: whole page, no inner scrolling, bars drawn in place */
+.vq.phone.full { height: auto; }
+.vq.full .scroll { overflow: visible; }
+.vq.phone.full .scroll { flex: none; }
+.vq.full .topbar, .vq.full .bottombar { position: static; }
+.vq.desktop.full { height: auto; align-items: flex-start; }
+.vq.desktop.full .sidebar-wrap { height: 800px; }
 
 /* Phone top bar (MobileTopBar) */
 .topbar {
@@ -198,7 +206,9 @@ body {
 
 /* Desktop arrangement: same reading order, two columns below the next step */
 .desktop .home { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.desktop .home > .next { grid-column: 1 / -1; }
+.desktop .home > .next, .desktop .home > .page-head { grid-column: 1 / -1; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.h1 { font-family: var(--font-display); font-weight: 400; font-size: 28px; line-height: 1.2; margin: 0; }
 .desktop .col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .phone .col { display: flex; flex-direction: column; gap: 12px; }
 
@@ -222,7 +232,7 @@ body {
 .strip8 .c { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: var(--surface-muted); color: var(--ink-muted); }
 .strip8 .c.done { background: var(--badge-success-bg); color: var(--badge-success-text); }
 .strip8 .c.now { background: var(--accent-green); color: var(--on-accent); box-shadow: 0 4px 12px var(--glow-green); transform: scale(1.05); }
-.strip8 .c.blocked { background: var(--badge-error-bg); color: var(--badge-error-text); }
+.strip8 .c.blocked { background: var(--surface-raised); color: var(--alert-mark); box-shadow: inset 0 0 0 2px var(--alert-mark); }
 .strip8 .lab { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--ink-muted); letter-spacing: .02em; }
 .strip8 .lab.strong { color: var(--ink-strong); }
 .ns-body { border-top: 1px solid var(--border); padding-top: 20px; display: flex; flex-direction: column; gap: 20px; }
@@ -313,7 +323,7 @@ body {
     <fieldset>
       <legend>Student</legend>
       <div class="seg" data-ctl="student">
-        <button type="button" data-v="new" aria-pressed="true">Brand new</button>
+        <button type="button" data-v="new" aria-pressed="true">Just approved</button>
         <button type="button" data-v="mid" aria-pressed="false">In the middle</button>
         <button type="button" data-v="done" aria-pressed="false">Nearly done</button>
       </div>
@@ -330,21 +340,24 @@ body {
       <div class="seg" data-ctl="width">
         <button type="button" data-v="phone" aria-pressed="true">Phone 375 px</button>
         <button type="button" data-v="desktop" aria-pressed="false">Desktop 1280 px</button>
+        <button type="button" data-v="all" aria-pressed="false">All at once</button>
       </div>
     </fieldset>
     <p class="readout" aria-live="polite">Page height: <strong id="h">…</strong></p>
   </div>
 
-  <div class="stage"><div class="device phone" id="device"></div></div>
+  <div class="stage" id="stage"></div>
 
   <section class="notes" aria-label="Notes for the program owner">
     <h2>What changed from today's home</h2>
     <ul>
-      <li>For a new student on a phone, the page is about a third as tall as today (about 1,330 px instead of 4,191 px; the counter above the frame shows the real number).</li>
+      <li>A student first sees Home after their instructor approves their orientation. Their first visit points them to Sage.</li>
+      <li>On that first visit, on a phone, the page is about a third as tall as today (about 1,290 px instead of 4,191 px; the counter above the frame shows the real number).</li>
       <li>Tasks are plain cards with one "Mark done" button each. Search, filters, columns, select-all and page numbers are gone for students. Instructors keep theirs.</li>
       <li>The next appointment and notes from the instructor show only when there is one. The boxes that said "nothing here" are gone.</li>
       <li>Progress is four short rows in plain words. Each opens its own page. "Done", "checked by your instructor" and "waiting to be checked" each have their own mark.</li>
-      <li>The "Updated 1:11 PM UTC" lines, the Refresh button, the "Your Dashboard" heading and the task chart are gone. The page still updates by itself.</li>
+      <li>The "Updated 1:11 PM UTC" lines, the Refresh button and the task chart are gone. The page still updates by itself.</li>
+      <li>On a computer, the heading now just says "Home", with "Talk to Sage" beside it. On a phone the heading is gone, because the bottom bar already shows Home and Sage.</li>
       <li>A late task says when it was due and that the student can still finish it. It is never red.</li>
     </ul>
 
@@ -356,6 +369,9 @@ body {
       <li><strong>What are the four progress rows called?</strong> My pick: Learning, Ready-to-Work, Jobs, Education. <span class="why">"Jobs" is a shorter, everyday word than "Employment". With a resume it reads "Resume on file. 6 job applications."; with a plan, "Plan on file."</span></li>
       <li><strong>Do we show a count of zero?</strong> My pick: leave it out, so a student with every certificate checked reads "5 done. All 5 checked by your instructor." <span class="why">"0 waiting to be checked" is one more thing to read that says nothing.</span></li>
       <li><strong>Do we say who added a task?</strong> My pick: tasks from the instructor say "From your instructor"; the student's own say nothing. <span class="why">It tells the student which tasks someone is waiting on.</span></li>
+      <li><strong>How do the Learning and Ready-to-Work rows count?</strong> My pick: "2 done: 1 checked by your instructor, 1 waiting to be checked." and "3 of 10 done: 1 waiting for your instructor." <span class="why">The colon shows the checked and waiting ones are part of the done ones, so it never reads as four things when there are two.</span> Other answer, the plan's wording: "2 done. 1 checked by your instructor. 1 waiting to be checked."</li>
+      <li><strong>How does a student reach Sage on a computer?</strong> My pick: a slim row at the top with "Home" on the left and "Talk to Sage" on the right. <span class="why">It is where the button is today, and the side menu stays as it is.</span> Other answer: a Sage item in the student's side menu.</li>
+      <li><strong>What colour is a stuck step on the path?</strong> My pick: gold, the same mark as a note from the instructor, with the warning icon kept. <span class="why">Red is for safety concerns only. Today's card turns the "Follow Up" step red whenever a task or note is open; the mock changes that (see the student in the middle, on a computer).</span> Other answer: keep today's red.</li>
     </ol>
 
     <h2>What this mock does not show</h2>
@@ -367,12 +383,10 @@ body {
       <li>Undo after "Mark done", and tablet widths.</li>
     </ul>
 
-    <h2>Where I think the plan should change</h2>
+    <h2>Something I found in today's app</h2>
     <ul>
-      <li><strong>The Learning sentence counts the same certificates twice.</strong> "2 done. 1 checked by your instructor. 1 waiting to be checked." can read as four certificates when there are two. I would write "2 done: 1 checked by your instructor, 1 waiting to be checked." The mock shows the plan's wording.</li>
-      <li><strong>On a computer, the student loses the way to Sage.</strong> The plan drops the heading that held "Talk to Sage". The student menu has no Sage item, and the floating Sage button is hidden on the home page. Phones are fine: Sage sits in the bottom bar.</li>
-      <li><strong>The next-step card still uses red.</strong> On a computer, its "Follow Up" step turns red whenever any task or note is open (see the student in the middle). That breaks "red is for safety only". I would make it plain or gold.</li>
-      <li><strong>The page needs a heading for screen readers.</strong> With "Your Dashboard" gone, the mock adds a hidden "Home" heading.</li>
+      <li><strong>Today's "Talk to Sage" button is hard to see in the light theme.</strong> Its style draws white words on a nearly white background. The mock draws it with a dark outline and dark words instead, which reads in both themes.</li>
+      <li><strong>On a phone the "Home" heading is hidden but still there,</strong> so screen readers can find it.</li>
     </ul>
   </section>
 </div>
@@ -444,16 +458,21 @@ body {
   /* ---------- Next-step copy (src/lib/progression/student-next-step.ts, verbatim) ---------- */
   var STEPS = ["Orientation", "Discover", "Goal", "Learn", "Prove", "Prepare", "Apply", "Follow Up"];
 
+  /* ---------- Starting view. Edit this one line to change what the file opens on.
+     student: "new" (just approved) | "mid" | "done"; theme: "light" | "dark";
+     width: "phone" | "desktop" | "all" ---------- */
+  var INITIAL = { student: "new", theme: "light", width: "phone" };
+
   /* ---------- The three students (all invented) ---------- */
   var STUDENTS = {
     "new": {
-      name: "Keisha Lowry",
-      main: ["home", "goals", "orientation", "learning"], lower: ["vision", "docs", "memory", "help"],
-      steps: ["now", "lock", "lock", "lock", "lock", "lock", "lock", "lock"], current: 0,
-      title: "Finish your orientation checklist",
-      desc: "Complete each item on your orientation checklist. It gets you set up for the program.",
-      why: "Orientation covers the basics you need before career work starts. Finish it to open the rest of your path.",
-      action: "Go to Orientation",
+      label: "Just approved", name: "Keisha Lowry",
+      main: ["home", "goals", "learning"], lower: ["vision", "docs", "memory", "help", "orientation"],
+      steps: ["done", "now", "lock", "lock", "lock", "lock", "lock", "lock"], current: 1,
+      title: "Talk to Sage about your career interests",
+      desc: "Chat with Sage to explore your strengths, interests, and matching career paths.",
+      why: "Knowing your target career field helps you focus your study on jobs that fit you.",
+      action: "Chat with Sage",
       tasks: [], appointment: null, alerts: [],
       progress: [
         { lab: "Learning", parts: [{ t: "None yet." }] },
@@ -463,7 +482,7 @@ body {
       ]
     },
     "mid": {
-      name: "Dale Pruitt",
+      label: "In the middle", name: "Dale Pruitt",
       main: ["home", "goals", "learning", "portfolio", "career", "advising"], lower: ["vision", "docs", "memory", "help", "orientation"],
       steps: ["done", "done", "done", "done", "now", "lock", "lock", "blocked"], current: 4,
       title: "Add proof of what you can do",
@@ -478,14 +497,14 @@ body {
       appointment: { when: "Tomorrow, Wed, Dec 2 at 10:00 AM", what: "Resume check-in with Ms. Haddad", where: "Room 104" },
       alerts: [{ text: "Your instructor asked for a change on your Budget Worksheet.", link: "See what to change" }],
       progress: [
-        { lab: "Learning", parts: [{ k: "done", t: "2 done." }, { k: "checked", t: "1 checked by your instructor." }, { k: "wait", t: "1 waiting to be checked." }] },
-        { lab: "Ready-to-Work", parts: [{ k: "done", t: "3 of 10 done." }, { k: "wait", t: "1 waiting for your instructor." }] },
+        { lab: "Learning", parts: [{ k: "done", t: "2 done:" }, { k: "checked", t: "1 checked by your instructor," }, { k: "wait", t: "1 waiting to be checked." }] },
+        { lab: "Ready-to-Work", parts: [{ k: "done", t: "3 of 10 done:" }, { k: "wait", t: "1 waiting for your instructor." }] },
         { lab: "Jobs", parts: [{ t: "No resume yet. Start one in Portfolio." }] },
         { lab: "Education", parts: [{ t: "Plan on file." }] }
       ]
     },
     "done": {
-      name: "Jordan Ellis",
+      label: "Nearly done", name: "Jordan Ellis",
       main: ["home", "goals", "learning", "portfolio", "career", "advising"], lower: ["vision", "docs", "memory", "help", "orientation"],
       steps: ["done", "done", "done", "done", "done", "done", "done", "now"], current: 7, doneCount: 8,
       title: "Keep your applications moving",
@@ -494,20 +513,20 @@ body {
       action: "Go to Career Hub",
       tasks: [], appointment: null, alerts: [],
       progress: [
-        { lab: "Learning", parts: [{ k: "done", t: "5 done." }, { k: "checked", t: "All 5 checked by your instructor." }] },
-        { lab: "Ready-to-Work", parts: [{ k: "done", t: "10 of 10 done." }] },
+        { lab: "Learning", parts: [{ k: "done", t: "5 done:" }, { k: "checked", t: "all checked by your instructor." }] },
+        { lab: "Ready-to-Work", parts: [{ k: "done", t: "10 of 10 done:" }, { k: "checked", t: "all checked by your instructor." }] },
         { lab: "Jobs", parts: [{ t: "Resume on file. 6 job applications." }] },
         { lab: "Education", parts: [{ t: "Plan on file." }] }
       ]
     }
   };
 
-  var state = { student: "new", theme: "light", width: "phone", tasks: {}, adding: false, status: "", mood: "idle", seq: 0 };
-  function resetStudent() {
-    var s = STUDENTS[state.student];
-    state.tasks[state.student] = s.tasks.map(function (t) { return Object.assign({}, t); });
-    state.adding = false; state.status = ""; state.mood = "idle";
+  /* ---------- State: one record per student, so "All at once" keeps each phone's own clicks ---------- */
+  var state = { student: INITIAL.student, theme: INITIAL.theme, width: INITIAL.width, per: {}, seq: 0, focus: null };
+  function freshRecord(sid) {
+    return { tasks: STUDENTS[sid].tasks.map(function (t) { return Object.assign({}, t); }), adding: false, status: "", last: "", mood: "idle" };
   }
+  function rec(sid) { if (!state.per[sid]) state.per[sid] = freshRecord(sid); return state.per[sid]; }
 
   /* ---------- Shell ---------- */
   function topBar() {
@@ -547,7 +566,7 @@ body {
   }
 
   /* ---------- 1. Next-step card ---------- */
-  function nextStep(s) {
+  function nextStep(s, width) {
     var done = s.doneCount != null ? s.doneCount : s.steps.filter(function (x) { return x === "done"; }).length;
     var pct = Math.round((done / STEPS.length) * 100);
     var summary = '<div class="ns-sum"><div class="top"><p class="pos">Step ' + (s.current + 1) + ' of 8<span>: ' + STEPS[s.current] + '</span></p><p class="done">' + done + ' done</p></div>' +
@@ -557,10 +576,11 @@ body {
       var ic = st === "done" ? icon("checkCircle", 20, 2) : st === "lock" ? icon("lock", 16) : st === "blocked" ? icon("warning", 20) : icon("sparkle", 18, 1);
       var prev = i === 0 ? "none" : (s.steps[i] === "done" ? "ok" : "");
       var next = i === STEPS.length - 1 ? "none" : (s.steps[i + 1] === "done" ? "ok" : "");
-      return '<li><div class="rail"><span class="line ' + prev + '"></span><span class="c ' + st + '">' + ic + '</span><span class="line ' + next + '"></span></div><span class="lab' + (st === "now" || st === "done" ? " strong" : "") + '">' + label + '</span></li>';
+      var sr = st === "blocked" ? '<span class="sr-only">Needs attention.</span>' : "";
+      return '<li><div class="rail"><span class="line ' + prev + '"></span><span class="c ' + st + '">' + ic + '</span><span class="line ' + next + '"></span></div><span class="lab' + (st === "now" || st === "done" ? " strong" : "") + '">' + label + sr + '</span></li>';
     }).join("") + '</ol>';
     return '<section class="next" aria-label="Your next action">' +
-      (state.width === "phone" ? summary : strip) +
+      (width === "phone" ? summary : strip) +
       '<div class="ns-body"><div class="txt"><span class="badge">Do this next</span>' +
       '<h2 class="ns-title">' + s.title + '</h2><p class="ns-desc">' + s.desc + '</p>' +
       '<div class="why"><p><strong>Why this matters for your career:</strong> ' + s.why + '</p></div></div>' +
@@ -568,9 +588,10 @@ body {
   }
 
   /* ---------- 2. My tasks ---------- */
-  function tasksCard() {
-    var list = state.tasks[state.student].slice().sort(function (a, b) { return (a.due || "9999") < (b.due || "9999") ? -1 : 1; });
-    var body;
+  function tasksCard(sid) {
+    var r = rec(sid);
+    var list = r.tasks.slice().sort(function (a, b) { return (a.due || "9999") < (b.due || "9999") ? -1 : 1; });
+    var body, statusHtml = "";
     if (list.length) {
       body = '<ul class="tasks">' + list.map(function (t) {
         var d = dueLine(t.due);
@@ -579,18 +600,22 @@ body {
           (t.fromInstructor ? '<span class="from">From your instructor</span>' : "") + '</div>' +
           '<button class="btn-outline" type="button" data-done="' + esc(t.id) + '" aria-label="Mark done: ' + esc(t.title) + '">' + icon("check", 18, 2.4) + 'Mark done</button></li>';
       }).join("") + '</ul>';
+      if (r.status) statusHtml = icon("check", 18, 2.4) + '<span>' + esc(r.status) + '</span>';
+    } else if (r.last === "done") {
+      // The last task just went: one message, said once.
+      body = '<p class="empty" style="color:var(--ink-strong);display:flex;align-items:center;gap:6px">' + icon("check", 18, 2.4) + '<span>You finished every task. Nice work.</span></p>';
     } else {
-      body = '<p class="empty">' + (state.status ? "You finished every task. Nice work." : "No tasks yet.") + '</p>';
+      body = '<p class="empty">No tasks yet.</p>';
     }
-    var form = state.adding ?
-      '<form class="addform" id="addform" novalidate>' +
-        '<div><label for="nt">What do you need to do?</label><input id="nt" name="nt" type="text" autocomplete="off" aria-describedby="nt-hint"><p class="hint" id="nt-hint" hidden>' + icon("info", 16) + '<span>Type what you need to do first.</span></p></div>' +
-        '<div><label for="nd">Due date <span class="muted" style="font-weight:400">(you can skip this)</span></label><input id="nd" name="nd" type="date"></div>' +
+    var form = r.adding ?
+      '<form class="addform" novalidate>' +
+        '<div><label for="nt-' + sid + '">What do you need to do?</label><input id="nt-' + sid + '" name="nt" type="text" autocomplete="off" aria-describedby="nh-' + sid + '"><p class="hint" id="nh-' + sid + '" hidden>' + icon("info", 16) + '<span>Type what you need to do first.</span></p></div>' +
+        '<div><label for="nd-' + sid + '">Due date <span class="muted" style="font-weight:400">(you can skip this)</span></label><input id="nd-' + sid + '" name="nd" type="date"></div>' +
         '<div class="row"><button class="btn-primary" type="submit" style="align-self:auto">Save task</button><button class="btn-text" type="button" data-cancel>Cancel</button></div>' +
       '</form>' : "";
-    return '<section class="card" aria-labelledby="tasks-h"><div class="sec-head"><h2 class="h2" id="tasks-h">My tasks</h2>' +
-      (state.adding ? "" : '<button class="btn-outline" type="button" data-add>' + icon("plus", 18, 2.4) + 'Add a task</button>') + '</div>' +
-      body + '<p class="status" role="status" aria-live="polite">' + (state.status ? icon("check", 18, 2.4) + '<span>' + esc(state.status) + '</span>' : "") + '</p>' + form + '</section>';
+    return '<section class="card" aria-labelledby="tasks-h-' + sid + '"><div class="sec-head"><h2 class="h2" id="tasks-h-' + sid + '">My tasks</h2>' +
+      (r.adding ? "" : '<button class="btn-outline" type="button" data-add>' + icon("plus", 18, 2.4) + 'Add a task</button>') + '</div>' +
+      body + '<p class="status" role="status" aria-live="polite">' + statusHtml + '</p>' + form + '</section>';
   }
 
   /* ---------- 3. Appointment and alerts (only when one exists) ---------- */
@@ -608,9 +633,9 @@ body {
   }
 
   /* ---------- 4. My progress ---------- */
-  function progress(s) {
+  function progress(s, sid) {
     var KI = { done: "checkCircle", checked: "seal", wait: "clock" };
-    return '<section class="card" aria-labelledby="prog-h"><h2 class="h2" id="prog-h">My progress</h2><ul class="prog">' +
+    return '<section class="card" aria-labelledby="prog-h-' + sid + '"><h2 class="h2" id="prog-h-' + sid + '">My progress</h2><ul class="prog">' +
       s.progress.map(function (r) {
         var val = r.parts.map(function (p) { return '<span class="k-' + (p.k || "none") + '">' + (p.k ? icon(KI[p.k], 16, 2) : "") + p.t + '</span>'; }).join("");
         return '<li><a href="#"><span class="body"><span class="lab">' + r.lab + '</span><span class="val">' + val + '</span></span>' + icon("caret", 20, 2.2) + '</a></li>';
@@ -619,89 +644,110 @@ body {
 
   /* ---------- 5. Daily check-in (unchanged) ---------- */
   var MOODS = [["😞", "Really low"], ["🙁", "Not great"], ["😐", "Okay"], ["🙂", "Good"], ["😄", "Great"]];
-  function mood() {
+  function mood(sid) {
     return '<section class="card mood" aria-label="Daily check-in"><p class="eyebrow">Daily check-in</p>' +
-      (state.mood === "saved" ? '<p class="saved">Thanks — noted ✓</p>' :
+      (rec(sid).mood === "saved" ? '<p class="saved">Thanks — noted ✓</p>' :
         '<p class="q">How are you feeling today?</p><div class="faces">' + MOODS.map(function (m) {
           return '<button type="button" data-mood aria-label="' + m[1] + '"><span class="e" aria-hidden="true">' + m[0] + '</span><span>' + m[1] + '</span></button>';
         }).join("") + '</div>') + '</section>';
   }
 
   /* ---------- Page ---------- */
-  function page(s) {
-    var right = upcoming(s) + mood();
-    var home = '<h1 class="sr-only">Home</h1><div class="home">' + nextStep(s);
-    if (state.width === "phone") {
-      home += '<div class="col">' + tasksCard() + upcoming(s) + progress(s) + mood() + '</div>';
+  function page(sid, width) {
+    var s = STUDENTS[sid];
+    var head = width === "phone" ? '<h1 class="sr-only">Home</h1>' :
+      '<div class="page-head"><h1 class="h1">Home</h1><a class="btn-outline" href="#">' + icon("chat", 18) + 'Talk to Sage</a></div>';
+    var home = '<div class="home">' + head + nextStep(s, width);
+    if (width === "phone") {
+      home += '<div class="col">' + tasksCard(sid) + upcoming(s) + progress(s, sid) + mood(sid) + '</div>';
     } else {
-      home += '<div class="col">' + tasksCard() + progress(s) + '</div><div class="col">' + right + '</div>';
+      home += '<div class="col">' + tasksCard(sid) + progress(s, sid) + '</div><div class="col">' + upcoming(s) + mood(sid) + '</div>';
     }
     return home + '</div>';
   }
+  function screen(sid, width, full) {
+    var s = STUDENTS[sid];
+    var cls = 'vq ' + width + (full ? " full" : "");
+    var attrs = ' data-theme="' + state.theme + '" data-student="' + sid + '"';
+    if (width === "phone") {
+      return '<div class="' + cls + '"' + attrs + '><div class="scroll">' + topBar() + '<main class="page">' + page(sid, width) + '</main>' + bottomBar(s) + '</div></div>';
+    }
+    return '<div class="' + cls + '"' + attrs + '>' + sidebar(s) + '<div class="scroll"><main>' + page(sid, width) + '</main></div></div>';
+  }
+  function px(n) { return Math.round(n).toLocaleString("en-US") + " px"; }
 
   function render() {
-    var s = STUDENTS[state.student];
-    var dev = document.getElementById("device");
-    dev.className = "device " + state.width;
-    var scrollTop = dev.querySelector(".scroll") ? dev.querySelector(".scroll").scrollTop : 0;
-    var html;
-    if (state.width === "phone") {
-      html = '<div class="vq phone" data-theme="' + state.theme + '"><div class="scroll">' + topBar() + '<main class="page">' + page(s) + '</main>' + bottomBar(s) + '</div></div>';
+    var stage = document.getElementById("stage");
+    var prev = stage.querySelector(".scroll");
+    var scrollTop = prev ? prev.scrollTop : 0;
+    var readout = document.getElementById("h");
+    if (state.width === "all") {
+      var phones = ["new", "mid", "done"].map(function (sid) {
+        return '<div class="frame"><p class="flabel" data-for="' + sid + '">' + STUDENTS[sid].label + ', phone 375 px</p><div class="device phone">' + screen(sid, "phone", true) + '</div></div>';
+      }).join("");
+      stage.innerHTML = '<div class="sheet"><div class="row3">' + phones + '</div>' +
+        '<div class="frame"><p class="flabel" data-for="mid-desk">In the middle, desktop 1280 px</p><div class="device desktop">' + screen("mid", "desktop", true) + '</div></div></div>';
+      stage.querySelectorAll(".flabel").forEach(function (lab) {
+        var vq = lab.parentNode.querySelector(".vq");
+        var h = vq.querySelector(".scroll").scrollHeight;
+        if (vq.classList.contains("desktop")) h = Math.max(vq.offsetHeight, h);
+        lab.textContent = lab.textContent + ": page height " + px(h);
+      });
+      readout.textContent = "printed above each frame";
     } else {
-      html = '<div class="vq desktop" data-theme="' + state.theme + '">' + sidebar(s) + '<div class="scroll"><main>' + page(s) + '</main></div></div>';
+      stage.innerHTML = '<div class="device ' + state.width + '">' + screen(state.student, state.width, false) + '</div>';
+      var sc = stage.querySelector(".scroll");
+      sc.scrollTop = scrollTop;
+      readout.textContent = px(sc.scrollHeight) + " at " + (state.width === "phone" ? "375" : "1280") + " px wide";
     }
-    dev.innerHTML = html;
-    var sc = dev.querySelector(".scroll");
-    sc.scrollTop = scrollTop;
-    var h = state.width === "phone" ? sc.scrollHeight : sc.scrollHeight + 0;
-    document.getElementById("h").textContent = h.toLocaleString("en-US") + " px at " + (state.width === "phone" ? "375" : "1280") + " px wide";
-    if (state.adding) { var inp = dev.querySelector("#nt"); if (inp) inp.focus(); }
+    if (state.focus) { var inp = document.getElementById(state.focus); if (inp) inp.focus(); state.focus = null; }
   }
 
   /* ---------- Controls ---------- */
   document.querySelectorAll(".seg").forEach(function (seg) {
+    var key = seg.getAttribute("data-ctl");
+    seg.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === state[key])); });
     seg.addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b) return;
-      var key = seg.getAttribute("data-ctl");
       seg.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       state[key] = b.getAttribute("data-v");
-      if (key === "student") { resetStudent(); var sc = document.querySelector("#device .scroll"); if (sc) sc.scrollTop = 0; }
+      if (key === "student") { state.per[state.student] = freshRecord(state.student); var sc = document.querySelector("#stage .scroll"); if (sc) sc.scrollTop = 0; }
       render();
     });
   });
 
   /* ---------- Interactions inside the design ---------- */
-  var device = document.getElementById("device");
-  device.addEventListener("click", function (e) {
+  var stageEl = document.getElementById("stage");
+  stageEl.addEventListener("click", function (e) {
     var a = e.target.closest("a"); if (a) { e.preventDefault(); return; }
     var b = e.target.closest("button"); if (!b) return;
+    var vq = b.closest(".vq"); if (!vq) return;
+    var sid = vq.getAttribute("data-student"), r = rec(sid);
     if (b.hasAttribute("data-done")) {
       var id = b.getAttribute("data-done");
-      var list = state.tasks[state.student];
-      var t = list.filter(function (x) { return x.id === id; })[0];
-      state.tasks[state.student] = list.filter(function (x) { return x.id !== id; });
-      state.status = "Done: " + t.title + ".";
+      var t = r.tasks.filter(function (x) { return x.id === id; })[0];
+      r.tasks = r.tasks.filter(function (x) { return x.id !== id; });
+      r.status = "Done: " + t.title + "."; r.last = "done";
       render();
     } else if (b.hasAttribute("data-add")) {
-      state.adding = true; render();
+      r.adding = true; state.focus = "nt-" + sid; render();
     } else if (b.hasAttribute("data-cancel")) {
-      state.adding = false; render();
+      r.adding = false; render();
     } else if (b.hasAttribute("data-mood")) {
-      state.mood = "saved"; render();
+      r.mood = "saved"; render();
     }
   });
-  device.addEventListener("submit", function (e) {
+  stageEl.addEventListener("submit", function (e) {
     e.preventDefault();
-    var f = e.target;
+    var f = e.target, vq = f.closest(".vq"), sid = vq.getAttribute("data-student"), r = rec(sid);
     var title = f.nt.value.trim();
-    if (!title) { f.querySelector("#nt-hint").hidden = false; f.nt.focus(); return; }
+    if (!title) { f.querySelector(".hint").hidden = false; f.nt.focus(); return; }
     state.seq += 1;
-    state.tasks[state.student] = state.tasks[state.student].concat([{ id: "n" + state.seq, title: title, due: f.nd.value || null, fromInstructor: false }]);
-    state.adding = false; state.status = "Added: " + title + ".";
+    r.tasks = r.tasks.concat([{ id: "n" + state.seq, title: title, due: f.nd.value || null, fromInstructor: false }]);
+    r.adding = false; r.status = "Added: " + title + "."; r.last = "added";
     render();
   });
 
-  resetStudent();
   render();
 })();
 </script>
