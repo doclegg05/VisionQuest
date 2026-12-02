@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createUnlockCheck, readSessionApproved, unlockAnnouncement } from "./unlock-check";
+import { createUnlockCheck, dismissUnlockNote, nextUnlockNote, readSessionApproved, unlockAnnouncement, NO_UNLOCK_NOTE } from "./unlock-check";
 
 function harness(answers: Array<boolean | Error>) {
   let refreshes = 0;
@@ -50,6 +50,31 @@ describe("unlockAnnouncement", () => {
     assert.equal(unlockAnnouncement(true, false), "Your instructor approved your orientation. The rest of VisionQuest is open.");
     assert.equal(unlockAnnouncement(true, true), null);
     assert.equal(unlockAnnouncement(false, false), null, "an approved student opening a page hears nothing");
+  });
+});
+
+describe("the unlock note", () => {
+  const SENTENCE = "Your instructor approved your orientation. The rest of VisionQuest is open.";
+
+  it("shows the sentence when the student is approved while the page is open", () => {
+    assert.deepEqual(nextUnlockNote(NO_UNLOCK_NOTE, true, false), { sentence: SENTENCE, visible: true });
+  });
+
+  it("hides the note after Dismiss, and keeps the live region's words unchanged so nothing is read again", () => {
+    const shown = nextUnlockNote(NO_UNLOCK_NOTE, true, false);
+    const dismissed = dismissUnlockNote(shown);
+    assert.deepEqual(dismissed, { sentence: SENTENCE, visible: false });
+    assert.notEqual(dismissed, shown, "a new object, not the old one changed");
+    // A later render with the student still approved leaves it dismissed.
+    assert.deepEqual(nextUnlockNote(dismissed, false, false), dismissed);
+  });
+
+  it("shows nothing to a student who was already approved when the page loaded", () => {
+    assert.deepEqual(nextUnlockNote(NO_UNLOCK_NOTE, false, false), NO_UNLOCK_NOTE);
+  });
+
+  it("shows nothing while the student is still locked", () => {
+    assert.deepEqual(nextUnlockNote(NO_UNLOCK_NOTE, true, true), NO_UNLOCK_NOTE);
   });
 });
 
