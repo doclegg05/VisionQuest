@@ -19,4 +19,4 @@ export function useOrientationLocked(): boolean {
 }
 
 /** The words an error page says while locked: home is closed, so Help is the way out. */
-export const LOCKED_ERROR_MESSAGE = "Try again, or go to Help.";
+export const LOCKED_ERROR_MESSAGE = "Try again, or go to Help. If you need help right now, call or text 988.";
