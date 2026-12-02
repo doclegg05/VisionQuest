@@ -21,24 +21,26 @@
  * every side effect keys on `goal.studentId`, not the actor.
  */
 
+import { tryLogAuditEvent } from "@/lib/audit";
 import { invalidatePrefix } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import { ensureGoalLevelProgression } from "@/lib/goal-progression";
 import { GOAL_STATUS_LABELS, goalCountsTowardPlan, isGoalLevel, isGoalStatus, type GoalStatus } from "@/lib/goals";
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { recordBhagCompleted } from "@/lib/progression/engine";
 import { updateProgression } from "@/lib/progression/service";
 import { recordGoalConfirmationMemory } from "@/lib/sage/memory/operation-memory";
 
 export type GoalActor =
-  | { readonly kind: "student"; readonly id: string }
-  | { readonly kind: "staff"; readonly id: string };
+  | { readonly kind: "student"; readonly id: string; readonly role: string }
+  | { readonly kind: "staff"; readonly id: string; readonly role: string };
 
 /** Who is acting, derived from the session role. Staff = teacher or admin. */
 export function goalActorFor(session: { id: string; role: string }): GoalActor {
   const kind = session.role === "teacher" || session.role === "admin" ? "staff" : "student";
-  return { kind, id: session.id };
+  return { kind, id: session.id, role: session.role };
 }
 
 export interface GoalTransitionSnapshot {
@@ -258,12 +260,6 @@ export interface ApplyGoalTransitionInput {
   readonly goal: GoalTransitionSnapshot;
   readonly request: GoalTransitionRequest;
   readonly fields?: GoalTransitionFields;
-  /**
-   * Runs right after a write that records a STAFF confirmation, before the
-   * progression side effects, so a failure there cannot strand it. The staff
-   * route writes its audit row here. Must not throw.
-   */
-  readonly onStaffConfirmed?: (goal: GoalRow) => Promise<unknown>;
 }
 
 /**
@@ -283,34 +279,69 @@ function rememberStaffConfirmation(studentId: string, goal: GoalRow): void {
   });
 }
 
-/** Level-set progression and BHAG-completed XP, owed after the write. */
-async function progressionAfterWrite(
-  studentId: string,
-  updated: GoalRow,
-  change: GoalStatusChange | null,
-): Promise<void> {
+/**
+ * The audit row for a staff confirmation, whichever door the instructor used
+ * (the staff route, Sage's tool). Who, which student, which goal and the
+ * status it ended in; no goal text. Nothing reads this action yet; it is the
+ * record a confirmation report would be built from. A failed write is logged
+ * without the student id and does not fail the confirmation.
+ */
+function auditStaffConfirmation(actor: GoalActor, studentId: string, goal: GoalRow): Promise<unknown> {
+  return tryLogAuditEvent({
+    actorId: actor.id,
+    actorRole: actor.role,
+    action: "teacher.goal.confirm",
+    targetType: "goal",
+    targetId: goal.id,
+    summary: "Confirmed a goal.",
+    metadata: { studentId, status: goal.status },
+  });
+}
+
+/**
+ * Level-set progression and BHAG-completed XP, owed after the write. Both
+ * pay once only (awardEvent's source key; the engine's `bhagCompleted`
+ * flag), so running them on every write is safe, and it is what pays an
+ * award a failure skipped on the next write.
+ */
+async function progressionAfterWrite(studentId: string, updated: GoalRow): Promise<void> {
   if (goalCountsTowardPlan(updated.status) && isGoalLevel(updated.level)) {
     await ensureGoalLevelProgression(studentId, [updated.level]);
   }
-  // Paid on the move INTO completed, never on a later edit of a completed one.
-  if (updated.level === "bhag" && change?.to === "completed") {
+  if (updated.level === "bhag" && updated.status === "completed") {
     await updateProgression(studentId, recordBhagCompleted);
+  }
+}
+
+/**
+ * The write is committed by now, so a progression failure must not report
+ * the change as failed: the person would retry a change that already
+ * happened. Log it with a stable alert key (no student id, no message) and
+ * let the next write pay what was skipped.
+ */
+async function settleProgression(studentId: string, updated: GoalRow): Promise<void> {
+  try {
+    await progressionAfterWrite(studentId, updated);
+  } catch (error: unknown) {
+    logger.error("goal progression after write failed", {
+      alert: "goal_progression_after_write_failed",
+      student: studentLogKey(studentId),
+      error: errorForLog(error),
+    });
   }
 }
 
 /**
  * Decide, then write the goal and run every side effect the status change
  * owes: goals cache invalidation, the staff confirmation record (memory and
- * the caller's hook), level-set progression for statuses that count toward
- * the plan, and BHAG-completed XP. The confirmation record runs before the
- * awaited progression, which can throw after the write.
+ * audit row), level-set progression for statuses that count toward the plan,
+ * and BHAG-completed XP. Nothing after the write can turn it into a failure.
  */
 export async function applyGoalTransition({
   actor,
   goal,
   request,
   fields,
-  onStaffConfirmed,
 }: ApplyGoalTransitionInput): Promise<GoalTransitionResult> {
   const decision = decideGoalTransition(actor, goal, request);
   if (!decision.ok) return decision;
@@ -324,9 +355,9 @@ export async function applyGoalTransition({
   const confirmed = decision.change?.confirms === true;
   if (confirmed && actor.kind === "staff") {
     rememberStaffConfirmation(goal.studentId, updated);
-    await onStaffConfirmed?.(updated);
+    await auditStaffConfirmation(actor, goal.studentId, updated);
   }
 
-  await progressionAfterWrite(goal.studentId, updated, decision.change);
+  await settleProgression(goal.studentId, updated);
   return { ok: true, changed: true, goal: updated, confirmed };
 }

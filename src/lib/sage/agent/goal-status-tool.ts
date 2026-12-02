@@ -51,16 +51,18 @@ export interface GoalStatusCard {
 
 /** What the confirm card says before anything is written. */
 export function goalStatusCard(goalContent: string, status: string, change: GoalStatusChange): GoalStatusCard {
+  // Every card names the goal, so one click can only confirm what it shows.
+  const goalText = goalContent.slice(0, 80);
   if (change.to === "proposed") {
     return {
-      summary: `Bring back the goal "${goalContent.slice(0, 80)}"? Your instructor will check it before it counts.`,
+      summary: `Bring back the goal "${goalText}"? Your instructor will check it before it counts.`,
       label: "Bring it back",
     };
   }
   if (change.confirms) {
-    return { summary: `Confirm this goal and mark it ${status}?`, label: `Confirm and mark ${status}` };
+    return { summary: `Confirm the goal "${goalText}" and mark it ${status}?`, label: `Confirm and mark ${status}` };
   }
-  return { summary: `Mark the goal "${goalContent.slice(0, 80)}" as ${status}?`, label: `Mark ${status}` };
+  return { summary: `Mark the goal "${goalText}" as ${status}?`, label: `Mark ${status}` };
 }
 
 type WrittenResult = Extract<GoalTransitionResult, { ok: true }>;

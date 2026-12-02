@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, notFound, withTeacherAuth, type Session } from "@/lib/api-error";
-import { tryLogAuditEvent } from "@/lib/audit";
+import { badRequest, notFound, withTeacherAuth } from "@/lib/api-error";
 import { assertStaffCanManageStudent } from "@/lib/classroom";
 import { prisma } from "@/lib/db";
 import { isGoalStatus } from "@/lib/goals";
@@ -14,16 +13,16 @@ import {
 import { parseBody } from "@/lib/schemas";
 
 /**
- * Exactly the fields this route reads. The messages match the hand checks
- * this schema replaced, so a wrong type gets the same answer as before.
+ * Exactly the fields this route reads. Content and status keep the messages
+ * of the hand checks this schema replaced; the other three get plain ones.
  */
 const goalPatchSchema = z.object(
   {
     content: z.string({ error: "Goal content cannot be empty." }).optional(),
     status: z.string({ error: "Invalid goal status." }).optional(),
-    confirm: z.boolean().optional(),
-    reviewed: z.boolean().optional(),
-    pathwayId: z.string().nullable().optional(),
+    confirm: z.boolean({ error: "Confirm must be true or false." }).optional(),
+    reviewed: z.boolean({ error: "Reviewed must be true or false." }).optional(),
+    pathwayId: z.string({ error: "Choose a pathway from the list." }).nullable().optional(),
   },
   { error: "Invalid JSON body." },
 );
@@ -75,25 +74,6 @@ async function goalPatchInput(body: GoalPatchBody, currentContent: string) {
   return { request, fields };
 }
 
-/**
- * The audit row for a staff confirmation: a grant report relies on it. Who,
- * which student, which goal and the status it ended in; no goal text. A
- * failed write is logged without the student id and does not fail the
- * confirmation (tryLogAuditEvent).
- */
-function auditConfirmation(session: Session, studentId: string) {
-  return (goal: { id: string; status: string }) =>
-    tryLogAuditEvent({
-      actorId: session.id,
-      actorRole: session.role,
-      action: "teacher.goal.confirm",
-      targetType: "goal",
-      targetId: goal.id,
-      summary: "Confirmed a goal.",
-      metadata: { studentId, status: goal.status },
-    });
-}
-
 export const PATCH = withTeacherAuth(async (
   session,
   req: Request,
@@ -111,15 +91,14 @@ export const PATCH = withTeacherAuth(async (
 
   // Status moves and confirmation follow the one transition path (FS13): a
   // staff move that accepts a Sage goal records who confirmed it, a raw status
-  // write cannot push a goal back to proposed, and the confirmation memory,
-  // cache invalidation, progression and BHAG XP all happen there.
+  // write cannot push a goal back to proposed, and the confirmation memory and
+  // audit row, cache invalidation, progression and BHAG XP all happen there.
   const { request, fields } = await goalPatchInput(body, goal.content);
   const result = await applyGoalTransition({
     actor: goalActorFor(session),
     goal: { ...goal, studentId },
     request,
     fields,
-    onStaffConfirmed: auditConfirmation(session, studentId),
   });
 
   if (!result.ok) throw badRequest(result.message);
