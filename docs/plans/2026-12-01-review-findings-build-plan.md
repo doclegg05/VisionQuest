@@ -8,7 +8,7 @@ A task sized M or L has a section under the same ID in the [specs file](2026-12-
 
 ## What this plan runs under
 
-**Stage: pre-launch (Britt, 2026-12-02).** VisionQuest is still being built. It is not live, and it is not deployed to students or instructors. Where this plan says the live site, production or a release, read the hosted build on Render. `CLAUDE.md`, Project Stage, has the full text once #324 is merged.
+**Stage: pre-launch (Britt, 2026-12-02).** VisionQuest is still being built. It is not live, and it is not deployed to students or instructors. Where this plan says the live site, production or a release, read the hosted build on Render. `CLAUDE.md`, Project Stage, has the full text.
 
 This plan runs under the [deployment readiness plan](2026-11-10-deployment-readiness.md). Its loop, agent roles and limits, model choices, brief fields, shared-file rule and environment recipe apply here unchanged. Read "How the hill climb runs", "Agents, their limits and their skills", "Environment recipe" and decision R2 there before selecting a task.
 
