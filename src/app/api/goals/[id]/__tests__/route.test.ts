@@ -110,6 +110,9 @@ mock.module("@/lib/progression/service", {
   namedExports: { updateProgression: mockUpdateProgression },
 });
 
+// The staff-confirmation audit row is written inside the transition module.
+mock.module("@/lib/audit", { namedExports: { tryLogAuditEvent: async () => ({ audited: true }) } });
+
 mock.module("@/lib/classroom", {
   namedExports: { assertStaffCanManageStudent: mockAssertStaffCanManageStudent },
 });
@@ -449,5 +452,30 @@ describe("PATCH /api/goals/[id] — a legacy 'paused' Sage goal (FS13)", () => {
 
     assert.equal(res.status, 200);
     assert.equal((await res.json()).goal.status, "active");
+  });
+});
+
+describe("PATCH /api/goals/[id] — a progression failure after the write (FS13)", () => {
+  beforeEach(() => {
+    mockGoalFindFirst.mock.resetCalls();
+    mockGoalUpdate.mock.resetCalls();
+    mockEnsureGoalLevelProgression.mock.resetCalls();
+  });
+
+  it("answers 200 with the changed goal", async () => {
+    mockGoalFindFirst.mock.mockImplementation(async () => studentCreatedGoal);
+    mockGoalUpdate.mock.mockImplementation(async ({ data }) => ({ ...studentCreatedGoal, ...data }));
+    mockEnsureGoalLevelProgression.mock.mockImplementationOnce(async () => {
+      throw new Error("progression down");
+    });
+
+    const res = await studentRoute.PATCH(
+      patchRequest(studentCreatedGoal, { status: "completed" }),
+      studentCtx(studentCreatedGoal.id),
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).goal.status, "completed");
+    assert.equal(mockGoalUpdate.mock.callCount(), 1);
   });
 });

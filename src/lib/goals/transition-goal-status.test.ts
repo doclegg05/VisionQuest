@@ -31,6 +31,8 @@ const mockRecordGoalConfirmationMemory = mock.fn(async () => "stored") as any;
 mock.module("@/lib/sage/memory/operation-memory", {
   namedExports: { recordGoalConfirmationMemory: mockRecordGoalConfirmationMemory },
 });
+const mockTryLogAuditEvent = mock.fn(async () => ({ audited: true })) as any;
+mock.module("@/lib/audit", { namedExports: { tryLogAuditEvent: mockTryLogAuditEvent } });
 
 let helper: typeof import("./transition-goal-status");
 
@@ -38,8 +40,8 @@ before(async () => {
   helper = await import("./transition-goal-status");
 });
 
-const STUDENT = { kind: "student", id: "stu-1" } as const;
-const STAFF = { kind: "staff", id: "tch-1" } as const;
+const STUDENT = { kind: "student", id: "stu-1", role: "student" } as const;
+const STAFF = { kind: "staff", id: "tch-1", role: "teacher" } as const;
 
 type Snapshot = import("./transition-goal-status").GoalTransitionSnapshot;
 
@@ -62,6 +64,8 @@ function resetAll() {
   mockUpdateProgression.mock.resetCalls();
   mockRecordBhagCompleted.mock.resetCalls();
   mockRecordGoalConfirmationMemory.mock.resetCalls();
+  mockTryLogAuditEvent.mock.resetCalls();
+  mockUpdateProgression.mock.mockImplementation(async () => ({}));
   mockRecordGoalConfirmationMemory.mock.mockImplementation(async () => "stored");
   mockEnsureGoalLevelProgression.mock.mockImplementation(async () => 0);
   mockGoalUpdate.mock.mockImplementation(async ({ where, data }: any) => ({ ...goal(), id: where.id, ...data }));
@@ -71,7 +75,7 @@ describe("goalActorFor", () => {
   it("maps a student session to a student actor and staff roles to a staff actor", () => {
     assert.deepEqual(helper.goalActorFor({ id: "stu-1", role: "student" }), STUDENT);
     assert.deepEqual(helper.goalActorFor({ id: "tch-1", role: "teacher" }), STAFF);
-    assert.deepEqual(helper.goalActorFor({ id: "adm-1", role: "admin" }), { kind: "staff", id: "adm-1" });
+    assert.deepEqual(helper.goalActorFor({ id: "adm-1", role: "admin" }), { kind: "staff", id: "adm-1", role: "admin" });
   });
 });
 
@@ -504,38 +508,43 @@ describe("FS13: the confirmation memory lives in the transition", () => {
     assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 0);
   });
 
-  it("is written even when a progression side effect throws after the write", async () => {
+  it("is written, with the audit row, even when progression throws after the write", async () => {
     mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
       throw new Error("progression down");
     });
-    await assert.rejects(
-      helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true } }),
-    );
+    const result = await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true } });
+    assert.equal(result.ok, true);
     assert.equal(mockGoalUpdate.mock.callCount(), 1);
     assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
+    assert.equal(mockTryLogAuditEvent.mock.callCount(), 1);
   });
 
-  it("runs the caller's confirmation hook before the side effects, and only for a staff confirmation", async () => {
-    const order: string[] = [];
-    mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
-      order.push("progression");
-      throw new Error("progression down");
-    });
-    const onStaffConfirmed = mock.fn(async () => {
-      order.push("hook");
-    });
-    await assert.rejects(
-      helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true }, onStaffConfirmed }),
-    );
-    assert.deepEqual(order, ["hook", "progression"]);
-    const hookGoal = (onStaffConfirmed.mock.calls[0].arguments as any[])[0];
-    assert.equal(hookGoal.id, "goal-1", "the hook gets the written goal");
-    assert.equal(hookGoal.status, "confirmed");
+  it("writes the teacher.goal.confirm audit row for a staff confirmation, with no goal text", async () => {
+    for (const request of [{ confirm: true }, { to: "active" as const }]) {
+      resetAll();
+      await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request });
+      assert.equal(mockTryLogAuditEvent.mock.callCount(), 1);
+      const input = mockTryLogAuditEvent.mock.calls[0].arguments[0];
+      assert.deepEqual(input, {
+        actorId: "tch-1",
+        actorRole: "teacher",
+        action: "teacher.goal.confirm",
+        targetType: "goal",
+        targetId: "goal-1",
+        summary: "Confirmed a goal.",
+        metadata: { studentId: "stu-1", status: request.to ?? "confirmed" },
+      });
+    }
+  });
 
-    resetAll();
-    const notCalled = mock.fn(async () => undefined);
-    await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { to: "abandoned" }, onStaffConfirmed: notCalled });
-    assert.equal(notCalled.mock.callCount(), 0);
+  it("writes no audit row for a student's own confirm or a non-confirming staff move", async () => {
+    await helper.applyGoalTransition({
+      actor: STUDENT,
+      goal: goal({ status: "proposed", sourceMessageId: null }),
+      request: { confirm: true },
+    });
+    await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { to: "abandoned" } });
+    assert.equal(mockTryLogAuditEvent.mock.callCount(), 0);
   });
 
   it("a failed memory write does not fail the request", async () => {
@@ -548,10 +557,10 @@ describe("FS13: the confirmation memory lives in the transition", () => {
   });
 });
 
-describe("FS13: BHAG XP is paid on the move into completed, not on any write", () => {
+describe("FS13: BHAG XP on any write that leaves a Big Vision completed", () => {
   beforeEach(resetAll);
 
-  it("reviewing an already completed BHAG pays nothing", async () => {
+  it("reviewing an already completed BHAG asks for the BHAG award (the engine pays it once only)", async () => {
     const bhag = goal({ level: "bhag", status: "completed" });
     mockGoalUpdate.mock.mockImplementation(async ({ data }: any) => ({ ...bhag, ...data }));
 
@@ -563,14 +572,68 @@ describe("FS13: BHAG XP is paid on the move into completed, not on any write", (
     });
 
     assert.equal(mockGoalUpdate.mock.callCount(), 1);
-    assert.equal(mockUpdateProgression.mock.callCount(), 0);
+    assert.equal(mockUpdateProgression.mock.callCount(), 1);
   });
 
-  it("asking for completed on an already completed BHAG pays nothing either", async () => {
+  it("editing a completed BHAG's words asks for the award once", async () => {
     const bhag = goal({ level: "bhag", status: "completed" });
     mockGoalUpdate.mock.mockImplementation(async ({ data }: any) => ({ ...bhag, ...data }));
     await helper.applyGoalTransition({ actor: STAFF, goal: bhag, request: { to: "completed" }, fields: { content: "New words" } });
     assert.equal(mockGoalUpdate.mock.callCount(), 1);
-    assert.equal(mockUpdateProgression.mock.callCount(), 0);
+    assert.equal(mockUpdateProgression.mock.callCount(), 1);
+  });
+});
+
+describe("FS13: a progression failure after the write", () => {
+  beforeEach(resetAll);
+
+  it("returns success with the changed goal and logs a keyed alert without the student id or the message", async () => {
+    mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
+      throw new Error("secret detail stu-1");
+    });
+    const logged: string[] = [];
+    const originalError = console.error;
+    const originalLog = console.log;
+    console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+    console.log = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+    let result;
+    try {
+      result = await helper.applyGoalTransition({ actor: STUDENT, goal: goal({ status: "active" }), request: { to: "completed" } });
+    } finally {
+      console.error = originalError;
+      console.log = originalLog;
+    }
+
+    assert.equal(result.ok, true);
+    assert.equal(result.ok && result.changed && result.goal.status, "completed");
+    const line = logged.find((entry) => entry.includes("goal_progression_after_write_failed"));
+    assert.ok(line, "the alert key is logged");
+    assert.doesNotMatch(line, /stu-1/, "no raw student id");
+    assert.doesNotMatch(line, /secret detail/, "no error message");
+  });
+
+  it("the Big Vision XP skipped by the failure is paid on the next write, exactly once", async () => {
+    const bhag = goal({ level: "bhag", status: "confirmed" });
+    let stored: Record<string, unknown> = { ...bhag };
+    mockGoalUpdate.mock.mockImplementation(async ({ data }: any) => {
+      stored = { ...stored, ...data };
+      return stored;
+    });
+    mockEnsureGoalLevelProgression.mock.mockImplementationOnce(async () => {
+      throw new Error("progression down");
+    });
+
+    await helper.applyGoalTransition({ actor: STUDENT, goal: bhag, request: { to: "completed" } });
+    assert.equal(mockUpdateProgression.mock.callCount(), 0, "skipped by the failure");
+
+    await helper.applyGoalTransition({
+      actor: STUDENT,
+      goal: { ...bhag, status: "completed" },
+      request: {},
+      fields: { lastReviewedAt: new Date() },
+    });
+    assert.equal(mockUpdateProgression.mock.callCount(), 1, "paid on the next write");
+    mockUpdateProgression.mock.calls[0].arguments[1]({});
+    assert.equal(mockRecordBhagCompleted.mock.callCount(), 1, "the award is the BHAG-completed engine step");
   });
 });

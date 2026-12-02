@@ -148,6 +148,16 @@ mock.module("@/lib/goal-progression", {
 mock.module("@/lib/progression/service", {
   namedExports: { updateProgression: mockUpdateProgression },
 });
+// A staff confirmation writes the teacher.goal.confirm audit row inside the
+// transition module. The executor's own audit write is a no-op here.
+const mockTryLogAuditEvent = mock.fn(async () => ({ audited: true })) as any;
+mock.module("@/lib/audit", {
+  namedExports: {
+    tryLogAuditEvent: mockTryLogAuditEvent,
+    logAuditEvent: async () => undefined,
+    recordStudentView: async () => ({ recorded: false }),
+  },
+});
 // A staff confirmation writes Sage's "teacher confirmed the goal" memory.
 const mockRecordGoalConfirmationMemory = mock.fn(async () => "stored") as any;
 mock.module("@/lib/sage/memory/operation-memory", {
@@ -866,7 +876,7 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
       args,
       targetStudentId: "stu-2",
     });
-    assert.equal(card.result.summary, "Confirm this goal and mark it active?");
+    assert.equal(card.result.summary, 'Confirm the goal "Earn the OSHA-10 card" and mark it active?');
     assert.equal((card.result as any).action.label, "Confirm and mark active");
 
     const token = createConfirmationToken(
@@ -883,6 +893,72 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
     });
     assert.equal(record.result.summary, "Goal confirmed and marked active.");
     assert.deepEqual(record.result.data, { goalId: "goal-1", status: "active", confirmed: true });
+  });
+
+  it("the confirming card names the goal, cut to 80 characters like the other cards", async () => {
+    const long = "x".repeat(120);
+    mockGoalFindFirst.mock.mockImplementation(async () => sageProposed({ studentId: "stu-2", content: long, confirmedAt: null }));
+    const card = await executeAgentTool({
+      session: { id: "teach-1", role: "teacher" } as any,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args: { goalId: "goal-1", status: "completed" },
+      targetStudentId: "stu-2",
+    });
+    assert.equal(card.result.summary, `Confirm the goal "${"x".repeat(80)}" and mark it completed?`);
+  });
+
+  it("an instructor's confirmation through the tool writes the teacher.goal.confirm audit row (FS13)", async () => {
+    mockTryLogAuditEvent.mock.resetCalls();
+    mockGoalFindFirst.mock.mockImplementation(async () => sageProposed({ studentId: "stu-2", confirmedAt: null }));
+    const args = { goalId: "goal-1", status: "active" };
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "teach-1", conversationId: "conv-1", targetStudentId: "stu-2" },
+      new Date(),
+    );
+    await executeAgentTool({
+      session: { id: "teach-1", role: "teacher" } as any,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      targetStudentId: "stu-2",
+      confirmedToken: token,
+    });
+
+    assert.equal(mockTryLogAuditEvent.mock.callCount(), 1);
+    const input = mockTryLogAuditEvent.mock.calls[0].arguments[0];
+    assert.equal(input.actorId, "teach-1");
+    assert.equal(input.action, "teacher.goal.confirm");
+    assert.equal(input.targetId, "goal-1");
+    assert.deepEqual(input.metadata, { studentId: "stu-2", status: "active" });
+    assert.doesNotMatch(JSON.stringify(input), /OSHA-10/);
+  });
+
+  it("a progression failure after the write still reports success and ledgers the operation as executed (FS13)", async () => {
+    mockRecordOperation.mock.resetCalls();
+    mockEnsureGoalLevelProgression.mock.mockImplementationOnce(async () => {
+      throw new Error("progression down");
+    });
+    mockGoalFindFirst.mock.mockImplementation(async () => sageProposed({ studentId: "stu-2", confirmedAt: null }));
+    const args = { goalId: "goal-1", status: "active" };
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "teach-1", conversationId: "conv-1", targetStudentId: "stu-2" },
+      new Date(),
+    );
+    const record = await executeAgentTool({
+      session: { id: "teach-1", role: "teacher" } as any,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      targetStudentId: "stu-2",
+      confirmedToken: token,
+    });
+
+    assert.equal(record.result.status, "success");
+    assert.equal(record.result.summary, "Goal confirmed and marked active.");
+    const statuses = mockRecordOperation.mock.calls.map((c: any) => c.arguments[0].status);
+    assert.ok(statuses.includes("executed"), `ledger statuses: ${statuses.join(",")}`);
+    assert.ok(!statuses.includes("failed"));
   });
 
   it("an instructor's move that confirms nothing keeps the plain wording", async () => {

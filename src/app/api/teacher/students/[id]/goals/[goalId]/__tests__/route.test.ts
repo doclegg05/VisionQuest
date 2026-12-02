@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 import type { Session } from "@/lib/api-error";
+import { createInitialState, type ProgressionState } from "@/lib/progression/engine";
 import { mockRequest, mockStudentSession, mockTeacherSession } from "@/lib/test-helpers";
 
 // ---------------------------------------------------------------------------
@@ -57,7 +58,6 @@ mock.module("@/lib/goal-progression", {
   namedExports: { ensureGoalLevelProgression: mockEnsureGoalLevelProgression },
 });
 mock.module("@/lib/progression/service", { namedExports: { updateProgression: mockUpdateProgression } });
-mock.module("@/lib/progression/engine", { namedExports: { recordBhagCompleted: () => ({}) } });
 mock.module("@/lib/sage/memory/operation-memory", {
   namedExports: { recordGoalConfirmationMemory: mockRecordGoalConfirmationMemory },
 });
@@ -324,22 +324,50 @@ describe("legacy statuses and repair (FS13 review)", () => {
 });
 
 describe("BHAG XP on the staff route (FS13 review)", () => {
-  it("completing a Big Vision pays the BHAG-completed XP once", async () => {
+  // The real progression engine runs against one in-memory state per test,
+  // so "paid" means the student's XP went up, and the engine's own flag is
+  // what keeps a second award from paying twice.
+  let state: ProgressionState;
+
+  beforeEach(() => {
+    state = createInitialState();
+    mockUpdateProgression.mock.mockImplementation(async (_studentId: unknown, mutate: unknown) => {
+      (mutate as (s: ProgressionState) => void)(state);
+    });
+  });
+
+  it("completing a Big Vision pays the BHAG-completed XP", async () => {
     useGoal({ level: "bhag", status: "confirmed", confirmedAt: new Date() });
     const res = await patch({ status: "completed" });
 
     assert.equal(res.status, 200);
-    assert.equal(mockUpdateProgression.mock.callCount(), 1);
     assert.equal(mockUpdateProgression.mock.calls[0].arguments[0], STUDENT_ID);
+    assert.equal(state.bhagCompleted, true);
+    assert.equal(state.xp, 100);
   });
 
-  it("{reviewed:true} on a completed Big Vision pays nothing", async () => {
+  it("{reviewed:true} on a completed Big Vision pays once and only once", async () => {
     useGoal({ level: "bhag", status: "completed", confirmedAt: new Date() });
-    const res = await patch({ reviewed: true });
+    await patch({ reviewed: true });
+    await patch({ reviewed: true });
 
-    assert.equal(res.status, 200);
-    assert.equal(mockGoalUpdate.mock.callCount(), 1);
-    assert.equal(mockUpdateProgression.mock.callCount(), 0);
+    assert.equal(mockGoalUpdate.mock.callCount(), 2);
+    assert.equal(state.xp, 100, "a second write pays nothing more");
+  });
+
+  it("XP skipped by a progression failure is paid on the next write, exactly once", async () => {
+    useGoal({ level: "bhag", status: "confirmed", confirmedAt: new Date() });
+    mockEnsureGoalLevelProgression.mock.mockImplementationOnce(async () => {
+      throw new Error("progression down");
+    });
+    const first = await patch({ status: "completed" });
+    assert.equal(first.status, 200);
+    assert.equal(state.xp, 0, "skipped by the failure");
+
+    useGoal({ level: "bhag", status: "completed", confirmedAt: new Date() });
+    await patch({ reviewed: true });
+    await patch({ reviewed: true });
+    assert.equal(state.xp, 100, "paid on the next write, once");
   });
 });
 
@@ -407,15 +435,32 @@ describe("audit record for a staff confirmation (FS13 review)", () => {
     assert.equal(mockTryLogAuditEvent.mock.callCount(), 0);
   });
 
-  it("a progression failure after the write still leaves the audit row and the memory", async () => {
+  it("a progression failure after the write answers 200 with the changed goal, and keeps the audit row and the memory", async () => {
     mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
       throw new Error("progression down");
     });
     const res = await patch({ confirm: true });
 
-    assert.equal(res.status, 500);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).goal.status, "confirmed");
     assert.equal(mockGoalUpdate.mock.callCount(), 1);
     assert.equal(mockTryLogAuditEvent.mock.callCount(), 1);
     assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
   });
+});
+
+describe("wrong-typed body fields (FS13 review)", () => {
+  for (const [body, message] of [
+    [{ confirm: "true" }, "Confirm must be true or false."],
+    [{ reviewed: 1 }, "Reviewed must be true or false."],
+    [{ pathwayId: 5 }, "Choose a pathway from the list."],
+  ] as const) {
+    it(`${JSON.stringify(body)} answers 400 in plain words and writes nothing`, async () => {
+      const res = await patch(body);
+
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).error, message);
+      assert.equal(mockGoalUpdate.mock.callCount(), 0);
+    });
+  }
 });
