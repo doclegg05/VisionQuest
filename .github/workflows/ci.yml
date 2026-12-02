@@ -359,6 +359,17 @@ jobs:
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           STAFF_RECIPIENTS_DB_TEST: "true"
 
+      - name: Run permission table RLS agreement test
+        # RH1: for every role and record type, the database answers what the
+        # permission table (src/lib/permissions/) says, or the divergence it
+        # records. 17 record types read and 6 updated, for 6 roles: 138 tests.
+        # Same hermetic Postgres as the steps above.
+        run: node scripts/ci/check-db-suite.mjs --min 138 -- npm run test:permissionrls
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
+          PERMISSION_TABLE_RLS_TEST: "true"
+
       # The next two suites refuse a shared database. Each starts its own
       # throwaway Postgres cluster from the runner's PostgreSQL binaries
       # (socket-only for the first, a random loopback port for the second),
