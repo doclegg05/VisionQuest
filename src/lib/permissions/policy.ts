@@ -5,15 +5,29 @@
  * record type decides which facts those are (`RECORD_SHAPE`), so a resource
  * of the wrong shape does not compile.
  *
- * Deny by default: an unknown role, an empty id, a shape that does not match
- * the record type, or a grant whose facts the resource lacks answers false.
- * Untyped input goes through `parseRequest` in vocabulary.ts first.
+ * Deny by default: an unknown role, action or record type, an empty id, a
+ * shape that does not match the record type, or a grant whose facts the
+ * resource lacks answers false. Untyped input goes through `parseRequest` in
+ * vocabulary.ts first.
+ *
+ * FACTS TAKEN ON TRUST. `can()` checks nothing against the database. It
+ * believes, without checking:
+ *   - that a person resource's subject is a student account where a cell
+ *     says "my classes" (buildManagedStudentWhere also requires role
+ *     "student"; see TABLE_LIMITS in limits.ts);
+ *   - the actor's managed classes and regions, and enrolled classes;
+ *   - a record's classes and regions (a student's non-archived enrollments);
+ *   - a program record's `published` flag, and who created or wrote a record.
+ * The task that first calls `can()` (RH3) must build these facts with the
+ * existing helpers (listManagedClasses, listRegionsForSession,
+ * buildManagedStudentWhere in classroom.ts and region.ts), never by hand.
  *
  * Nothing in the app calls this yet (RH3 and RH4 will).
  */
 import { RECORD_SHAPE, type TypeOfShape } from "./records";
 import { cellFor } from "./table";
-import { isRole, type Action, type Grant, type InvitedRole } from "./vocabulary";
+import { inviteNeedsRegion } from "../org-roles";
+import { isAction, isRecordType, isRole, type Action, type Grant, type InvitedRole } from "./vocabulary";
 
 export interface Actor {
   /** Student.id of the signed-in account. */
@@ -160,11 +174,12 @@ export function grantAllows(grant: Grant, actor: Actor, resource: Resource): boo
     case "wrote-it-and-my-classes":
       return resource.shape === "authored-person" && sameId(resource.authorId, actor.id) && inMyClasses(actor, resource);
     case "invite":
-      return (
-        resource.shape === "invite" &&
-        grant.roles.includes(resource.invitedRole) &&
-        (grant.reach === "all" || inMyRegion(actor, resource))
-      );
+      // assertMayInvite: the role must be invitable by the actor, and a role
+      // that needs a region must name one the actor reaches (any, for "all").
+      if (resource.shape !== "invite" || !grant.roles.includes(resource.invitedRole)) return false;
+      if (!inviteNeedsRegion(resource.invitedRole)) return true;
+      if (resource.regionId === null || resource.regionId === "") return false;
+      return grant.reach === "all" || inMyRegion(actor, resource);
   }
 }
 
@@ -174,7 +189,9 @@ export function cellAllows(cell: readonly Grant[], actor: Actor, resource: Resou
 }
 
 export function can(actor: Actor, action: Action, resource: Resource): boolean {
-  if (actor.id === "" || !isRole(actor.role)) return false;
+  // Typed callers cannot pass an unknown action or record type, but an untyped
+  // one can, and the answer must then be no rather than an exception.
+  if (actor.id === "" || !isRole(actor.role) || !isAction(action) || !isRecordType(resource.type)) return false;
   if (RECORD_SHAPE[resource.type] !== resource.shape) return false;
   return cellAllows(cellFor(actor.role, resource.type, action), actor, resource);
 }

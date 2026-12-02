@@ -25,7 +25,7 @@ Rows where a person reaches only their own account's records are left out.
 | A student's account: name, email, active or not | My classes and their own; add: My classes; change: My classes and their own; download: My classes | Instructors invite each new student straight into a classroom (2026-11-06 decision). |
 | Sign-in secrets: password, sign-in codes, security answers | None to see; changes: My classes and their own | No reason found |
 | A student's goals, progress, certificates, portfolio, tasks and career plans | My classes and their own; add, change and remove: My classes and their own; confirm: My classes; download: My classes | An instructor sees goal progress and class requirements in one place and assigns the next action, the instructor jobs in the product guide. Students cannot confirm goals Sage proposes; instructors confirm them (2026-07-20 decision). |
-| Each student's progress counts by name: goals set, goals met, orientation done | My classes, read only | An instructor sees goal progress in one place, the second instructor job in the product guide. |
+| Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | My classes, read only | An instructor sees goal progress in one place, the second instructor job in the product guide. |
 | A student's uploaded files | My classes and their own; changes: Their own only; download: My classes | Instructors complete orientation and file work without hunting, the first instructor job in the product guide. |
 | A student's forms, signatures and consents | My classes | Instructors complete orientation and file work without hunting, the first instructor job in the product guide. |
 | A student's SPOKES record: referral, background, checklists, job follow-up | My classes | No reason found |
@@ -54,8 +54,11 @@ Rows where a person reaches only their own account's records are left out.
 
 | Records | Access | Reason |
 | --- | --- | --- |
-| Each student's progress counts by name: goals set, goals met, orientation done | My region, read only | Coordinators need a dashboard of student results for their region; drilling down to individual students is optional (2026-11-06 decision). |
+| A student's account: name, email, active or not | Their own only; download: My region | No reason found |
+| Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | My region, read only | Coordinators need a dashboard of student results for their region; drilling down to individual students is optional (2026-11-06 decision). |
 | A student's forms, signatures and consents | None to see; download: My region | No reason found |
+| A student's SPOKES record: referral, background, checklists, job follow-up | None to see; download: My region | No reason found |
+| Phone number, text and email settings, and in-app notices | Their own only; download: My region | No reason found |
 | Open appointment times | All, read only | No reason found |
 | Classes and who is in them | My region, read only | Regional coordinators see their region (2026-11-06 decision). |
 | Which coordinators and instructors belong to which region | None to see; changes: My region | Instructors belong to regional coordinators, in an organization tree (2026-11-06 decision). |
@@ -69,8 +72,11 @@ Rows where a person reaches only their own account's records are left out.
 
 | Records | Access | Reason |
 | --- | --- | --- |
-| Each student's progress counts by name: goals set, goals met, orientation done | All, read only | Program coordinators see the whole state (2026-11-06 decision). |
+| A student's account: name, email, active or not | Their own only; download: All | No reason found |
+| Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | All, read only | Program coordinators see the whole state (2026-11-06 decision). |
 | A student's forms, signatures and consents | None to see; download: All | No reason found |
+| A student's SPOKES record: referral, background, checklists, job follow-up | None to see; download: All | No reason found |
+| Phone number, text and email settings, and in-app notices | Their own only; download: All | No reason found |
 | Open appointment times | All, read only | No reason found |
 | Classes and who is in them | All, read only | Program coordinators see the whole state (2026-11-06 decision). |
 | Which coordinators and instructors belong to which region | All | Program coordinators get every coordinator permission except editing grant goals (decision R3). |
@@ -87,7 +93,7 @@ Rows where a person reaches only their own account's records are left out.
 | A student's account: name, email, active or not | All; add: All; change: All; download: All | No reason found |
 | Sign-in secrets: password, sign-in codes, security answers | None to see; changes: All | No reason found |
 | A student's goals, progress, certificates, portfolio, tasks and career plans | All; add, change and remove: All; confirm: All; download: All | No reason found |
-| Each student's progress counts by name: goals set, goals met, orientation done | All, read only | No reason found |
+| Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | All, read only | No reason found |
 | A student's uploaded files | All; changes: Their own only; download: All | No reason found |
 | A student's forms, signatures and consents | All | No reason found |
 | A student's SPOKES record: referral, background, checklists, job follow-up | All | Only administrators create referrals that are not yet linked to a student (decision R16). |

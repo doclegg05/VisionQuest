@@ -25,8 +25,9 @@ export const PEOPLE_TABLE = {
     student: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
     teacher: { read: S_MC, create: MC, update: S_MC, delete: NONE, approve: NONE, export: MC },
     admin: { read: S_A, create: A, update: S_A, delete: NONE, approve: NONE, export: A },
-    coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
-    program_coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
+    // Intake packets downloaded through /export-packets carry the student's name and email (P23).
+    coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: MR },
+    program_coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: A },
     cdc: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
   },
 
@@ -56,8 +57,11 @@ export const PEOPLE_TABLE = {
   },
 
   /**
-   * Counts per student by name: goals set, goals met, orientation done.
-   * /api/dashboard/* (own), teacher dashboard, /api/coordinator/drilldown/classes/[classId].
+   * Counts per student by name: goals set, goals met, orientation done, and
+   * open alerts by urgency. /api/dashboard/* (own), teacher dashboard,
+   * /api/coordinator/drilldown/classes/[classId], and Sage's
+   * list_students_needing_attention for coordinators (admin client, names and
+   * counts only; P24).
    */
   progressCounts: {
     student: { read: S, create: NONE, update: NONE, delete: NONE, approve: NONE, export: NONE },
@@ -103,8 +107,10 @@ export const PEOPLE_TABLE = {
     student: NOTHING,
     teacher: { read: MC, create: MC, update: MC, delete: MC, approve: NONE, export: MC },
     admin: { read: A, create: A, update: A, delete: A, approve: NONE, export: A },
-    coordinator: NOTHING,
-    program_coordinator: NOTHING,
+    // The intake packets from /export-packets carry date of birth, home address,
+    // emergency contact and TANF status (src/lib/intake/pdf-stamped-packet.ts; P23).
+    coordinator: { read: NONE, create: NONE, update: NONE, delete: NONE, approve: NONE, export: MR },
+    program_coordinator: { read: NONE, create: NONE, update: NONE, delete: NONE, approve: NONE, export: A },
     cdc: NOTHING,
   },
 
@@ -146,8 +152,9 @@ export const PEOPLE_TABLE = {
     student: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
     teacher: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: MC },
     admin: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: A },
-    coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
-    program_coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
+    // The intake packets carry the student's phone and email (P23).
+    coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: MR },
+    program_coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: A },
     cdc: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
   },
 

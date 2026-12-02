@@ -10,7 +10,7 @@
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { grantAllows, type Actor, type Resource } from "./policy";
-import { RLS_SHAPES, type RlsCell, type RlsShapeName } from "./rls-model";
+import { RLS_SHAPES, type RlsCell, type RlsGrant, type RlsShapeName } from "./rls-model";
 import type { Role } from "./vocabulary";
 
 export type Tx = Prisma.TransactionClient;
@@ -50,11 +50,24 @@ export interface World {
   users: Record<OwnerKey, string>;
 }
 
-/** One probed row: its id, the facts `can()` reads, and the subject's role for the database-only grants. */
+/** Ledger rows of SageOperation, by who acted and whether a student is named. */
+export type LedgerTag = "none" | "student-actor" | "staff-untargeted" | "staff-targeted";
+
+/**
+ * One probed row: its id, the facts `can()` reads, and the facts only the
+ * database-only grants read. Every field is always present; "" or null means
+ * the row has no such fact.
+ */
 export interface ProbeRow {
   readonly id: string;
   readonly resource: Resource;
+  /** Student.role of the row's subject, or "" for rows about no person. */
   readonly subjectRole: string;
+  /** Appointment.advisorId, or null. */
+  readonly advisorId: string | null;
+  /** Connection.status, or null. */
+  readonly status: string | null;
+  readonly ledger: LedgerTag;
 }
 
 export function actorFor(world: World, role: Role): Actor {
@@ -75,26 +88,70 @@ export function personRow(world: World, id: string, owner: OwnerKey, subjectRole
   return {
     id,
     subjectRole,
+    advisorId: null,
+    status: null,
+    ledger: "none",
     resource: { shape: "person", type: "studentWork", subjectId: world.users[owner], classIds, regionIds },
   };
 }
 
-const STAFF_ROW_ROLES = ["teacher", "admin", "coordinator", "cdc"];
+/** A row about no person (a class, a region, a program record). */
+export function plainRow(id: string, resource: Resource): ProbeRow {
+  return { id, resource, subjectRole: "", advisorId: null, status: null, ledger: "none" };
+}
 
-/** Whether one database-model grant reaches the row. */
+const STAFF_ROW_ROLES = ["teacher", "admin", "coordinator", "cdc"];
+const HIRED_OR_LATER = ["hired", "started", "retained_30", "retained_60", "retained_90"];
+
+function isSelf(actor: Actor, row: ProbeRow): boolean {
+  return grantAllows({ kind: "self" }, actor, row.resource);
+}
+
+function rlsGrantAllows(grant: RlsGrant, actor: Actor, row: ProbeRow): boolean {
+  switch (grant.kind) {
+    case "staff-row":
+      return STAFF_ROW_ROLES.includes(row.subjectRole);
+    case "staff-subject":
+      return row.subjectRole !== "student" && row.subjectRole !== "";
+    case "every-student":
+      return row.subjectRole === "student";
+    case "advisor":
+      return row.advisorId !== null && row.advisorId === actor.id;
+    case "self-if-proposed":
+      return isSelf(actor, row) && row.status === "proposed";
+    case "self-before-hired":
+      return isSelf(actor, row) && row.status !== null && !HIRED_OR_LATER.includes(row.status);
+    case "own-student-actor":
+      return row.ledger === "student-actor" && isSelf(actor, row);
+    case "staff-ledger":
+      return row.ledger === "staff-untargeted";
+    default:
+      return grantAllows(grant, actor, row.resource);
+  }
+}
+
+/** Whether a database-model cell reaches the row. */
 export function rlsAllows(cell: RlsCell, actor: Actor, row: ProbeRow): boolean {
-  return cell.some((grant) => {
-    switch (grant.kind) {
-      case "staff-row":
-        return STAFF_ROW_ROLES.includes(row.subjectRole);
-      case "staff-subject":
-        return row.subjectRole !== "student";
-      case "every-student":
-        return row.subjectRole === "student";
-      default:
-        return grantAllows(grant, actor, row.resource);
-    }
-  });
+  return cell.some((grant) => rlsGrantAllows(grant, actor, row));
+}
+
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
+
+/**
+ * The database test seeds and deletes rows, so it runs only against a database
+ * that is BOTH on a loopback host AND named *_ci or *_local, with no `host`
+ * query parameter (libpq lets `?host=` override the URL's host).
+ */
+export function isLoopbackTestDatabase(databaseUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    return false;
+  }
+  if (url.searchParams.has("host") || url.searchParams.has("hostaddr")) return false;
+  const database = url.pathname.replace(/^\//, "");
+  return LOOPBACK_HOSTS.includes(url.hostname) && /(_ci|_local)$/i.test(database);
 }
 
 export function rulesFor(shape: RlsShapeName, role: Role) {

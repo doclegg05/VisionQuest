@@ -9,7 +9,7 @@
  */
 export const FINDING_IDS = [
   "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
-  "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22",
+  "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25",
 ] as const;
 export type FindingId = (typeof FINDING_IDS)[number];
 
@@ -36,6 +36,16 @@ export const FINDINGS: readonly Finding[] = [
       "An instructor (withTeacherAuth plus assertStaffCanManageStudent) can build and download a student's archive, a ZIP of nearly the whole record read through the RLS client: every chat with its messages (role and content, up to 20,000 a conversation), mood entries, case notes, alert text, failed extractions, notification settings with the phone number, connections, forms and files. Each download writes an unsampled view row first. Deactivating a student (/status) builds an archive too, and admin offboarding does. Separately, AI Review (/api/teacher/failed-extractions/[id]?include=payload, also logged) shows up to 8,000 characters of the conversation an extraction read; its own comment calls teacher access to chat text an open owner decision. The owner decision of 2026-07-20 reads 'no teacher transcript access'. The student page itself shows only chat titles, counts and a 150-character preview.",
     plainWords:
       "An instructor can get the whole of a student's chats with Sage today. Downloading the student's archive gives every chat in full, and the AI Review page shows up to 8,000 letters of a chat. Your 2026-07-20 decision says instructors get no access to chats. Each download is logged.",
+  },
+  {
+    id: "P23",
+    severity: "high",
+    file: "src/app/api/teacher/classes/export-packets/route.ts; src/lib/teacher/cohort-packets.ts; src/lib/intake/pdf-stamped-packet.ts",
+    symbol: "export-packets GET; listCohortPacketStudents",
+    today:
+      "The route admits teacher, coordinator, program_coordinator and admin by its own role list, scopes by listManagedStudentIds, and reads each student's newest intake packet through the admin client on purpose (RLS hides FileUpload from tree readers). The packets are the orientation-intake and student-intake PDFs: date of birth, home address, phone, email, emergency contact and phone, and TANF status. So a regional coordinator downloads these in bulk for every active student in their region, and a program coordinator for the state. This sits against decision R10 (coordinators do not read alert text or upload summaries, because they can carry sensitive content). The owner accepted this export for the demo and single-site pilot on 2026-10-26 (docs/decisions/engineering-log.md), a decision about its in-memory size and missing rate limit, not about who receives it.",
+    plainWords:
+      "Regional and program coordinators can download the intake packets of every active student they oversee. Each packet carries the student's date of birth, home address, phone, email, emergency contact and TANF status. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.",
   },
   {
     id: "P2",
@@ -199,10 +209,10 @@ export const FINDINGS: readonly Finding[] = [
   {
     id: "P19",
     severity: "medium",
-    file: "baseline and later migrations: wager_read, consent_record_read, sage_operation_read, spokes_*_progress_access, spokes_employment_followup_access, employer_access",
+    file: "baseline and later migrations: wager_read, consent_record_read, consent_record_write, sage_operation_read",
     symbol: "teacher-context branches without a student scope",
     today:
-      "At the database layer any teacher-context session, coordinators included unless a tree-reader policy blocks it, reads every student's wagers and consent records, staff-actor Sage ledger rows (CASE ... ELSE true), and the checklist, module and follow-up rows of unlinked SPOKES referrals (studentId IS NULL), which the SpokesRecord policy itself keeps admin-only. Wager has no write policy at all, so every wager write goes through the admin client. No route exposes these program-wide.",
+      "At the database layer any teacher-context session (coordinators included where no tree-reader policy blocks it) reads every student's wagers and consent records, and staff-actor Sage ledger rows with no target student (CASE ... ELSE true). consent_record_write is FOR ALL, so a teacher context can also insert, change and delete any student's consent record; tree readers write only their own. Wager has no write policy at all, so every wager write goes through the admin client. A student reads only ledger rows they acted in themselves, not rows staff wrote about them. No route exposes these program-wide.",
     plainWords: null,
   },
   {
@@ -229,7 +239,26 @@ export const FINDINGS: readonly Finding[] = [
     file: "prisma/migrations (teacher and admin branches of the student-scoped policies)",
     symbol: "*_access policies",
     today:
-      "The database is a coarser backstop than the routes. On most student tables the teacher role may read, insert, change and delete a managed student's rows, and admin any row, where no route does: chats and messages, mood entries, files, alerts, failed extractions, job-search records, notification settings, class job boards. On program tables any instructor may change any learning link, document or archived event at the database layer, where routes limit links to their creator and filter archived rows. Each gap is listed per record type and role in rls-model.ts.",
+      "The database is a coarser backstop than the routes. On most student tables the teacher role may read, insert, change and delete a managed student's rows, and admin any row, where no route does: chats and messages, mood entries, files, alerts, failed extractions, job-search records, notification settings, class job boards. The outbound message queue (BackgroundJob) is admin-only at the database and read by no route. An instructor named as the advisor on an appointment reads and changes it at the database even for a student outside their classes, where the routes ask for the class. On program tables any instructor may change any learning link, document or archived event at the database layer, where routes limit links to their creator and filter archived rows. Each gap is listed per record type and role in rls-model.ts.",
+    plainWords: null,
+  },
+  {
+    id: "P24",
+    severity: "note",
+    file: "src/lib/sage/agent/teacher-tools.ts; src/lib/teacher/dashboard.ts",
+    symbol: "listStudentsNeedingAttention; getCoordinatorInterventionQueue",
+    today:
+      "Coordinators can ask Sage which students need attention. The tool reads the region's follow-up queue through the admin client and returns names with alert counts, most urgent first, never alert text.",
+    plainWords:
+      "Coordinators can ask Sage which students in their region need attention most. Sage answers with names and counts of open alerts, never what the alerts say.",
+  },
+  {
+    id: "P25",
+    severity: "note",
+    file: "src/lib/permissions/records.ts; prisma/migrations",
+    symbol: "record types that group tables",
+    today:
+      "A record type groups tables a person thinks of together, but the database answers table by table. Where a route writes one table of a group (a Sage note, a dismissed panel) the database may refuse the same action on another table of the group (the Sage action ledger has no delete policy). The database also adds conditions the table does not model: a student inserts a connection only as proposed, and changes it only before hired. Each such entry is pinned in rls-disagreements.json.",
     plainWords: null,
   },
 ];

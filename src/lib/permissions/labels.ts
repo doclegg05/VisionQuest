@@ -30,7 +30,8 @@ export const RECORD_LABELS: { readonly [T in RecordType]: string } = {
   studentAccount: "A student's account: name, email, active or not",
   signInSecrets: "Sign-in secrets: password, sign-in codes, security answers",
   studentWork: "A student's goals, progress, certificates, portfolio, tasks and career plans",
-  progressCounts: "Each student's progress counts by name: goals set, goals met, orientation done",
+  progressCounts:
+    "Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts",
   studentFiles: "A student's uploaded files",
   formsAndSignatures: "A student's forms, signatures and consents",
   spokesRecord: "A student's SPOKES record: referral, background, checklists, job follow-up",
@@ -60,6 +61,7 @@ export const RECORD_LABELS: { readonly [T in RecordType]: string } = {
   aiSettings: "Sage's AI settings and keys",
   auditLog: "The audit log of who looked at or changed what",
   staffInvites: "Invitations for new staff accounts",
+  messageQueue: "Emails and texts waiting to be sent: address or phone, subject and message",
 };
 
 export const ACTION_LABELS: { readonly [A in Action]: string } = {

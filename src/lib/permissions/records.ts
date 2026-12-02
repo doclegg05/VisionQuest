@@ -59,6 +59,7 @@ export const RECORD_SHAPE = {
   aiSettings: "program",
   auditLog: "program",
   staffInvites: "invite",
+  messageQueue: "program",
 } as const satisfies { readonly [T in RecordType]: Shape };
 
 /** The record types of one shape. */
@@ -114,20 +115,34 @@ export const RECORD_TABLES = {
   aiSettings: ["SystemConfig"],
   auditLog: ["AuditLog"],
   staffInvites: ["StaffInvite"],
+  messageQueue: ["BackgroundJob"],
 } as const satisfies { readonly [T in RecordType]: readonly ModelName[] };
 
-/** Models deliberately outside the table, each with the reason. */
+/** Every model behind some record type. */
+export type ClassifiedModel = (typeof RECORD_TABLES)[RecordType][number];
+
+/** Models deliberately outside the table, each with the reason, in plain words for the owner's page. */
 export const UNCLASSIFIED_MODELS = {
-  BackgroundJob: "System queue. Its payloads carry record ids, never record text, and only the server reads it.",
-  RateLimitEntry: "Security counters keyed by IP address or account id. Only the server reads them.",
-  SageConfirmationUse: "Single-use markers for Sage's confirm cards. Only the server reads them.",
-  WebhookSubscription: "Admin-only outbound webhook settings. They hold no person's data.",
-  Role: "Role names for the database permission tables. They hold no person's data.",
-  Permission: "Permission names for the database permission tables. They hold no person's data.",
+  RateLimitEntry:
+    "Counters that slow down repeated sign-in attempts. They hold internet addresses and account ids, and only the server reads them.",
+  SageConfirmationUse: "Single-use markers for Sage's confirm buttons. Only the server reads them.",
+  WebhookSubscription:
+    "Settings for sending program events to another system: an address and a signing secret. Administrators only, and nothing uses them today.",
+  Role: "Role names for the database's permission lists. They hold no person's data.",
+  Permission: "Permission names for the database's permission lists. They hold no person's data.",
   RolePermission: "Which role holds which permission. It holds no person's data.",
   Region: "Region names and codes. They hold no person's data, and everyone signed in can read them.",
   JobBrowseListing: "Public job postings fetched from job boards. They hold no student's data.",
 } as const satisfies Partial<Record<ModelName, string>>;
+
+type UnclassifiedModel = keyof typeof UNCLASSIFIED_MODELS;
+
+/** Fails to compile when a Prisma model is neither behind a record type nor listed above. */
+type UnclassifiedButMissing = Exclude<ModelName, ClassifiedModel | UnclassifiedModel>;
+export const EVERY_MODEL_IS_CLASSIFIED: [UnclassifiedButMissing] extends [never] ? true : never = true;
+
+/** Fails to compile when a model is both behind a record type and listed above. */
+export const NO_MODEL_IS_BOTH: [Extract<ClassifiedModel, UnclassifiedModel>] extends [never] ? true : never = true;
 
 /** Narrows a record type to the types of one shape, by reading RECORD_SHAPE. */
 export function hasShape<S extends Shape>(type: RecordType, shape: S): type is TypeOfShape<S> {

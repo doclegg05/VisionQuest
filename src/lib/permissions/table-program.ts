@@ -210,7 +210,23 @@ export const PROGRAM_TABLE = {
     },
     cdc: NOTHING,
   },
+
+  /**
+   * BackgroundJob: queued work, including notification deliveries whose
+   * payload holds the recipient's email address or phone, the subject and the
+   * message text (src/lib/notification-channel-delivery.ts). Only the server
+   * reads it; RLS is admin-only and no route serves it.
+   */
+  messageQueue: {
+    student: NOTHING,
+    teacher: NOTHING,
+    admin: NOTHING,
+    coordinator: NOTHING,
+    program_coordinator: NOTHING,
+    cdc: NOTHING,
+  },
 } as const satisfies Record<
+  | "messageQueue"
   | "employers"
   | "classRoster"
   | "classJobBoard"

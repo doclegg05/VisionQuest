@@ -48,3 +48,24 @@ export function readFinalPolicies(root: string): PolicyMap {
 export function policySignature(policies: PolicyMap, table: string): string {
   return [...(policies.get(table) ?? [])].sort().join("\n");
 }
+
+const RLS_SWITCH = /ALTER TABLE (?:IF EXISTS )?(?:ONLY )?"visionquest"\."(\w+)" (ENABLE|DISABLE) ROW LEVEL SECURITY/g;
+
+/** Tables whose row-level security the migrations leave switched on. */
+export function readRlsEnabledTables(root: string): ReadonlySet<string> {
+  const dir = path.join(root, "prisma", "migrations");
+  const folders = readdirSync(dir)
+    .filter((name) => existsSync(path.join(dir, name, "migration.sql")))
+    .sort();
+  const enabled = new Set<string>();
+  for (const folder of folders) {
+    const sql = readFileSync(path.join(dir, folder, "migration.sql"), "utf8").replace(/--[^\n]*/g, "");
+    for (const match of sql.matchAll(RLS_SWITCH)) {
+      const table = match[1];
+      if (!table) continue;
+      if (match[2] === "ENABLE") enabled.add(table);
+      else enabled.delete(table);
+    }
+  }
+  return enabled;
+}

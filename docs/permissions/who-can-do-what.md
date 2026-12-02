@@ -19,17 +19,17 @@ A program generates this page from the rules in the code, and a test fails if th
 
 | Records | Student | Instructor | Regional coordinator | Program coordinator | Admin | Career Development Consultant |
 | --- | --- | --- | --- | --- | --- | --- |
-| A student's account: name, email, active or not | Own | My classes and their own; add: My classes; change: My classes and their own; download: My classes | Their own only | Their own only | All; add: All; change: All; download: All | Their own only |
+| A student's account: name, email, active or not | Own | My classes and their own; add: My classes; change: My classes and their own; download: My classes | Their own only; download: My region | Their own only; download: All | All; add: All; change: All; download: All | Their own only |
 | Sign-in secrets: password, sign-in codes, security answers | None to see; changes: Own | None to see; changes: My classes and their own | None to see; changes: Their own only | None to see; changes: Their own only | None to see; changes: All | None to see; changes: Their own only |
 | A student's goals, progress, certificates, portfolio, tasks and career plans | Own | My classes and their own; add, change and remove: My classes and their own; confirm: My classes; download: My classes | Their own only | Their own only | All; add, change and remove: All; confirm: All; download: All | Their own only |
-| Each student's progress counts by name: goals set, goals met, orientation done | Own, read only | My classes, read only | My region, read only | All, read only | All, read only | None |
+| Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | Own, read only | My classes, read only | My region, read only | All, read only | All, read only | None |
 | A student's uploaded files | Own | My classes and their own; changes: Their own only; download: My classes | Their own only | Their own only | All; changes: Their own only; download: All | Their own only |
 | A student's forms, signatures and consents | Own | My classes | None to see; download: My region | None to see; download: All | All | None |
-| A student's SPOKES record: referral, background, checklists, job follow-up | None | My classes | None | None | All | None |
+| A student's SPOKES record: referral, background, checklists, job follow-up | None | My classes | None to see; download: My region | None to see; download: All | All | None |
 | A student's resume, cover letters, job applications and saved jobs | Own | My classes and their own; changes: Their own only; download: My classes | Their own only | Their own only | All; changes: Their own only; download: All | Their own only |
 | A student's introductions to employers | Own | My classes | None | None | All | None |
 | Employers and job leads | None | All | None | None | All | None |
-| Phone number, text and email settings, and in-app notices | Own | Their own only; download: My classes | Their own only | Their own only | Their own only; download: All | Their own only |
+| Phone number, text and email settings, and in-app notices | Own | Their own only; download: My classes | Their own only; download: My region | Their own only; download: All | Their own only; download: All | Their own only |
 | A student's appointments | Own | My classes | None | None | All | None |
 | Open appointment times | All, read only | All; changes: Their own only | All, read only | All, read only | All; changes: Their own only | All, read only |
 | A list of chats with Sage: titles and the first 150 letters of the newest message | Own | My classes and their own; changes: Their own only; download: My classes | Their own only | Their own only | All; changes: Their own only; download: All | None |
@@ -52,10 +52,12 @@ A program generates this page from the rules in the code, and a test fails if th
 | Sage's AI settings and keys | None | None | None | None | All | None |
 | The audit log of who looked at or changed what | None | None | None | None | All, read only | None |
 | Invitations for new staff accounts | None | None | Ones they made; changes: Instructors, in my region | All; changes: Regional coordinators and instructors, anywhere | All; changes: Program coordinators, regional coordinators and instructors, anywhere | None |
+| Emails and texts waiting to be sent: address or phone, subject and message | None | None | None | None | None | None |
 
 ## Things the code does today that you may not expect
 
 - An instructor can get the whole of a student's chats with Sage today. Downloading the student's archive gives every chat in full, and the AI Review page shows up to 8,000 letters of a chat. Your 2026-07-20 decision says instructors get no access to chats. Each download is logged.
+- Regional and program coordinators can download the intake packets of every active student they oversee. Each packet carries the student's date of birth, home address, phone, email, emergency contact and TANF status. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.
 - Regional coordinators cannot see or set grant targets. The screen exists, but the database refuses them, so only an administrator can use it. This goes against your decision that regional coordinators edit grant targets.
 - Program Setup shows instructors the orientation steps and the SPOKES checklists as if they could edit them, but only an administrator's changes save.
 - Any instructor can change program-wide settings that every class sees: career events, career pathways, job openings, form templates, employers and which documents Sage reads.
@@ -67,6 +69,7 @@ A program generates this page from the rules in the code, and a test fails if th
 - An instructor can only change or delete case notes they wrote themselves, about students still in their classes.
 - Any instructor can send the reminder emails for every appointment in the program, not only their own students'.
 - Program coordinators cannot see referrals waiting for a class, though your decision R16 says they should.
+- Coordinators can ask Sage which students in their region need attention most. Sage answers with names and counts of open alerts, never what the alerts say.
 
 ## Access that does not depend on a role
 
@@ -76,6 +79,10 @@ A program generates this page from the rules in the code, and a test fails if th
 | An employer's page about a shared student | The student's packet and resume, without contact details, and buttons to reply. | A secret link sent to that employer, which stops working when it expires or once the employer has answered. |
 | Checking that a document is real | Whether a document VisionQuest issued is genuine. It shows nothing about the person. | A token in the QR code printed on the document. |
 | Accepting a staff invite | The invited role and region. | A single-use link valid for 14 days, plus a 6-digit emailed code unless an administrator made a link-only invite. |
+| Making a staff account with the shared staff key | Anyone who holds the instructor key can create an instructor account; with the administrator key, an administrator account. | Two secret keys, and a limit of 5 wrong keys per 15 minutes across everyone. |
+| The public intake form | Creates an applicant's records from what they type. It hands back no account and no session. | A limit on how often one internet address can send it. |
+| Signing in and getting back into an account | Password sign-in, the forgotten-password and security-question resets, and Google sign-in. | The password, the security answers or the Google account, with limits on repeated tries. |
+| The health check | Whether the app, the database and Sage are up. It shows nothing about any person. | Nothing: anyone can ask. |
 | Scheduled jobs (coaching messages, alerts, reminders, memory clean-up, job board updates) | Whatever each job reads to do its work, across the program. | A secret token only the server's scheduler holds. |
 | The intake form webhook and incoming text messages | New applicant details, and text replies from students. | A secret token for the intake form, and the text provider's signature on each text. |
 
@@ -86,7 +93,7 @@ Some code reads the database with a special account that skips the database's ow
 - **An instructor resetting a student's password** (1 file). Only after checking the student is in one of the instructor's classes.
 - **Coordinator views: the follow-up list, signed form packets, form rollups** (4 files). Each lookup is limited to the coordinator's own regions.
 - **Offboarding a student** (1 file). Administrators only.
-- **Crisis alerts, alert recipients and notifications to staff** (8 files). Finds the student's assigned instructors; sends a category, never message text.
+- **Crisis alerts, alert recipients and notifications to staff** (8 files). Finds the student's assigned instructors; sends a category, never chat text.
 - **Scheduled and background work: coaching, daily briefing, memory, alert sweeps, nudges, wagers, job boards** (27 files). Runs without a person signed in. Each job works on one student at a time or on program-wide data.
 - **Employer sharing and public pages** (8 files). Found by the secret link or the connection, never by a search.
 - **Intake of new applicants** (2 files). Creates the applicant's own records from the intake form.
@@ -107,15 +114,25 @@ These rules are real, but the table above does not show them:
 - A job lead tied to one class can be changed only by that class's instructors. The database enforces this, not the routes.
 - The form-answers spreadsheet is administrators only, even though instructors can download signed form packets for their classes.
 - Downloading a student's archive needs a fresh log entry first. If the log entry cannot be written, the download is refused.
-- 9 system tables hold no one's records and are left out of the table.
+
+These system tables are left out of the table on purpose:
+
+- Counters that slow down repeated sign-in attempts. They hold internet addresses and account ids, and only the server reads them.
+- Single-use markers for Sage's confirm buttons. Only the server reads them.
+- Settings for sending program events to another system: an address and a signing secret. Administrators only, and nothing uses them today.
+- Role names for the database's permission lists. They hold no person's data.
+- Permission names for the database's permission lists. They hold no person's data.
+- Which role holds which permission. It holds no person's data.
+- Region names and codes. They hold no person's data, and everyone signed in can read them.
+- Public job postings fetched from job boards. They hold no student's data.
 
 ## Not checked by a test
 
-Three kinds of proof stand behind the table. Anything not named here rests on reading the code only.
+The table has 204 pairs of a kind of record and an action. Each rests on one or more of three proofs:
 
-- Agreement tests run the real checks with a fake database and compare their answer with the table, for every role: the instructor scope check on a student's records (16 kinds of student record, the archive and AI Review included), the signed-packet download, the class scope check, the coordinator region check and permissions, staff invites, case-note authors, and the role gates of the admin-only, instructor-only and signed-in-only routes.
-- The database test, which runs in CI only, checks row-level security against a model of it, table by table, for reads and, on some tables, for adding, changing and removing rows. 25 of the database tables behind this table are not probed by it.
-- Every other cell was set by reading the routes. Most cells for students' own records, Program Setup, employers, appointments, region placement and SPOKES records rest on reading alone.
+- Agreement tests run the same checks those routes call, with a fake database, and compare each answer with the table for every role. They run the real archive download, the real signed-packet download, the real case-note change and removal, and the real staff-invite code. They cover 65 of 204 (32%) pairs.
+- The database test checks the database's own rules against a written model of them, rls-model, table by table. It runs only in CI, on a test database. It covers 82 of 204 (40%) pairs. 19 of the database tables behind this table are not probed by it.
+- Every other cell was set by reading the routes. That leaves 94 of 204 (46%) pairs resting on reading alone.
 
 ## Full detail
 
@@ -132,7 +149,7 @@ Download means a spreadsheet, a report, a packet of files or a student's archive
 | Change | Own | My classes and their own | Their own only | Their own only | All | Their own only |
 | Remove | None | None | None | None | None | None |
 | Confirm | None | None | None | None | None | None |
-| Download | None | My classes | None | None | All | None |
+| Download | None | My classes | My region | All | All | None |
 
 ### Sign-in secrets: password, sign-in codes, security answers
 
@@ -156,7 +173,7 @@ Download means a spreadsheet, a report, a packet of files or a student's archive
 | Confirm | None | My classes | None | None | All | None |
 | Download | None | My classes | None | None | All | None |
 
-### Each student's progress counts by name: goals set, goals met, orientation done
+### Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts
 
 | Action | Student | Instructor | Regional coordinator | Program coordinator | Admin | Career Development Consultant |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -198,7 +215,7 @@ Download means a spreadsheet, a report, a packet of files or a student's archive
 | Change | None | My classes | None | None | All | None |
 | Remove | None | My classes | None | None | All | None |
 | Confirm | None | None | None | None | None | None |
-| Download | None | My classes | None | None | All | None |
+| Download | None | My classes | My region | All | All | None |
 
 ### A student's resume, cover letters, job applications and saved jobs
 
@@ -242,7 +259,7 @@ Download means a spreadsheet, a report, a packet of files or a student's archive
 | Change | Own | Their own only | Their own only | Their own only | Their own only | Their own only |
 | Remove | None | None | None | None | None | None |
 | Confirm | None | None | None | None | None | None |
-| Download | None | My classes | None | None | All | None |
+| Download | None | My classes | My region | All | All | None |
 
 ### A student's appointments
 
@@ -483,5 +500,16 @@ Download means a spreadsheet, a report, a packet of files or a student's archive
 | Add | None | None | Instructors, in my region | Regional coordinators and instructors, anywhere | Program coordinators, regional coordinators and instructors, anywhere | None |
 | Change | None | None | None | None | None | None |
 | Remove | None | None | Instructors, in my region | Regional coordinators and instructors, anywhere | Program coordinators, regional coordinators and instructors, anywhere | None |
+| Confirm | None | None | None | None | None | None |
+| Download | None | None | None | None | None | None |
+
+### Emails and texts waiting to be sent: address or phone, subject and message
+
+| Action | Student | Instructor | Regional coordinator | Program coordinator | Admin | Career Development Consultant |
+| --- | --- | --- | --- | --- | --- | --- |
+| See | None | None | None | None | None | None |
+| Add | None | None | None | None | None | None |
+| Change | None | None | None | None | None | None |
+| Remove | None | None | None | None | None | None |
 | Confirm | None | None | None | None | None | None |
 | Download | None | None | None | None | None | None |

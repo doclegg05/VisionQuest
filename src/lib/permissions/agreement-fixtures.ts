@@ -9,8 +9,8 @@ import { matchesWhere } from "../test-helpers";
 import type { Actor, PersonResource } from "./policy";
 import type { TypeOfShape } from "./records";
 
-export const R1 = "region-1";
-export const R2 = "region-2";
+export const R1 = "cregion000000000000000001";
+export const R2 = "cregion000000000000000002";
 
 export type Session = { id: string; studentId: string; displayName: string; role: string };
 export const sessionOf = (id: string, role: string): Session => ({ id, studentId: id, displayName: id, role });
@@ -134,10 +134,28 @@ export const fakePrisma = {
   },
 };
 
+/** Staff invites the fake admin client holds, by id: [role, regionId]. Filled by the invite tests. */
+export const INVITE_ROWS = new Map<string, { role: string; regionId: string | null }>();
+
 export const fakePrismaAdmin = {
   rolePermission: {
     findMany: async (args: { where: { role: { name: string } } }) =>
       (SEEDED_GRANTS[args.where.role.name] ?? []).map((key) => ({ permission: { key } })),
+  },
+  region: {
+    findUnique: async (args: { where: { id: string } }) => ([R1, R2].includes(args.where.id) ? { status: "active" } : null),
+  },
+  staffInvite: {
+    create: async (args: { data: { role: string; regionId: string | null } }) => {
+      const id = `cinvite${String(INVITE_ROWS.size).padStart(18, "0")}`;
+      INVITE_ROWS.set(id, { role: args.data.role, regionId: args.data.regionId });
+      return { id };
+    },
+    findUnique: async (args: { where: { id: string } }) => {
+      const row = INVITE_ROWS.get(args.where.id);
+      return row ? { id: args.where.id, ...row, acceptedAt: null, revokedAt: null } : null;
+    },
+    updateMany: async () => ({ count: 1 }),
   },
 };
 

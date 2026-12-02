@@ -47,6 +47,26 @@ export const NON_ROLE_ACCESS: readonly NonRoleAccess[] = [
     guard: "A single-use link valid for 14 days, plus a 6-digit emailed code unless an administrator made a link-only invite.",
   },
   {
+    what: "Making a staff account with the shared staff key",
+    exposes: "Anyone who holds the instructor key can create an instructor account; with the administrator key, an administrator account.",
+    guard: "Two secret keys, and a limit of 5 wrong keys per 15 minutes across everyone.",
+  },
+  {
+    what: "The public intake form",
+    exposes: "Creates an applicant's records from what they type. It hands back no account and no session.",
+    guard: "A limit on how often one internet address can send it.",
+  },
+  {
+    what: "Signing in and getting back into an account",
+    exposes: "Password sign-in, the forgotten-password and security-question resets, and Google sign-in.",
+    guard: "The password, the security answers or the Google account, with limits on repeated tries.",
+  },
+  {
+    what: "The health check",
+    exposes: "Whether the app, the database and Sage are up. It shows nothing about any person.",
+    guard: "Nothing: anyone can ask.",
+  },
+  {
     what: "Scheduled jobs (coaching messages, alerts, reminders, memory clean-up, job board updates)",
     exposes: "Whatever each job reads to do its work, across the program.",
     guard: "A secret token only the server's scheduler holds.",
@@ -107,7 +127,7 @@ export const ADMIN_CLIENT_GROUPS: readonly AdminClientGroup[] = [
   },
   {
     what: "Crisis alerts, alert recipients and notifications to staff",
-    limits: "Finds the student's assigned instructors; sends a category, never message text.",
+    limits: "Finds the student's assigned instructors; sends a category, never chat text.",
     files: [
       "lib/chat/crisis-scan.ts", "lib/sage/crisis-detection.ts", "lib/staff-recipients.ts", "lib/notifications.ts",
       "lib/notification-channel-delivery.ts", "lib/advising.ts", "lib/advising-appointments.ts", "lib/advising-interventions.ts",
@@ -165,12 +185,11 @@ export const ADMIN_CLIENT_NOT_CALL_SITES: readonly string[] = [
   "lib/db.admin-write-through.exemptions.json",
 ];
 
-/** How each part of the table is proven. */
+/** How each part of the table is proven, in words; render-doc.ts adds the numbers from coverage.ts. */
 export const COVERAGE = {
   agreement:
-    "Agreement tests run the real checks with a fake database and compare their answer with the table, for every role: the instructor scope check on a student's records (16 kinds of student record, the archive and AI Review included), the signed-packet download, the class scope check, the coordinator region check and permissions, staff invites, case-note authors, and the role gates of the admin-only, instructor-only and signed-in-only routes.",
+    "Agreement tests run the same checks those routes call, with a fake database, and compare each answer with the table for every role. They run the real archive download, the real signed-packet download, the real case-note change and removal, and the real staff-invite code.",
   database:
-    "The database test, which runs in CI only, checks row-level security against a model of it, table by table, for reads and, on some tables, for adding, changing and removing rows.",
-  reading:
-    "Every other cell was set by reading the routes. Most cells for students' own records, Program Setup, employers, appointments, region placement and SPOKES records rest on reading alone.",
+    "The database test checks the database's own rules against a written model of them, rls-model, table by table. It runs only in CI, on a test database.",
+  reading: "Every other cell was set by reading the routes.",
 } as const;

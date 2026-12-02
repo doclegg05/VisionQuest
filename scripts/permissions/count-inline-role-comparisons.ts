@@ -9,6 +9,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
   FAMILIES,
+  LINT_FAMILIES,
   ZERO,
   addTallies,
   countInText,
@@ -46,7 +47,10 @@ for (const file of files) {
   }
 }
 
-for (const family of FAMILIES) process.stdout.write(`${family}: ${total[family]}\n`);
+for (const family of FAMILIES) {
+  const target = LINT_FAMILIES.includes(family) ? "RH3 lint drives to zero" : "moves onto the table in RH3/RH4";
+  process.stdout.write(`${family}: ${total[family]} (${target})\n`);
+}
 process.stdout.write(
   `files scanned: ${files.length}${includeTests ? " (tests included)" : " (tests left out)"}\n` +
     "not counted: comparisons against a variable, role strings in object keys, role names passed as arguments\n" +

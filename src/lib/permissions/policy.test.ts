@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { can, type Actor, type Resource } from "./policy";
+import { can, grantAllows, type Actor, type Resource } from "./policy";
 import { hasShape } from "./records";
 import { cellFor } from "./table";
 import { ACTIONS, INVITED_ROLES, RECORD_TYPES, ROLES, type Grant, type RecordType } from "./vocabulary";
@@ -13,7 +13,7 @@ import { ACTIONS, INVITED_ROLES, RECORD_TYPES, ROLES, type Grant, type RecordTyp
  *
  * This proves the function reads the table correctly. It does not prove the
  * table is true of the code: that is the agreement tests (agreement.test.ts,
- * case-note-route.test.ts) and the database test in CI.
+ * agreement-gates.test.ts) and the database test in CI.
  */
 
 const ACTOR_ID = "actor";
@@ -175,9 +175,25 @@ describe("can() denies by default", () => {
     assert.equal(can({ ...actorFor("admin"), id: "" }, "read", everything), false);
   });
 
-  it("never matches an empty subject or author id to an empty actor id", () => {
-    const empty = build("caseNotes", { ...MISS, subjectId: "", authorId: "", classId: "" });
-    assert.equal(can({ ...actorFor("teacher"), id: "" }, "update", empty), false);
+  it("never matches an empty id, even when the actor's id is empty too (grantAllows directly)", () => {
+    const empty: Actor = { ...actorFor("teacher"), id: "" };
+    const note = build("caseNotes", { ...MISS, subjectId: "", authorId: "", classId: "class-in" });
+    assert.equal(grantAllows({ kind: "self" }, empty, note), false);
+    assert.equal(grantAllows({ kind: "created-by-me" }, empty, note), false);
+    assert.equal(grantAllows({ kind: "wrote-it-and-my-classes" }, empty, note), false);
+  });
+
+  it("answers no, without throwing, to an action or record type the table does not know", () => {
+    const answer: unknown = Reflect.apply(can, undefined, [actorFor("admin"), "impersonate", everything]);
+    assert.equal(answer, false);
+    const unknownType: unknown = Reflect.apply(can, undefined, [actorFor("admin"), "read", { ...everything, type: "billing" }]);
+    assert.equal(unknownType, false);
+  });
+
+  it("refuses an invite for a role that needs a region when it names none, even for a reach of all", () => {
+    const invite: Resource = { shape: "invite", type: "staffInvites", inviterId: "x", regionId: null, invitedRole: "teacher" };
+    assert.equal(can(actorFor("admin"), "create", invite), false);
+    assert.equal(can(actorFor("admin"), "create", { ...invite, invitedRole: "program_coordinator" }), true);
   });
 
   it("does not let an empty class id match an empty managed class", () => {

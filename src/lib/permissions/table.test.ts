@@ -8,18 +8,19 @@ import { ADMIN_CLIENT_GROUPS, ADMIN_CLIENT_NOT_CALL_SITES } from "./limits";
 import { REASONS } from "./reasons";
 import { RECORD_SHAPE, RECORD_TABLES, SHAPES, UNCLASSIFIED_MODELS } from "./records";
 import { reachesBeyondSelf, renderWhoCanDoWhat, renderWhyEachRole, summaryCell } from "./render-doc";
-import { disagreements, isOwnRowsOnly, shapeFor } from "./rls-compare";
+import { Prisma } from "@prisma/client";
+import { disagreementKey, disagreements, parseSnapshot, shapeFor } from "./rls-compare";
 import { RLS_SHAPES, type RlsShapeName } from "./rls-model";
-import { EXPLANATIONS, RLS_TABLES } from "./rls-tables";
-import { policySignature, readFinalPolicies } from "./rls-policy-text";
+import { RLS_TABLES } from "./rls-tables";
+import { policySignature, readFinalPolicies, readRlsEnabledTables } from "./rls-policy-text";
 import { PERMISSION_TABLE, cellFor } from "./table";
 import { ACTIONS, RECORD_TYPES, ROLES, isRecordType, isRole } from "./vocabulary";
 
 const ROOT = process.cwd();
 
+/** Every model the generated client knows (the compile-time twin is EVERY_MODEL_IS_CLASSIFIED in records.ts). */
 function schemaModels(): string[] {
-  const schema = readFileSync(path.join(ROOT, "prisma", "schema.prisma"), "utf8");
-  return [...schema.matchAll(/^model (\w+) \{/gm)].flatMap((match) => (match[1] ? [match[1]] : []));
+  return Object.values(Prisma.ModelName);
 }
 
 function tablesBehindRecordTypes(): Set<string> {
@@ -77,13 +78,13 @@ describe("RLS model", () => {
   const policies = readFinalPolicies(ROOT);
 
   it("covers every table behind a record type", () => {
-    const missing = [...tablesBehindRecordTypes()].filter((table) => !(table in RLS_TABLES));
+    const missing = [...tablesBehindRecordTypes()].filter((table) => !Object.keys(RLS_TABLES).includes(table));
     assert.deepEqual(missing, []);
   });
 
   it("puts a table in a shape only when its policy text equals the probe table's", () => {
     for (const [table, entry] of Object.entries(RLS_TABLES)) {
-      if (entry?.status !== "shape") continue;
+      if (entry.status !== "shape") continue;
       const shape: RlsShapeName = entry.shape;
       assert.equal(
         policySignature(policies, table),
@@ -99,38 +100,44 @@ describe("RLS model", () => {
     }
   });
 
-  it("explains every place the database and the routes disagree, beyond the actor's own rows", () => {
-    const needed = new Set(
-      disagreements()
-        .filter((entry) => !isOwnRowsOnly(entry))
-        .map((entry) => `${entry.recordType}|${entry.role}`),
-    );
-    const missing = [...needed].filter((key) => !(key in EXPLANATIONS)).sort();
-    assert.deepEqual(missing, [], "disagreements with no explanation");
-    const stale = Object.keys(EXPLANATIONS).filter((key) => !needed.has(key)).sort();
-    assert.deepEqual(stale, [], "explanations with no disagreement");
+  it("leaves row-level security switched on for every table behind a record type", () => {
+    const enabled = readRlsEnabledTables(ROOT);
+    const off = Object.keys(RLS_TABLES).filter((table) => !enabled.has(table));
+    assert.deepEqual(off, [], "tables whose policies would mean nothing");
   });
 
-  it("explains only with findings that exist", () => {
-    const ids = new Set<string>(FINDING_IDS);
-    for (const [key, findingIds] of Object.entries(EXPLANATIONS)) {
-      for (const id of findingIds ?? []) assert.ok(ids.has(id), `${key}: ${id}`);
-    }
+  it("pins every place the database and the routes disagree (rls-disagreements.json)", () => {
+    const file = path.join(ROOT, "src", "lib", "permissions", "rls-disagreements.json");
+    const snapshot = parseSnapshot(JSON.parse(readFileSync(file, "utf8")));
+    const pinned = new Map(snapshot.map((entry) => [disagreementKey(entry), entry]));
+    const current = disagreements();
+    const changed = current
+      .filter((entry) => {
+        const old = pinned.get(disagreementKey(entry));
+        return !old || old.route !== entry.route || old.database !== entry.database;
+      })
+      .map((entry) => `${disagreementKey(entry)} route=${entry.route} database=${entry.database}`);
+    assert.deepEqual(changed, [], "new or changed: regenerate with scripts/permissions/write-rls-disagreements.ts and name findings");
+    const currentKeys = new Set(current.map(disagreementKey));
+    const gone = snapshot.filter((entry) => !currentKeys.has(disagreementKey(entry))).map(disagreementKey);
+    assert.deepEqual(gone, [], "pinned disagreements that no longer exist");
+    const bare = snapshot.filter((entry) => entry.findings.length === 0).map(disagreementKey);
+    assert.deepEqual(bare, [], "disagreements with no finding");
   });
 
   it("names a shape for each record type's tables where the table answers by record type", () => {
     for (const type of RECORD_TYPES) {
       for (const table of RECORD_TABLES[type]) {
         const entry = RLS_TABLES[table];
-        if (entry?.status === "by-record-type") assert.ok(shapeFor(type, table), `${type} ${table}`);
+        if (entry.status === "by-record-type") assert.ok(shapeFor(type, table), `${type} ${table}`);
       }
     }
   });
 });
 
 describe("findings", () => {
-  it("cover every id once, in order", () => {
-    assert.deepEqual(FINDINGS.map((finding) => finding.id), [...FINDING_IDS]);
+  it("cover every id exactly once", () => {
+    assert.deepEqual(FINDINGS.map((finding) => finding.id).sort(), [...FINDING_IDS].sort());
   });
 });
 

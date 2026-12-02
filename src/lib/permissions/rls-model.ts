@@ -14,16 +14,8 @@
  *   for each table, and the finding behind each disagreement.
  */
 import type { ModelName } from "./records";
-import { A, ALL, MC, MR, MY_CLASSES, MY_REGION, NONE, P, S, S_MC, SELF, type Grant, type Role } from "./vocabulary";
-
-/** Grants only the database model needs, for rows the permission table never names. */
-export type RlsOnlyGrant =
-  /** A staff account row: role teacher, admin, coordinator or cdc (student_self_access). */
-  | { readonly kind: "staff-row" }
-  /** A record whose subject is not a student (sage_memory_* teacher branch). */
-  | { readonly kind: "staff-subject" }
-  /** Any student account, enrolled or not (managed_student_ids for a program coordinator). */
-  | { readonly kind: "every-student" };
+import { ADVISOR, EVERY_STUDENT, OWN_STUDENT_ACTOR, SELF_BEFORE_HIRED, SELF_IF_PROPOSED, STAFF_LEDGER, STAFF_ROW, STAFF_SUBJECT, type RlsOnlyGrant } from "./rls-grants";
+import { A, MC, MR, MY_CLASSES, MY_REGION, NONE, P, S, S_MC, SELF, type Grant, type Role } from "./vocabulary";
 
 export type RlsGrant = Grant | RlsOnlyGrant;
 export type RlsCell = readonly RlsGrant[];
@@ -42,17 +34,13 @@ export interface RlsRoleRules {
 export type RlsRules = { readonly [R in Role]: RlsRoleRules };
 
 /** Which actions the database test tries for a shape. Reads always. */
-export type ProbedWrites = "none" | "update" | "create-update-delete";
+export type ProbedWrites = "none" | "update" | "create-update" | "create-update-delete";
 
 export interface RlsShape {
   readonly probe: ModelName;
   readonly writes: ProbedWrites;
   readonly rules: RlsRules;
 }
-
-const STAFF_ROW: RlsGrant = { kind: "staff-row" };
-const STAFF_SUBJECT: RlsGrant = { kind: "staff-subject" };
-const EVERY_STUDENT: RlsGrant = { kind: "every-student" };
 
 function same(cell: RlsCell, writes: RlsCell = cell): RlsRoleRules {
   return { read: cell, create: writes, updateUsing: writes, updateCheck: writes, delete: writes };
@@ -74,7 +62,8 @@ export const RLS_SHAPES = {
       teacher: same(S_MC),
       admin: same(A),
       coordinator: same([SELF, MY_REGION], S),
-      program_coordinator: same([SELF, ALL], S),
+      // managed_student_ids returns student accounts only, never staff ids.
+      program_coordinator: same([SELF, EVERY_STUDENT], S),
       cdc: same(S),
     },
   },
@@ -100,7 +89,7 @@ export const RLS_SHAPES = {
       teacher: same(MC),
       admin: same(A),
       coordinator: readOnly(MR),
-      program_coordinator: readOnly(A),
+      program_coordinator: readOnly([EVERY_STUDENT]),
       cdc: NO_ACCESS,
     },
   },
@@ -133,7 +122,7 @@ export const RLS_SHAPES = {
   /** Every row for admin and the teacher role, own rows for the student role; tree readers write only their own. */
   consent: {
     probe: "ConsentRecord",
-    writes: "none",
+    writes: "create-update-delete",
     rules: {
       student: same(S),
       teacher: same(A),
@@ -323,6 +312,71 @@ export const RLS_SHAPES = {
       coordinator: same(A, NONE),
       program_coordinator: same(A, NONE),
       cdc: readOnly(A),
+    },
+  },
+  /** appointment_access: own rows, the advisor's rows and managed students for the teacher role, or admin. */
+  appointment: {
+    probe: "Appointment",
+    writes: "create-update-delete",
+    rules: {
+      student: same(S),
+      teacher: same([SELF, MY_CLASSES, ADVISOR]),
+      admin: same(A),
+      coordinator: same([SELF, MY_REGION, ADVISOR], S),
+      program_coordinator: same([SELF, EVERY_STUDENT, ADVISOR], S),
+      cdc: same(S),
+    },
+  },
+  /**
+   * Connection: a student reads their own, inserts only as "proposed", and
+   * changes their own only before hired (and only to approve or withdraw).
+   * No delete policy, so nobody deletes through RLS.
+   */
+  connection: {
+    probe: "Connection",
+    writes: "create-update",
+    rules: {
+      student: { read: S, create: [SELF_IF_PROPOSED], updateUsing: [SELF_BEFORE_HIRED], updateCheck: S, delete: NONE },
+      teacher: { read: MC, create: MC, updateUsing: MC, updateCheck: MC, delete: NONE },
+      admin: { read: A, create: A, updateUsing: A, updateCheck: A, delete: NONE },
+      // The teacher branch reaches managed students; the tree-reader policies allow only own rows; together, none.
+      coordinator: { read: [SELF, MY_REGION], create: NONE, updateUsing: NONE, updateCheck: NONE, delete: NONE },
+      program_coordinator: { read: [SELF, EVERY_STUDENT], create: NONE, updateUsing: NONE, updateCheck: NONE, delete: NONE },
+      cdc: { read: S, create: [SELF_IF_PROPOSED], updateUsing: [SELF_BEFORE_HIRED], updateCheck: S, delete: NONE },
+    },
+  },
+  /**
+   * SPOKES checklist, module and follow-up rows, through their SpokesRecord.
+   * The subquery runs under SpokesRecord's own policy, which keeps unlinked
+   * records admin-only, so the teacher branch's "studentId IS NULL" reaches
+   * nothing.
+   */
+  spokesChild: {
+    probe: "SpokesChecklistProgress",
+    writes: "none",
+    rules: {
+      student: readOnly(S),
+      teacher: same(S_MC),
+      admin: same(A),
+      coordinator: readOnly([SELF, MY_REGION]),
+      program_coordinator: readOnly([SELF, EVERY_STUDENT]),
+      cdc: readOnly(S),
+    },
+  },
+  /**
+   * sage_operation_read, _write (insert) and _update, and the tree-reader block
+   * on actorId. No delete policy. Only reads are probed.
+   */
+  sageOperation: {
+    probe: "SageOperation",
+    writes: "none",
+    rules: {
+      student: { read: [OWN_STUDENT_ACTOR], create: [OWN_STUDENT_ACTOR], updateUsing: NONE, updateCheck: NONE, delete: NONE },
+      teacher: { read: [MY_CLASSES, STAFF_LEDGER], create: A, updateUsing: A, updateCheck: A, delete: NONE },
+      admin: { read: A, create: A, updateUsing: A, updateCheck: A, delete: NONE },
+      coordinator: { read: S, create: S, updateUsing: S, updateCheck: S, delete: NONE },
+      program_coordinator: { read: S, create: S, updateUsing: S, updateCheck: S, delete: NONE },
+      cdc: { read: NONE, create: [OWN_STUDENT_ACTOR], updateUsing: NONE, updateCheck: NONE, delete: NONE },
     },
   },
 } as const satisfies Record<string, RlsShape>;

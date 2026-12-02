@@ -6,6 +6,7 @@
  */
 import { FINDINGS } from "./findings";
 import { ACTION_LABELS, RECORD_LABELS, ROLE_COLUMNS, ROLE_LABELS, cellLabel } from "./labels";
+import { coverageShares } from "./coverage";
 import { ADMIN_CLIENT_GROUPS, COVERAGE, NON_ROLE_ACCESS, TABLE_LIMITS } from "./limits";
 import { REASONS } from "./reasons";
 import { describeCell } from "./rls-compare";
@@ -135,28 +136,35 @@ function nonRoleSection(): string[] {
 }
 
 function limitsSection(): string[] {
-  const unclassified = Object.keys(UNCLASSIFIED_MODELS).length;
   return [
     "## Not in this table yet",
     "",
     "These rules are real, but the table above does not show them:",
     "",
     ...TABLE_LIMITS.map((limit) => `- ${limit}`),
-    `- ${unclassified} system tables hold no one's records and are left out of the table.`,
+    "",
+    "These system tables are left out of the table on purpose:",
+    "",
+    ...Object.values(UNCLASSIFIED_MODELS).map((reason) => `- ${reason}`),
     "",
   ];
 }
 
+function share(part: number, whole: number): string {
+  return `${part} of ${whole} (${Math.round((100 * part) / whole)}%)`;
+}
+
 function coverageSection(): string[] {
-  const notProbed = Object.values(RLS_TABLES).filter((entry) => entry?.status === "not-probed").length;
+  const shares = coverageShares();
+  const notProbed = Object.values(RLS_TABLES).filter((entry) => entry.status === "not-probed").length;
   return [
     "## Not checked by a test",
     "",
-    "Three kinds of proof stand behind the table. Anything not named here rests on reading the code only.",
+    `The table has ${shares.total} pairs of a kind of record and an action. Each rests on one or more of three proofs:`,
     "",
-    `- ${COVERAGE.agreement}`,
-    `- ${COVERAGE.database} ${notProbed} of the database tables behind this table are not probed by it.`,
-    `- ${COVERAGE.reading}`,
+    `- ${COVERAGE.agreement} They cover ${share(shares.agreement, shares.total)} pairs.`,
+    `- ${COVERAGE.database} It covers ${share(shares.database, shares.total)} pairs. ${notProbed} of the database tables behind this table are not probed by it.`,
+    `- ${COVERAGE.reading} That leaves ${share(shares.readingOnly, shares.total)} pairs resting on reading alone.`,
     "",
   ];
 }
