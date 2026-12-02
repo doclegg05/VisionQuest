@@ -3,7 +3,12 @@ services:
     name: visionquest
     runtime: node
     plan: starter
-    buildCommand: npm ci && npx prisma generate && npm run build
+    # The type check inside `next build` needs more than Node's default 2 GB
+    # heap on the 8 GB build machine (measured need about 2.4 GB on
+    # 2026-12-02). The flag is set on the build command only, never as a
+    # service environment variable: the running instance is much smaller.
+    # src/lib/deploy/render-build-memory.test.ts holds both rules.
+    buildCommand: npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build
     startCommand: npm run prisma:migrate:deploy && npm start
     healthCheckPath: /api/health
     envVars:

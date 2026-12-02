@@ -22,13 +22,15 @@ The existing service was inspected on September 10, 2026:
 | Setting | Render dashboard | Tracked blueprint |
 | --- | --- | --- |
 | Branch | `main` | Repository selected at creation |
-| Build | `npm install; npm run build` | `npm ci && npx prisma generate && npm run build` |
+| Build | `npm install; npm run build` | `npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build` |
 | Start | `npm run prisma:migrate:deploy && npm start` | `npm run prisma:migrate:deploy && node .next/standalone/server.js` |
 | Health check | Unset | `/api/health` |
 | Retrieval abstention | Environment override absent; code defaults to 1 | `SAGE_RAG_ABSTAIN_DISTANCE=0.40` |
 | Agent mode | Both mode/legacy overrides absent; current code resolves to `full` | `readonly` |
 
 These are observed differences, not instructions to change agent permissions. A repository YAML value is not proof that the existing service uses it. Record actual values during release verification and update this snapshot after applying reviewed configuration changes. `npm start` uses `scripts/start-production.mjs`, which selects the standalone server when present.
+
+**Build runs out of memory.** If the Render build log stops during `next build`'s "Running TypeScript" step with `FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory`, the type check has outgrown Node's default heap of about 2 GB. The fix is the `NODE_OPTIONS=--max-old-space-size=4096` in front of `npm run build` in the build command, set there only and never as a service environment variable. If the Build Command in the Render dashboard ever differs from `render.yaml`, the dashboard one is what runs, so check that it carries the flag too.
 
 ## 1. Provision Supabase
 
@@ -152,7 +154,7 @@ If you do not use the blueprint:
 1. Create a new Render web service.
 2. Set:
 
-   - Build command: `npm ci && npx prisma generate && npm run build`
+   - Build command: `npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build`
    - Start command: `npm run prisma:migrate:deploy && node .next/standalone/server.js`
    - Health check path: `/api/health`
 
