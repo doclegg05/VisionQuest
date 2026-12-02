@@ -2,6 +2,7 @@ import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
 import GoalsPageClient, { removalConfirmation, sendGoalRemoval } from "./GoalsPageClient";
+import { GOAL_REMOVE_FAILED, GoalRemoveError } from "./goal-removal";
 import { ariaLabelOf, buttonTags, goal } from "./__tests__/fixtures";
 
 // HIG review B-32: "Dismiss" abandoned a goal at once with no way back. Removal
@@ -97,13 +98,27 @@ describe("sendGoalRemoval (B-32 commit)", () => {
     assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { status: "abandoned" });
   });
 
-  it("rejects with the server's message so the queue restores the goal and shows the error", async () => {
+  // FS8 round 3: the student reads one fixed sentence; the server's words stay in `detail`.
+  it("rejects with the fixed sentence, keeping the server's message as detail", async () => {
     mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: "Goal is locked." }), { status: 409 }));
-    await assert.rejects(sendGoalRemoval("w2"), /Goal is locked\./);
+    const error = await sendGoalRemoval("w2").catch((caught: unknown) => caught);
+    assert.ok(error instanceof GoalRemoveError);
+    assert.equal(error.message, GOAL_REMOVE_FAILED);
+    assert.match(error.detail, /409: Goal is locked\./);
   });
 
-  it("rejects with a plain fallback when the server gives no message", async () => {
+  it("rejects with the fixed sentence when the server gives no message, or the network fails", async () => {
     mock.method(globalThis, "fetch", async () => new Response("oops", { status: 500 }));
-    await assert.rejects(sendGoalRemoval("w2"), /Could not remove the goal\./);
+    await assert.rejects(sendGoalRemoval("w2"), { message: GOAL_REMOVE_FAILED });
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await assert.rejects(sendGoalRemoval("w2"), { message: GOAL_REMOVE_FAILED });
+  });
+
+  it("rejects a reply with no usable goal", async () => {
+    mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ goal: { id: 3 } }), { status: 200 }));
+    await assert.rejects(sendGoalRemoval("w2"), { message: GOAL_REMOVE_FAILED });
   });
 });

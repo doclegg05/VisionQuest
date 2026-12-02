@@ -36,7 +36,12 @@ const BREAKDOWN: ReadinessBreakdown = {
 interface RenderOptions {
   justSaved?: boolean;
   waiting?: boolean;
+  /** The server clock for the saved notice's recency check; defaults to just after the fixtures' createdAt. */
+  now?: number;
 }
+
+/** A minute after the fixtures' createdAt: the first save has just happened. */
+const JUST_AFTER_FIXTURE = Date.parse("2026-09-01T12:01:00.000Z");
 
 function render(goals: TestGoal[], actionLink = "/goals", options: RenderOptions = {}) {
   const steps = options.waiting
@@ -47,6 +52,7 @@ function render(goals: TestGoal[], actionLink = "/goals", options: RenderOptions
       goals={goals.map((g) => ({ ...g, pathwayId: null, pathway: null }))}
       goalPlans={[]}
       justSaved={options.justSaved ?? false}
+      now={options.now ?? JUST_AFTER_FIXTURE}
       nextStep={{
         currentStepKey: "goal",
         title: options.waiting ? "Your instructor will check your goal" : "Set and confirm your goals",
@@ -166,19 +172,29 @@ describe("The board after the first save (FS8 review A5)", () => {
     const page = render([goal("b1", "bhag", "welder")], "/learning", { justSaved: true });
     const notice = page.match(/<[a-z]+\b[^>]*role="status"[^>]*tabindex="-1"[^>]*>/)?.[0];
     assert.ok(notice, "a focusable status line");
-    assert.ok(page.includes("Saved. Your Big Vision: &quot;welder&quot;."));
-    assert.ok(page.includes("Next, Sage can help you plan the steps."));
-    assert.ok(page.indexOf("Saved. Your Big Vision") < page.indexOf("Mountain Climb Progress"), "at the top");
+    assert.ok(page.includes("Saved. “welder” is your Big Vision: the job you want most."));
+    assert.ok(page.includes("Sage can help you plan the steps."));
+    assert.ok(page.includes("Plan my steps with Sage"));
+    assert.ok(!page.includes("Next, Sage"), "Next belongs to the next-step card below");
+    assert.ok(page.indexOf("Saved. “welder”") < page.indexOf("Mountain Climb Progress"), "at the top");
   });
 
   it("escapes the student's words", () => {
     const page = render([goal("b1", "bhag", "<b>welder</b>")], "/learning", { justSaved: true });
-    assert.ok(page.includes("Saved. Your Big Vision: &quot;&lt;b&gt;welder&lt;/b&gt;&quot;."));
+    assert.ok(page.includes("Saved. “&lt;b&gt;welder&lt;/b&gt;” is your Big Vision"));
   });
 
   it("does not show on a visit without the saved flag", () => {
     const page = render([goal("b1", "bhag", "welder")], "/learning");
-    assert.ok(!page.includes("Saved. Your Big Vision"));
+    assert.ok(!page.includes("is your Big Vision: the job you want most"));
+  });
+
+  it("does not show for an old Big Vision, so a bookmarked saved address says nothing (FS8 round 3, item 1)", () => {
+    const page = render([goal("b1", "bhag", "welder")], "/learning", {
+      justSaved: true,
+      now: Date.parse("2026-09-02T12:00:00.000Z"),
+    });
+    assert.ok(!page.includes("is your Big Vision: the job you want most"));
   });
 });
 
@@ -190,8 +206,16 @@ describe("The next-step card when it is not a link (FS8 review B4)", () => {
     const card = page.match(/<div\b[^>]*data-testid="current-target-cta"[^>]*>/)?.[0] ?? "";
     assert.ok(card, "the card is a div here");
     assert.ok(!/\bborder\b|shadow|surface-section/.test(card), `quiet chrome: ${card}`);
-    assert.ok(page.includes("Your instructor will check your goal"), "the title it already receives");
+    assert.ok(!page.includes("Your instructor will check your goal"), "waiting: the badge line says it once");
     const waitingAt = page.indexOf("You don&#x27;t need to do anything now.");
     assert.ok(waitingAt >= 0 && waitingAt < page.indexOf("My Goal Roadmap"), "said on the card, above the board");
+  });
+});
+
+describe("The next-step card in place, not waiting (FS8 round 3, item 10)", () => {
+  it("names the step's title", () => {
+    const page = render([goal("b1", "bhag", "welder")], "/goals");
+    assert.ok(page.includes("Set and confirm your goals"));
+    assert.ok(!page.includes("You don&#x27;t need to do anything now."));
   });
 });

@@ -626,6 +626,7 @@ jobs:
           e2e/first-day-journey.spec.ts
           e2e/theme-default.spec.ts
           e2e/goals-layout.spec.ts
+          e2e/goals-fs8.spec.ts
           e2e/resume-print-csp.spec.ts
           e2e/ui-primitives.spec.ts
           e2e/vision-board-undo.spec.ts
