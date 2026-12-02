@@ -75,11 +75,20 @@ mock.module("@/components/ui/NavBar", {
 });
 // FS10: the unlock watcher is a client component with its own tests
 // (unlock-check.test.ts); here it only records that the layout rendered it.
-let watcherProps: Array<{ locked: boolean }> = [];
+let watcherRenders = 0;
 mock.module("@/components/orientation/OrientationUnlockWatcher", {
   exports: {
-    OrientationUnlockWatcher: (props: { locked: boolean }) => {
-      watcherProps.push(props);
+    OrientationUnlockWatcher: () => {
+      watcherRenders += 1;
+      return null;
+    },
+  },
+});
+let announcerProps: Array<{ locked: boolean }> = [];
+mock.module("@/components/orientation/OrientationUnlockAnnouncer", {
+  exports: {
+    OrientationUnlockAnnouncer: (props: { locked: boolean }) => {
+      announcerProps.push(props);
       return null;
     },
   },
@@ -318,10 +327,13 @@ describe("student layout tells the menu whether orientation is locked", () => {
     assert.equal(await lockedFlagFor(true), false);
   });
 
-  it("mounts the unlock watcher for every student, told whether orientation is locked", async () => {
-    watcherProps = [];
+  it("watches for the approval only while locked, and mounts the announcer for every student", async () => {
+    watcherRenders = 0;
+    announcerProps = [];
     await lockedFlagFor(false);
+    assert.equal(watcherRenders, 1);
     await lockedFlagFor(true);
-    assert.deepEqual(watcherProps, [{ locked: true }, { locked: false }]);
+    assert.equal(watcherRenders, 1, "no watcher for an approved student");
+    assert.deepEqual(announcerProps, [{ locked: true }, { locked: false }]);
   });
 });
