@@ -457,6 +457,30 @@ if (!SHOULD_RUN) {
       assert.equal(await db.orientationApproval.count({ where: { studentId: ids.SC } }), 0);
     });
 
+    // FS10 review: the approve route tells the student through the app client,
+    // under the instructor's context. notification_access lets a teacher write
+    // a Notification only for a student they manage, so this proves the row lands.
+    it("a teacher's context can write a notification for a student they manage, and not for one they do not", async () => {
+      const created = await asRole("teacher", ids.TA, (tx) =>
+        tx.notification.create({
+          data: { studentId: ids.SA, type: "orientation_approved", title: "FS10 approval notification" },
+          select: { id: true },
+        }),
+      );
+      try {
+        const row = await db.notification.findUnique({ where: { id: created.id }, select: { studentId: true, type: true } });
+        assert.deepEqual(row, { studentId: ids.SA, type: "orientation_approved" });
+        await assert.rejects(
+          asRole("teacher", ids.TA, (tx) =>
+            tx.notification.create({ data: { studentId: ids.SB, type: "orientation_approved", title: "not theirs" } }),
+          ),
+          RLS_REFUSED,
+        );
+      } finally {
+        await db.notification.deleteMany({ where: { studentId: { in: [ids.SA, ids.SB] }, type: "orientation_approved" } });
+      }
+    });
+
     it("a demo approval is refused for a student who is not a demo student, even from the admin client", async () => {
       await assert.rejects(
         db.orientationApproval.createMany({ data: [approval(ids.SC, null, "demo")] }),
