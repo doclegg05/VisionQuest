@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { filterCommands, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
 import { cn } from "@/lib/utils";
+import { pointerMoved, type PointerPoint } from "./pointer-moved";
 
 interface CommandPaletteProps {
   listboxId?: string;
@@ -25,6 +26,27 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [highlightIndex, setHighlightIndex] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const lastPointer = useRef<PointerPoint | null>(null);
+
+  // Hover highlights a row only when the pointer itself moved, so the keyboard keeps its choice.
+  const hoverRow = (index: number, event: ReactMouseEvent) => {
+    const point = { x: event.clientX, y: event.clientY };
+    if (!pointerMoved(lastPointer.current, point)) return;
+    lastPointer.current = point;
+    setHighlightIndex(index);
+  };
+
+  // The last tap or click, such as the one that opened the list, is where the pointer rests until it
+  // moves again. Listened for while mounted, since the opening click comes before `open`.
+  useEffect(() => {
+    // Tests that run effects inside a server render have no window.
+    if (typeof window === "undefined") return;
+    const remember = (event: PointerEvent) => {
+      lastPointer.current = { x: event.clientX, y: event.clientY };
+    };
+    window.addEventListener("pointerdown", remember, true);
+    return () => window.removeEventListener("pointerdown", remember, true);
+  }, []);
 
   const matches = useMemo(() => filterCommands(input, role, commands), [input, role, commands]);
 
@@ -85,7 +107,7 @@ export function CommandPalette({
               key={cmd.slash}
               role="option"
               aria-selected={i === safeHighlightIndex}
-              onMouseEnter={() => setHighlightIndex(i)}
+              onMouseMove={(event) => hoverRow(i, event)}
               onClick={() => onSelect(cmd)}
               className={cn(
                 "flex cursor-pointer items-baseline gap-3 px-4 py-2.5 text-sm max-md:min-h-11 max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-0.5",
