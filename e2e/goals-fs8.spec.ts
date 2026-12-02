@@ -99,6 +99,13 @@ test("a failed save: the fixed sentence, focus back on the field, and a retry is
   expect(await routerCalls(page)).toEqual([]);
 });
 
+test("the empty page clears a leftover saved flag when it opens, so its save never targets its own address", async ({ page }) => {
+  await open(page, "case=empty&saved=1");
+  await expect(page.getByLabel("What job do you want most?")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.location.search)).toBe("?case=empty");
+  expect(await routerCalls(page)).toEqual([]);
+});
+
 test("the saved notice takes focus and clears the flag from the address without leaving", async ({ page }) => {
   await open(page, "case=saved&saved=1");
   const notice = page.getByRole("status").filter({ hasText: "is your Big Vision" });

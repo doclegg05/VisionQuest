@@ -12,14 +12,15 @@ interface GoalsPageProps {
 /** The flag the empty page's save adds (FIRST_GOAL_SAVED_PATH), read once per visit. */
 const SAVED_FLAG = "1";
 
-/** When this request is served, for the saved notice's recency check (outside render, for purity). */
-function requestTime(): number {
-  return Date.now();
-}
-
 export default async function GoalsPage({ searchParams }: GoalsPageProps) {
   const session = await getSession();
   if (!session) return null;
+  // Read once, during this render. A server component renders once per request
+  // and never re-renders on the client, so this is the request's time; the saved
+  // notice compares the Big Vision's createdAt to it. The purity rule targets
+  // components that re-render, which this one does not.
+  // eslint-disable-next-line react-hooks/purity -- one render per request (see above)
+  const now = Date.now();
 
   // One readiness fetch, shared with the next-step engine (still parallel).
   const readinessPromise = fetchStudentReadinessData(session.id);
@@ -35,7 +36,7 @@ export default async function GoalsPage({ searchParams }: GoalsPageProps) {
       goals={initialGoals}
       goalPlans={initialGoalPlans}
       justSaved={params.saved === SAVED_FLAG}
-      now={requestTime()}
+      now={now}
       nextStep={{
         currentStepKey: nextStep.currentStepKey,
         title: nextStep.title,

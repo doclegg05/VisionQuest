@@ -28,6 +28,11 @@ export class GoalSaveError extends Error {
 /** Where the empty page goes after the first save. The flag shows the saved notice once (saved-flag.ts). */
 export const FIRST_GOAL_SAVED_PATH = "/goals?saved=1";
 
+/** What a client log may carry about an error: its name, never its message (which can hold a server's text). */
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : "Unknown error";
+}
+
 /** A goal route's reply, checked at the boundary: the goal record, or null. */
 export function parseGoalRecord(payload: unknown): GoalRecord | null {
   if (typeof payload !== "object" || payload === null) return null;
@@ -109,7 +114,12 @@ export async function createGoalWithPlan(
   const goal = await createGoal(level, content, parentId);
   const planLoaded = await loadPlan(goal).then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      // The student needs no message: the goal saved, and the plan loads on the next visit.
+      // Recorded like other client failures here (GoalReceipt): the error's name only.
+      console.error("Goal plan read failed after save:", errorName(error));
+      return false;
+    },
   );
   return { goal, planLoaded };
 }
@@ -134,7 +144,9 @@ export async function saveFirstGoalAndOpenBoard({ raw, inFlight, checkProgressio
   if ((await submitFirstGoal(raw, inFlight)) === "skipped") return "skipped";
   // checkProgression handles its own failures (ProgressionProvider); this only
   // makes sure a surprise rejection cannot report a saved goal as failed.
-  await checkProgression().catch(() => undefined);
+  await checkProgression().catch((error: unknown) => {
+    console.error("Progression check failed after first goal save:", errorName(error));
+  });
   try {
     navigate(FIRST_GOAL_SAVED_PATH);
   } catch (error) {

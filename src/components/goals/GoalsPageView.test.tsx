@@ -189,6 +189,23 @@ describe("The board after the first save (FS8 review A5)", () => {
     assert.ok(!page.includes("is your Big Vision: the job you want most"));
   });
 
+  // FS8 final pass, item 2: the database clock may run a little ahead of the app server.
+  it("shows when the Big Vision's time is up to a minute ahead of the server's clock", () => {
+    const page = render([goal("b1", "bhag", "welder")], "/learning", {
+      justSaved: true,
+      now: Date.parse("2026-09-01T11:59:01.000Z"),
+    });
+    assert.ok(page.includes("is your Big Vision: the job you want most"));
+  });
+
+  it("does not show when the Big Vision's time is more than a minute ahead", () => {
+    const page = render([goal("b1", "bhag", "welder")], "/learning", {
+      justSaved: true,
+      now: Date.parse("2026-09-01T11:58:59.000Z"),
+    });
+    assert.ok(!page.includes("is your Big Vision: the job you want most"));
+  });
+
   it("does not show for an old Big Vision, so a bookmarked saved address says nothing (FS8 round 3, item 1)", () => {
     const page = render([goal("b1", "bhag", "welder")], "/learning", {
       justSaved: true,

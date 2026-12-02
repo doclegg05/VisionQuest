@@ -25,6 +25,9 @@ export interface GoalsPageViewProps {
 /** The saved notice shows only for a Big Vision saved this recently, so an old bookmarked flag says nothing. */
 const SAVED_NOTICE_WINDOW_MS = 15 * 60 * 1000;
 
+/** createdAt comes from the database clock, which may run a little ahead of the app server's. */
+const CLOCK_SKEW_ALLOWANCE_MS = 60 * 1000;
+
 /** This page's path, so the next-step card does not link back to it. */
 const GOALS_PATH = "/goals";
 
@@ -33,7 +36,7 @@ function justSavedBigVision(goals: ReadonlyArray<StudentGoalPlanGoal>, now: numb
   const latest = goals.filter((goal) => goal.level === "bhag" && goal.status !== "abandoned").at(-1);
   if (!latest) return undefined;
   const age = now - Date.parse(latest.createdAt);
-  return age >= 0 && age <= SAVED_NOTICE_WINDOW_MS ? latest : undefined;
+  return age >= -CLOCK_SKEW_ALLOWANCE_MS && age <= SAVED_NOTICE_WINDOW_MS ? latest : undefined;
 }
 
 /** A goal the student removed is gone from the page, so it does not count. */

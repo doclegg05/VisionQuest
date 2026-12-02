@@ -124,13 +124,18 @@ describe("Adding a goal on the board (item 2)", () => {
       if (init?.method === "POST") return new Response(JSON.stringify({ goal: SAVED }), { status: 201 });
       return new Response("{}", { status: 500 });
     });
+    const logged = mock.method(console, "error", () => {});
     const result = await createGoalWithPlan("monthly", "GED", null, async () => {
       const response = await fetch("/api/goals/g1/resources");
-      if (!response.ok) throw new Error("plan read failed");
+      if (!response.ok) throw new Error("Internal server error for GED");
     });
     assert.equal(result.goal.id, "g1");
     assert.equal(result.planLoaded, false);
     assert.deepEqual(calls, ["POST /api/goals", "GET /api/goals/g1/resources"]);
+    // FS8 final pass, item 1: recorded, with the error's name only, never its text or the goal's.
+    assert.equal(logged.mock.callCount(), 1);
+    const args = logged.mock.calls[0].arguments.map(String);
+    assert.deepEqual(args, ["Goal plan read failed after save:", "Error"]);
   });
 });
 
@@ -148,7 +153,7 @@ describe("The empty page's save, then the board (items 1 and 3)", () => {
     return calls;
   }
 
-  it("navigates once, by replace, to the saved address", async () => {
+  it("calls navigate once, with the saved address", async () => {
     stubCreate();
     const navigations: string[] = [];
     const result = await saveFirstGoalAndOpenBoard({
@@ -162,18 +167,22 @@ describe("The empty page's save, then the board (items 1 and 3)", () => {
     assert.equal(FIRST_GOAL_SAVED_PATH, "/goals?saved=1");
   });
 
-  it("still opens the board when the progression check fails after a good save", async () => {
+  it("still opens the board when the progression check fails after a good save, and records it", async () => {
     stubCreate();
+    const logged = mock.method(console, "error", () => {});
     const navigations: string[] = [];
     await saveFirstGoalAndOpenBoard({
       raw: "welder",
       inFlight: { current: false },
       checkProgression: async () => {
-        throw new Error("progression down");
+        throw new TypeError("progression down for welder");
       },
       navigate: (href) => void navigations.push(href),
     });
     assert.deepEqual(navigations, [FIRST_GOAL_SAVED_PATH]);
+    // FS8 final pass, item 1: recorded, with the error's name only.
+    assert.equal(logged.mock.callCount(), 1);
+    assert.deepEqual(logged.mock.calls[0].arguments.map(String), ["Progression check failed after first goal save:", "TypeError"]);
   });
 
   it("resets the save guard when the navigation itself throws", async () => {
