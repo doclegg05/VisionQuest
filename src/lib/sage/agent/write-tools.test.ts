@@ -816,7 +816,7 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
       new Date(),
     );
 
-    await executeAgentTool({
+    const record = await executeAgentTool({
       session: { id: "teach-1", role: "teacher" } as any,
       conversationId: "conv-1",
       toolName: "update_goal_status",
@@ -825,6 +825,7 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
       confirmedToken: token,
     });
 
+    assert.equal(record.result.status, "success", JSON.stringify(record.result));
     assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
     const params = mockRecordGoalConfirmationMemory.mock.calls[0].arguments[0];
     assert.equal(params.studentId, "stu-2");

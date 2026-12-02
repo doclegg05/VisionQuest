@@ -1,11 +1,46 @@
 import { NextResponse } from "next/server";
 import { badRequest, notFound, withTeacherAuth } from "@/lib/api-error";
 import { assertStaffCanManageStudent } from "@/lib/classroom";
-import { invalidatePrefix } from "@/lib/cache";
 import { prisma } from "@/lib/db";
-import { ensureGoalLevelProgression } from "@/lib/goal-progression";
-import { goalCountsTowardPlan, isGoalLevel, isGoalStatus } from "@/lib/goals";
+import { isGoalStatus } from "@/lib/goals";
+import {
+  applyGoalTransition,
+  goalActorFor,
+  type GoalTransitionFields,
+  type GoalTransitionRequest,
+} from "@/lib/goals/transition-goal-status";
 import { recordGoalConfirmationMemory } from "@/lib/sage/memory/operation-memory";
+
+type GoalPatchBody = Record<string, unknown>;
+
+function contentField(body: GoalPatchBody, currentContent: string): Pick<GoalTransitionFields, "content"> {
+  if (!("content" in body)) return {};
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  if (!content) throw badRequest("Goal content cannot be empty.");
+  if (content.length > 500) throw badRequest("Goal content must be 500 characters or fewer.");
+  return content !== currentContent ? { content } : {};
+}
+
+function transitionRequest(body: GoalPatchBody): GoalTransitionRequest {
+  const confirm = "confirm" in body && body.confirm === true;
+  if (!("status" in body)) return { confirm };
+  const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+  if (!isGoalStatus(status)) throw badRequest("Invalid goal status.");
+  return { to: status, confirm };
+}
+
+async function pathwayField(body: GoalPatchBody): Promise<Pick<GoalTransitionFields, "pathwayId">> {
+  if (!("pathwayId" in body)) return {};
+  if (body.pathwayId === null || body.pathwayId === "") return { pathwayId: null };
+  if (typeof body.pathwayId !== "string") return {};
+  const pathway = await prisma.pathway.findUnique({
+    where: { id: body.pathwayId },
+    select: { id: true, active: true },
+  });
+  if (!pathway) throw badRequest("Pathway not found.");
+  if (!pathway.active) throw badRequest("Cannot assign an inactive pathway.");
+  return { pathwayId: pathway.id };
+}
 
 export const PATCH = withTeacherAuth(async (
   session,
@@ -22,92 +57,56 @@ export const PATCH = withTeacherAuth(async (
 
   const goal = await prisma.goal.findFirst({
     where: { id: goalId, studentId },
-    select: { id: true, level: true, content: true, status: true },
+    select: { id: true, level: true, content: true, status: true, sourceMessageId: true, confirmedAt: true },
   });
 
   if (!goal) throw notFound("Goal not found for this student.");
 
-  const updates: {
-    content?: string;
-    status?: string;
-    confirmedAt?: Date;
-    confirmedBy?: string;
-    lastReviewedAt?: Date;
-    pathwayId?: string | null;
-  } = {};
+  // Same validation order as before: content, then status, then pathway.
+  const content = contentField(body, goal.content);
+  const request = transitionRequest(body);
+  const fields: GoalTransitionFields = {
+    ...content,
+    ...("reviewed" in body && body.reviewed === true ? { lastReviewedAt: new Date() } : {}),
+    ...(await pathwayField(body)),
+  };
 
-  if ("content" in body) {
-    const content = typeof body.content === "string" ? body.content.trim() : "";
-    if (!content) throw badRequest("Goal content cannot be empty.");
-    if (content.length > 500) throw badRequest("Goal content must be 500 characters or fewer.");
-    if (content !== goal.content) updates.content = content;
-  }
-
-  if ("status" in body) {
-    const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
-    if (!isGoalStatus(status)) throw badRequest("Invalid goal status.");
-    if (status !== goal.status) updates.status = status;
-  }
-
-  // Teacher confirmation (explicit confirm flag or status change to confirmed)
-  if (updates.status === "confirmed" || ("confirm" in body && body.confirm === true)) {
-    const CONFIRMABLE_FROM = ["proposed", "active", "in_progress"];
-    const effectiveStatus = updates.status && updates.status !== "confirmed" ? updates.status : goal.status;
-    if (!CONFIRMABLE_FROM.includes(effectiveStatus)) {
-      throw badRequest(`Cannot confirm a goal with status '${effectiveStatus}'.`);
-    }
-    updates.status = "confirmed";
-    updates.confirmedAt = new Date();
-    updates.confirmedBy = session.id;
-  }
-
-  if ("reviewed" in body && body.reviewed === true) {
-    updates.lastReviewedAt = new Date();
-  }
-
-  // Pathway assignment (set or clear)
-  if ("pathwayId" in body) {
-    if (body.pathwayId === null || body.pathwayId === "") {
-      updates.pathwayId = null;
-    } else if (typeof body.pathwayId === "string") {
-      const pathway = await prisma.pathway.findUnique({
-        where: { id: body.pathwayId },
-        select: { id: true, active: true },
-      });
-      if (!pathway) throw badRequest("Pathway not found.");
-      if (!pathway.active) throw badRequest("Cannot assign an inactive pathway.");
-      updates.pathwayId = pathway.id;
-    }
-  }
-
-  if (Object.keys(updates).length === 0) {
-    return NextResponse.json({ goal });
-  }
-
-  const updatedGoal = await prisma.goal.update({
-    where: { id: goal.id },
-    data: updates,
+  // Status moves and confirmation follow the one transition path (FS13), so a
+  // staff move that accepts a Sage goal records who confirmed it, and a raw
+  // status write cannot push a goal back to proposed. It also invalidates the
+  // goals cache and records level progression and BHAG XP.
+  const result = await applyGoalTransition({
+    actor: goalActorFor(session),
+    goal: {
+      id: goal.id,
+      studentId,
+      level: goal.level,
+      status: goal.status,
+      sourceMessageId: goal.sourceMessageId,
+      confirmedAt: goal.confirmedAt,
+    },
+    request,
+    fields,
   });
 
-  invalidatePrefix(`goals:${studentId}`);
+  if (!result.ok) throw badRequest(result.message);
+  if (!result.changed) {
+    return NextResponse.json({ goal: { id: goal.id, level: goal.level, content: goal.content, status: goal.status } });
+  }
 
   // Operation-sourced memory: a confirmation is the moment a proposal becomes
   // the student's real plan, and Sage was blind to it until now. Templated,
   // idempotent on the goal id, and fire-and-forget — a memory failure must
   // never fail the teacher's confirmation.
-  if (updates.confirmedAt) {
+  if (result.confirmed) {
     void recordGoalConfirmationMemory({
       studentId,
-      goalId: updatedGoal.id,
-      level: updatedGoal.level,
-      content: updatedGoal.content,
-      at: updates.confirmedAt,
+      goalId: result.goal.id,
+      level: result.goal.level,
+      content: result.goal.content,
+      at: result.goal.confirmedAt ?? undefined,
     });
   }
 
-  if (goalCountsTowardPlan(updatedGoal.status) && isGoalLevel(updatedGoal.level)) {
-    await ensureGoalLevelProgression(studentId, [updatedGoal.level]);
-  }
-
-  return NextResponse.json({ goal: updatedGoal });
+  return NextResponse.json({ goal: result.goal });
 });

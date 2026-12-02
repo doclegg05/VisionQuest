@@ -31,6 +31,7 @@ import { normalizePortfolioItemType, PORTFOLIO_ITEM_TYPES } from "@/lib/portfoli
 import { applyStudentOrientationCompletion } from "@/lib/orientation-completion";
 import type { GoalStatus } from "@/lib/goals";
 import { applyGoalTransition, decideGoalTransition, goalActorFor } from "@/lib/goals/transition-goal-status";
+import { recordGoalConfirmationMemory } from "@/lib/sage/memory/operation-memory";
 import { markRequirementComplete } from "../cert-actions";
 import { operationIdFor, recordOperation, type OperationActorType } from "../operations";
 import { createConfirmationToken, verifyConfirmationToken } from "./confirmation";
@@ -407,6 +408,17 @@ const updateGoalStatus: AgentTool = {
       // level progression + BHAG XP, exactly what the HTTP route does.
       const result = await applyGoalTransition({ actor, goal, request: { to } });
       if (!result.ok) throw new Error(result.message);
+      // A staff move that accepted a Sage goal recorded a confirmation; tell
+      // Sage, as the staff goal route does. Fire-and-forget, idempotent per goal.
+      if (result.changed && result.confirmed) {
+        void recordGoalConfirmationMemory({
+          studentId: goal.studentId,
+          goalId: goal.id,
+          level: result.goal.level,
+          content: result.goal.content,
+          at: result.goal.confirmedAt ?? undefined,
+        });
+      }
       // FS13: a dismissed Sage goal nobody confirmed comes back as proposed.
       // The student reads this summary, so say what happened in plain words.
       const stored = result.changed ? result.goal.status : to;

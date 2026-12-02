@@ -1,9 +1,11 @@
 /**
  * The one goal status transition path.
  *
- * Every writer of Goal.status on a student's behalf — PATCH /api/goals/[id]
- * and the Sage `update_goal_status` write tool — calls applyGoalTransition()
- * so the write, the `goals:<studentId>` cache invalidation, level-set
+ * Every writer of Goal.status on a student's behalf calls
+ * applyGoalTransition(): PATCH /api/goals/[id], the staff route
+ * PATCH /api/teacher/students/[id]/goals/[goalId] (FS13) and the Sage
+ * `update_goal_status` write tool. That way the write, the
+ * `goals:<studentId>` cache invalidation, level-set
  * progression, and BHAG-completed XP can never drift apart again
  * (2026-09-01 review F22 / VQ-R-011). Chat-context cache invalidation is
  * write-through in src/lib/db.ts (Goal is a watched model) and needs no call
@@ -57,6 +59,8 @@ export interface GoalTransitionRequest {
 export interface GoalTransitionFields {
   readonly content?: string;
   readonly lastReviewedAt?: Date;
+  /** Staff route only: an already validated pathway id, or null to clear it. */
+  readonly pathwayId?: string | null;
 }
 
 export interface GoalTransitionRefusal {
@@ -79,7 +83,13 @@ export type GoalTransitionDecision =
 type GoalRow = Awaited<ReturnType<typeof prisma.goal.update>>;
 
 export type GoalTransitionResult =
-  | { readonly ok: true; readonly changed: true; readonly goal: GoalRow }
+  | {
+      readonly ok: true;
+      readonly changed: true;
+      readonly goal: GoalRow;
+      /** True when this write recorded a confirmation (confirmedAt and confirmedBy). */
+      readonly confirmed: boolean;
+    }
   | { readonly ok: true; readonly changed: false }
   | GoalTransitionRefusal;
 
@@ -232,6 +242,7 @@ function fieldData(fields: GoalTransitionFields | undefined) {
   return {
     ...(fields?.content !== undefined ? { content: fields.content } : {}),
     ...(fields?.lastReviewedAt !== undefined ? { lastReviewedAt: fields.lastReviewedAt } : {}),
+    ...(fields?.pathwayId !== undefined ? { pathwayId: fields.pathwayId } : {}),
   };
 }
 
@@ -272,5 +283,5 @@ export async function applyGoalTransition({
     await updateProgression(goal.studentId, recordBhagCompleted);
   }
 
-  return { ok: true, changed: true, goal: updated };
+  return { ok: true, changed: true, goal: updated, confirmed: decision.change?.confirms === true };
 }
