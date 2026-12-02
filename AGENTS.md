@@ -55,7 +55,7 @@ Read when deciding what to build, cut, simplify, or automate.
 
 ## Production Environment
 - **Render Start Command**: `npm run prisma:migrate:deploy && node .next/standalone/server.js`
-- **Render Build Command**: `npm ci && npx prisma generate && npm run build`
+- **Render Build Command**: `npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build`
 - **TEACHER_KEY**: Stored in Render env vars and `.env.local` only (not tracked in git)
 
 ## Product Scope Authority
