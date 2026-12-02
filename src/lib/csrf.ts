@@ -17,7 +17,7 @@ export function isUrlHostMatch(value: string | null, host: string | null): boole
  * on: a guess of the wrong length costs the same as a near miss, and the
  * response time says nothing about how long the secret is.
  */
-function constantTimeEqual(a: string, b: string): boolean {
+export function constantTimeEqual(a: string, b: string): boolean {
   const digestA = createHash("sha256").update(a).digest();
   const digestB = createHash("sha256").update(b).digest();
   return timingSafeEqual(digestA, digestB);
