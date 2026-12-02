@@ -15,7 +15,7 @@ This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Brit
 | FS13, Sage goals need confirmation | Local branch `fs13/sage-goal-needs-confirmation`, head `a7e12869` (on the wave 1 integration head) | Through review. |
 | RH1, the permissions table | Branch `rh1/permission-table`, head `9d8eb9d5` (on `c6048f7e`, apart from wave 1), draft pull request #322 since 2026-12-02 | Built and reviewed by reading. Its database test passed its first CI run (46886566902, `verify` green). Lookout failed it twice with no finding, because the diff carries #317's commits; it stops at 2 of 5. Merge #317 first. |
 | OW1, the Render build fix | Branch `ow1/build-heap-limit`, head `085c195e` (on `origin/main`), pull request #323, merged 2026-12-02 as `1fb1fa95` | Built by a builder, tests rerun by the orchestrator. Sets a 4 GB heap on the build command in `render.yaml`. Render still built with its old dashboard command and failed again, so Britt pastes the new command into the dashboard. |
-| The two home-screen mocks | Local branches `sh1/student-home-mock` (`4c0c1f6c`) and `ih1/instructor-home-mock` (`296f8f32`), one HTML file each under `docs/mocks/` | Rendered and looked at. Waiting for Britt's yes. Images are in `/Users/brittlegg/.t3/userdata/attachments/`. |
+| The two home-screen mocks | Local branches `sh1/student-home-mock` (`4c0c1f6c`) and `ih1/instructor-home-mock` (`296f8f32`), one HTML file each under `docs/mocks/` | Rendered and looked at. Waiting for Britt's yes. The rendered images are on Britt's Mac, not in the repository. |
 
 `c6048f7e` is `main` plus the open test-infrastructure pull requests. Every wave 1 branch starts there.
 
@@ -38,9 +38,7 @@ Chromium and Postgres do not run in the session sandbox. For wave 1 these have n
 
 Unit suite on `72cfb6c5`: 12,008 passing. Two tests always fail in the sandbox because they start the `tsx` program: the forms-delivery "stages a bundled PDF" test and the strict-CSP test in `zod-csp.test.ts`. Launch-metric pins are unchanged at 34 cold, 30 warm and 7.1 statements a minute.
 
-Britt can run the three harness specs on the Mac, with no server, database or network:
-`bash "/private/tmp/claude-501/-Users-brittlegg--t3-worktrees-VisionQuest-t3-79ff1cf1-ea50343541616725/0540ecd4-eb2a-4ec3-85a0-38b6c8cac5cb/scratchpad/run-wave1-harness-specs.sh"`
-That path is in a temporary folder and a restart can clear it.
+Britt can run the three harness specs on the Mac, with no server, database or network, using `run-wave1-harness-specs.sh` from the orchestrator's session folder. That folder is temporary and a restart can clear it.
 
 ## Waiting on Britt
 
