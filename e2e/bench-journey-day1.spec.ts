@@ -316,16 +316,15 @@ test("Day-1 journey: sign in → tour → orientation → Sage → first goal, a
     // ── 8. The first saved goal ──────────────────────────────────────────
     await page.goto("/goals");
     studentTaps += 1;
-    const defineVision = page.getByRole("button", { name: /define your big vision/i });
+    // A student with no goals sees one field and one button (FS8).
+    const firstGoalField = page.getByLabel(/what job do you want most/i);
     const goalText = "Become a certified welder";
     await step(
       "first_goal",
-      () => visible(page, defineVision),
+      () => visible(page, firstGoalField),
       async () => {
-        await defineVision.click({ timeout: ACTION_TIMEOUT_MS });
-        studentTaps += 1;
-        await page.getByLabel(/ultimate dream career/i).fill(goalText, { timeout: ACTION_TIMEOUT_MS });
-        await page.getByRole("button", { name: /^add$/i }).click({ timeout: ACTION_TIMEOUT_MS });
+        await firstGoalField.fill(goalText, { timeout: ACTION_TIMEOUT_MS });
+        await page.getByRole("button", { name: /^save my goal$/i }).click({ timeout: ACTION_TIMEOUT_MS });
         studentTaps += 1;
         await expect(page.getByText(goalText).first()).toBeVisible({ timeout: 30_000 });
       },

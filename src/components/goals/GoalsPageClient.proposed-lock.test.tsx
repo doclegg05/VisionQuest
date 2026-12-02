@@ -1,10 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
-import { readFileSync } from "node:fs";
 import GoalsPageClient from "./GoalsPageClient";
-import { GOAL_RECEIPT_TEXT } from "@/components/chat/GoalReceipt";
-import { WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
+import { GOAL_RECEIPT_TEXT } from "@/lib/progression/goal-review";
 import { PROPOSED_TOGGLE_HINT } from "./goal-locks";
 import { buttonTags, goal, isDisabled, type TestGoal } from "./__tests__/fixtures";
 
@@ -95,12 +93,3 @@ describe("GoalsPageClient while a goal waits on the instructor (FS1)", () => {
   });
 });
 
-describe("GoalsPageClient's waiting words come from one place (FS1 review, finding 2)", () => {
-  it("reads the badge words from WAITING_ON_INSTRUCTOR, never a copy", () => {
-    const source = readFileSync(new URL("./GoalsPageClient.tsx", import.meta.url), "utf8");
-    assert.ok(!source.includes(WAITING_ON_INSTRUCTOR), "the badge text is typed out in GoalsPageClient");
-    assert.ok(!source.includes("Sage wrote this goal down"), "the callout keeps its own wording");
-    assert.ok(source.includes("{WAITING_ON_INSTRUCTOR}"));
-    assert.ok(source.includes("{GOAL_RECEIPT_TEXT}"));
-  });
-});

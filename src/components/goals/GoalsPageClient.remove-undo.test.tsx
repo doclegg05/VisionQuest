@@ -37,7 +37,8 @@ describe("GoalsPageClient removal controls (B-32)", () => {
     const proposed = renderToString(
       <GoalsPageClient initialGoals={[goal("m9", "monthly", "Sage idea", { status: "proposed" })]} initialGoalPlans={[]} />,
     );
-    assert.ok(proposed.includes("You can remove it."), "proposed note should say remove");
+    assert.ok(proposed.includes("Not the right goal?"), "proposed note should offer Remove");
+    assert.ok(proposed.includes("Remove this goal"));
     assert.ok(!/Dismiss/.test(proposed));
   });
 });

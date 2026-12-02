@@ -33,19 +33,28 @@ const BREAKDOWN: ReadinessBreakdown = {
   consistency: dim("Consistency"),
 };
 
-function render(goals: TestGoal[], actionLink = "/goals") {
+interface RenderOptions {
+  justSaved?: boolean;
+  waiting?: boolean;
+}
+
+function render(goals: TestGoal[], actionLink = "/goals", options: RenderOptions = {}) {
+  const steps = options.waiting
+    ? STEPS.map((step) => (step.key === "goal" ? { ...step, waitingOnInstructor: true as const } : step))
+    : STEPS;
   return renderToString(
     <GoalsPageView
       goals={goals.map((g) => ({ ...g, pathwayId: null, pathway: null }))}
       goalPlans={[]}
+      justSaved={options.justSaved ?? false}
       nextStep={{
         currentStepKey: "goal",
-        title: "Set and confirm your goals",
+        title: options.waiting ? "Your instructor will check your goal" : "Set and confirm your goals",
         description: "Set your long-term career direction.",
         whyItMatters: "A clear goal connects your work to a job.",
         actionLabel: "Set My Goals",
         actionLink,
-        steps: STEPS,
+        steps,
       }}
       mountain={<MountainProgress readinessScore={10} readinessBreakdown={BREAKDOWN} level={1} />}
     />,
@@ -118,5 +127,71 @@ describe("The next-step card on the Goals page (FS1 review, finding 3)", () => {
     const html = render([goal("b1", "bhag", "Become a certified welder")], "/learning");
     const card = html.match(/<a\b[^>]*data-testid="current-target-cta"[^>]*>/)?.[0] ?? "";
     assert.ok(card.includes('href="/learning"'), `the card links on: ${card}`);
+  });
+});
+
+describe("The empty Goals page's words and help (FS8 review A3, A4, B1)", () => {
+  const html = () => render([]);
+
+  it("says how to start, with a visible hint tied to the field and no placeholder", () => {
+    const page = html();
+    assert.ok(page.includes("Start with the job you want. You can change it later."));
+    const field = textFields(page)[0];
+    assert.ok(!field.includes("placeholder="), `no placeholder: ${field}`);
+    assert.match(field, /class="[^"]*\bfield\b/, "the shared .field style");
+    assert.ok(!/focus:outline-none|focus:ring/.test(field), "the global focus ring applies");
+    assert.match(field, /maxLength="500"/, "the route's limit");
+    const hintId = field.match(/aria-describedby="([^"]+)"/)?.[1];
+    assert.ok(hintId, "the hint is tied to the field");
+    assert.match(page, new RegExp(`id="${hintId}"[^>]*>For example: welder, nurse aide, or truck driver\\.<`));
+    assert.ok(!field.includes("aria-invalid"), "not invalid before any save");
+  });
+
+  it("keeps an empty alert line mounted for save errors", () => {
+    assert.match(html(), /<p[^>]*role="alert"[^>]*><\/p>/);
+  });
+
+  it("offers Sage to a student who is not sure, as a quiet link that only fills the chat box", () => {
+    const page = html();
+    const link = page.match(/<a\b[^>]*href="\/chat\?prompt=[^"]*"[^>]*>/)?.[0] ?? "";
+    assert.ok(link, "an Ask Sage link");
+    assert.ok(!link.includes("primary-button"), "still one primary button");
+    assert.ok(link.includes(encodeURIComponent("Help me figure out what job I want.")));
+    assert.ok(page.includes("Not sure yet? Ask Sage"));
+  });
+});
+
+describe("The board after the first save (FS8 review A5)", () => {
+  it("says the goal was saved, in the student's words, and takes focus", () => {
+    const page = render([goal("b1", "bhag", "welder")], "/learning", { justSaved: true });
+    const notice = page.match(/<[a-z]+\b[^>]*role="status"[^>]*tabindex="-1"[^>]*>/)?.[0];
+    assert.ok(notice, "a focusable status line");
+    assert.ok(page.includes("Saved. Your Big Vision: &quot;welder&quot;."));
+    assert.ok(page.includes("Next, Sage can help you plan the steps."));
+    assert.ok(page.indexOf("Saved. Your Big Vision") < page.indexOf("Mountain Climb Progress"), "at the top");
+  });
+
+  it("escapes the student's words", () => {
+    const page = render([goal("b1", "bhag", "<b>welder</b>")], "/learning", { justSaved: true });
+    assert.ok(page.includes("Saved. Your Big Vision: &quot;&lt;b&gt;welder&lt;/b&gt;&quot;."));
+  });
+
+  it("does not show on a visit without the saved flag", () => {
+    const page = render([goal("b1", "bhag", "welder")], "/learning");
+    assert.ok(!page.includes("Saved. Your Big Vision"));
+  });
+});
+
+describe("The next-step card when it is not a link (FS8 review B4)", () => {
+  it("looks quiet, names the step's title, and says nothing is needed while waiting", () => {
+    const page = render([goal("m1", "monthly", "Get my GED", { status: "proposed" })], "/goals#goal-roadmap", {
+      waiting: true,
+    });
+    const card = page.match(/<div\b[^>]*data-testid="current-target-cta"[^>]*>/)?.[0] ?? "";
+    assert.ok(card, "the card is a div here");
+    assert.ok(!/\bborder\b|shadow|surface-section/.test(card), `quiet chrome: ${card}`);
+    assert.ok(page.includes("Your instructor will check your goal"), "the title it already receives");
+    const waitingAt = page.indexOf("You don&#x27;t need to do anything now.");
+    assert.ok(waitingAt >= 0 && waitingAt < page.indexOf("My Goal Roadmap"), "said on the card, above the board");
   });
 });
