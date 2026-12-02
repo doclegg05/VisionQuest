@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isOrientationLocked, lockedStudentHome } from "./orientation-gate";
+import { isOrientationLocked, lockedStudentHome, NEVER_LOCKED_ROLES } from "./orientation-gate";
 
 describe("isOrientationLocked", () => {
   it("locks a student until the session says approved", () => {
@@ -9,12 +9,9 @@ describe("isOrientationLocked", () => {
     assert.equal(isOrientationLocked({ role: "student", orientationApproved: true }), false);
   });
 
-  // The app has no single list of roles to fail closed from: src/lib/constants.ts
-  // ROLES names three, the registry's Role type five (no cdc), org-roles.ts the
-  // coordinator kinds, and cdc appears only in role-home.ts. So the rule stays
-  // "only role student is locked", and this pins every role the code names.
-  // An unknown role is NOT locked today, although the database treats it as a
-  // student (rlsRoleFor); that gap is reported, not closed here.
+  // Fail closed (FS10 review): every role not on the never-locked list is
+  // locked until approved. The security review traced every role the app can
+  // write and found only these; an unknown role is locked.
   const KNOWN_ROLES = ["student", "teacher", "admin", "coordinator", "program_coordinator", "cdc"] as const;
 
   it("locks only a student among the roles the code names, and never staff, coordinators or cdc", () => {
@@ -25,8 +22,14 @@ describe("isOrientationLocked", () => {
     }
   });
 
-  it("pins today's answer for a role the code does not name: not locked", () => {
-    assert.equal(isOrientationLocked({ role: "someday_role" }), false);
+  it("locks a role the code does not name, until approved", () => {
+    assert.equal(isOrientationLocked({ role: "someday_role" }), true);
+    assert.equal(isOrientationLocked({ role: "" }), true);
+    assert.equal(isOrientationLocked({ role: "someday_role", orientationApproved: true }), false);
+  });
+
+  it("names the roles that are never locked", () => {
+    assert.deepEqual([...NEVER_LOCKED_ROLES].sort(), ["admin", "cdc", "coordinator", "program_coordinator", "teacher"]);
   });
 });
 
