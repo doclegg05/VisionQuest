@@ -43,8 +43,57 @@ const REVIEWED_OUTSIDE_PAGES: ReadonlyMap<string, string> = new Map([
   ["/verify/document", "public document verification"],
 ]);
 
-/** What a loading, error or not-found file in the group must not import: it renders without the guard. */
-const DATA_IMPORT = /from\s+["'](?:@\/lib\/db|@\/lib\/auth|@prisma\/client|@\/lib\/(?:dashboard|progression|goal|sage|readiness)[^"']*)["']/u;
+const GUARD_MODULE = "@/lib/orientation-gate-guard";
+const METADATA_EXPORT = /export\s+(?:async\s+)?function\s+generateMetadata\b|export\s+(?:const|let|var)\s+(?:metadata|generateMetadata)\b/u;
+
+/**
+ * A loading, error or not-found file renders without the guard, so it may
+ * import only `next/*`, React, and client components (a module whose first
+ * statement is "use client"). Anything else could read data a locked student
+ * must not see.
+ */
+function allowedBoundaryImport(specifier: string): boolean {
+  if (specifier === "react" || specifier.startsWith("next/")) return true;
+  if (!specifier.startsWith("@/")) return false;
+  const base = path.join(process.cwd(), "src", specifier.slice(2));
+  const file = [".tsx", ".ts", "/index.tsx", "/index.ts"].map((ext) => `${base}${ext}`).find((candidate) => {
+    try {
+      return statSync(candidate).isFile();
+    } catch {
+      return false; // not this extension
+    }
+  });
+  return file !== undefined && /^\s*["']use client["']/u.test(readFileSync(file, "utf8"));
+}
+
+function importSpecifiers(source: string): string[] {
+  const sf = ts.createSourceFile("x.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  return sf.statements
+    .filter((s): s is ts.ImportDeclaration => ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier))
+    .map((s) => (s.moduleSpecifier as ts.StringLiteral).text);
+}
+
+/** True when `requireOrientationApproval` in this file is the one imported from the guard module. */
+function guardIsImported(sf: ts.SourceFile): boolean {
+  const localDeclaration = sf.statements.some(
+    (s) =>
+      (ts.isFunctionDeclaration(s) && s.name?.text === "requireOrientationApproval") ||
+      (ts.isVariableStatement(s) &&
+        s.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === "requireOrientationApproval")),
+  );
+  if (localDeclaration) return false;
+  return sf.statements.some(
+    (s) =>
+      ts.isImportDeclaration(s) &&
+      ts.isStringLiteral(s.moduleSpecifier) &&
+      s.moduleSpecifier.text === GUARD_MODULE &&
+      s.importClause?.namedBindings !== undefined &&
+      ts.isNamedImports(s.importClause.namedBindings) &&
+      s.importClause.namedBindings.elements.some(
+        (el) => el.name.text === "requireOrientationApproval" && (el.propertyName ?? el.name).text === "requireOrientationApproval",
+      ),
+  );
+}
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -101,9 +150,9 @@ describe("FS10 page gate: the (student) group", () => {
       if (OPEN_STUDENT_PAGES.includes(urlOf(page))) continue;
       const sf = ts.createSourceFile(page, readFileSync(page, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
       const fn = defaultExport(sf);
-      if (!fn || !firstStatementAwaitsGuard(fn)) unguarded.push(urlOf(page));
+      if (!fn || !firstStatementAwaitsGuard(fn) || !guardIsImported(sf)) unguarded.push(urlOf(page));
     }
-    assert.deepEqual(unguarded, [], "await requireOrientationApproval() must be the first statement");
+    assert.deepEqual(unguarded, [], `await requireOrientationApproval() from ${GUARD_MODULE} must be the first statement`);
   });
 
   it("holds no layout but the group's own", () => {
@@ -111,11 +160,14 @@ describe("FS10 page gate: the (student) group", () => {
     assert.deepEqual(layouts, ["layout.tsx"]);
   });
 
-  it("reads no data in a loading, error or not-found file, which render without the guard", () => {
+  it("imports only next/*, React and client components in a loading, error or not-found file", () => {
     const offenders = all
       .filter((f) => /^(?:loading|error|not-found)\.[jt]sx?$/u.test(path.basename(f)))
-      .filter((f) => DATA_IMPORT.test(readFileSync(f, "utf8")))
-      .map((f) => path.relative(GROUP, f));
+      .flatMap((f) =>
+        importSpecifiers(readFileSync(f, "utf8"))
+          .filter((specifier) => !allowedBoundaryImport(specifier))
+          .map((specifier) => `${path.relative(GROUP, f)}: ${specifier}`),
+      );
     assert.deepEqual(offenders, []);
   });
 
@@ -129,12 +181,43 @@ describe("FS10 page gate: the (student) group", () => {
       if (rel.split(path.sep).some((segment) => segment.startsWith("@"))) offenders.push(`${rel}: parallel route`);
       if (!/\.[jt]sx?$/.test(base)) continue;
       const source = readFileSync(file, "utf8");
-      if (/export\s+(async\s+)?function\s+generateMetadata|export\s+const\s+metadata\b/u.test(source)) {
+      if (METADATA_EXPORT.test(source)) {
         offenders.push(`${rel}: metadata`);
       }
       if (/^\s*["']use server["']/mu.test(source)) offenders.push(`${rel}: server action`);
     }
     assert.deepEqual(offenders, []);
+  });
+});
+
+describe("FS10 page walk: the detectors fire", () => {
+  const tsx = (source: string) => ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+  it("accepts the guard only when it is imported from its own module", () => {
+    assert.equal(guardIsImported(tsx(`import { requireOrientationApproval } from "${GUARD_MODULE}";`)), true);
+    assert.equal(guardIsImported(tsx(`async function requireOrientationApproval() {}`)), false);
+    assert.equal(guardIsImported(tsx(`import { requireOrientationApproval } from "@/lib/other";`)), false);
+    assert.equal(guardIsImported(tsx(`import { somethingElse as requireOrientationApproval } from "${GUARD_MODULE}";`)), false);
+  });
+
+  it("catches every metadata export shape", () => {
+    for (const line of [
+      "export async function generateMetadata() {}",
+      "export function generateMetadata() {}",
+      "export const generateMetadata = async () => ({});",
+      "export const metadata = {};",
+    ]) {
+      assert.equal(METADATA_EXPORT.test(line), true, line);
+    }
+  });
+
+  it("allows next/*, React and client components in a boundary file, and nothing else", () => {
+    assert.equal(allowedBoundaryImport("next/link"), true);
+    assert.equal(allowedBoundaryImport("react"), true);
+    assert.equal(allowedBoundaryImport("@/components/ui/SegmentError"), true);
+    assert.equal(allowedBoundaryImport("@/lib/db"), false);
+    assert.equal(allowedBoundaryImport("@/lib/orientation-gate"), false, "not a client component");
+    assert.equal(allowedBoundaryImport("./helper"), false);
   });
 });
 
