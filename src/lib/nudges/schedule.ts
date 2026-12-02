@@ -185,6 +185,9 @@ async function loadConnectionSnapshots(): Promise<ConnectionSnapshot[]> {
       interviewAppointmentId: true,
       employer: { select: { name: true } },
       jobLead: { select: { title: true } },
+      // FS14: the interview text names the Appointments page only for an
+      // approved student (FS10). One more field, read with the connections.
+      student: { select: { orientationApprovedAt: true } },
       interviewAppointment: {
         select: { startsAt: true, status: true, locationLabel: true, locationType: true },
       },
@@ -275,6 +278,7 @@ async function loadConnectionSnapshots(): Promise<ConnectionSnapshot[]> {
           row.interviewAppointment?.status === "scheduled"
             ? (row.interviewAppointment.locationLabel ?? null)
             : null,
+        studentApproved: row.student?.orientationApprovedAt != null,
         sentMessages: sentMessages.get(row.id) ?? [],
         openAlertTypes: alertTypes.get(row.id) ?? [],
       },

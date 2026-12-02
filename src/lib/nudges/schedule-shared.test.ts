@@ -49,6 +49,7 @@ function connection(overrides: Partial<ConnectionSnapshot> = {}): ConnectionSnap
     interviewStartsAt: null,
     interviewAppointmentId: null,
     interviewPlace: null,
+    studentApproved: true,
     sentMessages: [],
     openAlertTypes: [],
     ...overrides,
@@ -157,6 +158,17 @@ describe("interview confirmation", () => {
       NOW,
     );
     assert.match(item.body, /appointments page/);
+  });
+
+  // FS14 review: the Appointments page is closed while orientation is locked
+  // (FS10), so a locked student is told who has the address instead.
+  it("tells a locked student to ask their teacher, never to open the appointments page", () => {
+    const [item] = selectInterviewConfirmations(
+      [connection({ ...soonBase, interviewPlace: "Plant 2 front desk", studentApproved: false })],
+      NOW,
+    );
+    assert.match(item.body, /Ask your teacher for the address\./);
+    assert.doesNotMatch(item.body, /appointments page/);
   });
 
   it("skips one already texted, one further out, and one already past", () => {

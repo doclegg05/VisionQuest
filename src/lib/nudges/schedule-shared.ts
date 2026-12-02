@@ -205,6 +205,8 @@ export interface ConnectionSnapshot {
   /** So a rescheduled interview is a new reminder, not a suppressed duplicate. */
   interviewAppointmentId: string | null;
   interviewPlace: string | null;
+  /** FS14: the student's orientation is approved, so the text may name the Appointments page. */
+  studentApproved: boolean;
   /** OutboundMessage rows already recorded against this connection. */
   sentMessages: SentMessage[];
   /** Open StudentAlert types already raised for it, so a rule fires once. */
@@ -388,6 +390,7 @@ export function selectInterviewConfirmations(
         employerName: connection.employerName,
         when: formatInterviewWhen(connection.interviewStartsAt as Date),
         place: connection.interviewPlace,
+        studentApproved: connection.studentApproved,
       }),
       expectsReply: replyToken({ kind: "interview_confirm", connectionId: connection.id }),
       connectionId: connection.id,

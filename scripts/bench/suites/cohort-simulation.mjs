@@ -171,6 +171,8 @@ export async function run(ctx) {
       interviewStartsAt: row.interviewStartsAt,
       interviewAppointmentId: row.interviewAppointmentId,
       interviewPlace: row.interviewPlace,
+      // FS14: the cohort's students are approved (seed-cohort.ts).
+      studentApproved: true,
       sentMessages: row.sentMessages,
       openAlertTypes: row.openAlertTypes,
     };

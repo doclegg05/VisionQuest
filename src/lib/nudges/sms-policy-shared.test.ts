@@ -226,6 +226,18 @@ describe("every body names SPOKES, carries the opt-out, and fits one segment", (
     assert.match(body, /Ask your teacher for the address\./);
   });
 
+  // FS14 review: the Appointments page is closed until an instructor approves
+  // the student's orientation (FS10), so only an approved student is sent there.
+  it("points an approved student with a place at the appointments page, and a locked one at their teacher", () => {
+    const approved = buildInterviewConfirmSms({ employerName: "Mountain Metals", when: "Tue 10:00 AM", place: "Plant 2", studentApproved: true });
+    assert.match(approved, /See where on your SPOKES appointments page\./);
+    for (const studentApproved of [false, undefined]) {
+      const locked = buildInterviewConfirmSms({ employerName: "Mountain Metals", when: "Tue 10:00 AM", place: "Plant 2", studentApproved });
+      assert.match(locked, /Ask your teacher for the address\./);
+      assert.doesNotMatch(locked, /appointments page/);
+    }
+  });
+
   it("fits a 64-character employer name into one segment, address line intact", () => {
     const sixtyFour = "Appalachian Regional Healthcare System of Southern West Virgin";
     const body = buildInterviewConfirmSms({ employerName: sixtyFour, when: "Wed 9:30 AM" });

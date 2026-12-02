@@ -464,8 +464,14 @@ export function buildInterviewConfirmSms(input: {
   employerName: string;
   when: string;
   place?: string | null;
+  /**
+   * FS14: the Appointments page is closed until an instructor approves the
+   * student's orientation (FS10), so only an approved student is pointed at
+   * it. Left out, the student is treated as not approved.
+   */
+  studentApproved?: boolean;
 }): string {
-  const tail = input.place
+  const tail = input.place && input.studentApproved === true
     ? `See where on your SPOKES appointments page.`
     : `Ask your teacher for the address.`;
   // The time and the tail are fixed text and the employer name is the elastic
