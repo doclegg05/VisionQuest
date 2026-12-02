@@ -83,6 +83,8 @@ export async function loadStudentAlertSyncContext(studentId: string, now: Date) 
         // FS10: a scalar on this read, so the ready-for-approval alert costs
         // no query of its own (the dashboard pins count this sync's reads).
         orientationApprovedAt: true,
+        // FS14: the lock rule needs the role too; a scalar, so no new query.
+        role: true,
         progression: {
           select: { state: true },
         },

@@ -127,6 +127,15 @@ export function isOrientationLocked(session: OrientationGateSession): boolean {
 }
 
 /**
+ * The same rule for a Student row, for code that runs with no session (the
+ * alert sync, scheduled senders): locked unless the role is never locked or
+ * the approval mirror is set.
+ */
+export function isStudentRowLocked(row: { role: string; orientationApprovedAt: Date | null }): boolean {
+  return isOrientationLocked({ role: row.role, orientationApproved: row.orientationApprovedAt != null });
+}
+
+/**
  * Where a locked student belongs: the welcome tour until it is done or no
  * longer applies, then Orientation. Never `/dashboard`.
  */

@@ -5,6 +5,7 @@ import {
 import { prisma, prismaAdmin } from "./db";
 import { errorForLog } from "./log-error";
 import { logger } from "./logger";
+import { isStudentRowLocked } from "./orientation-gate";
 import { withStudentRlsContext } from "./rls-context";
 import { studentLogKey } from "@/lib/log-keys";
 import type { BookingAudience } from "@/lib/demo/guards";
@@ -206,7 +207,8 @@ export async function syncStudentAlerts(
         studentLabel: studentSignals.studentId,
         studentEmail: studentSignals.email,
         // FS14: a locked student is sent only the nudges about orientation.
-        orientationApproved: studentSignals.orientationApprovedAt instanceof Date,
+        // The gate's own fail-closed rule, on the row this sync already read.
+        orientationApproved: !isStudentRowLocked(studentSignals),
         alerts: desiredAlerts,
         evidenceEntries: goalEvidenceEntries,
         reviewQueue: goalReviewItems,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isOrientationLocked, lockedStudentHome, NEVER_LOCKED_ROLES } from "./orientation-gate";
+import { isOrientationLocked, isStudentRowLocked, lockedStudentHome, NEVER_LOCKED_ROLES } from "./orientation-gate";
 
 describe("isOrientationLocked", () => {
   it("locks a student until the session says approved", () => {
@@ -30,6 +30,21 @@ describe("isOrientationLocked", () => {
 
   it("names the roles that are never locked", () => {
     assert.deepEqual([...NEVER_LOCKED_ROLES].sort(), ["admin", "cdc", "coordinator", "program_coordinator", "teacher"]);
+  });
+});
+
+describe("isStudentRowLocked", () => {
+  // FS14 review: background senders read a Student row, not a session. The
+  // row check is the session gate's own rule, so it fails closed the same way.
+  it("locks a student row until the mirror is set, with a null check", () => {
+    assert.equal(isStudentRowLocked({ role: "student", orientationApprovedAt: null }), true);
+    assert.equal(isStudentRowLocked({ role: "student", orientationApprovedAt: new Date() }), false);
+  });
+
+  it("never locks staff rows, and locks an unknown role until approved", () => {
+    assert.equal(isStudentRowLocked({ role: "teacher", orientationApprovedAt: null }), false);
+    assert.equal(isStudentRowLocked({ role: "someday_role", orientationApprovedAt: null }), true);
+    assert.equal(isStudentRowLocked({ role: "someday_role", orientationApprovedAt: new Date() }), false);
   });
 });
 

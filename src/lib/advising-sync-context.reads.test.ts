@@ -63,6 +63,7 @@ describe("loadStudentAlertSyncContext", () => {
     const studentRead = calls.find((call) => call.model === "student");
     const select = studentRead?.args.select as Record<string, unknown>;
     assert.equal(select.orientationApprovedAt, true);
+    assert.equal(select.role, true, "the lock rule's role, on the same read");
     assert.equal("orientationApproval" in select, false, "a relation would cost a query of its own");
   });
 });
