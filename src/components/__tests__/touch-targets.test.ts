@@ -111,8 +111,9 @@ describe("D3 touch targets — /goals (220x20 Sage link, 193x38 Add Monthly Goal
     assert.ok(match![1].includes("min-h-11"), `Sage link missing min-h-11: ${match![1]}`);
   });
 
-  it("GoalsPageClient's 'Add Monthly Goal Card' empty-state button meets the 44px floor", () => {
-    const src = read("src/components/goals/GoalsPageClient.tsx");
+  // The card moved out of GoalsPageClient into its own component (FS8 round 3).
+  it("AddMonthlyCard's 'Add Monthly Goal Card' empty-state button meets the 44px floor", () => {
+    const src = read("src/components/goals/AddMonthlyCard.tsx");
     const anchor = src.indexOf("onClick={() => setAddingMonthly(true)}");
     assert.ok(anchor > -1, "could not find the Add Monthly Goal Card button's onClick");
     const block = src.slice(anchor, anchor + 400);
