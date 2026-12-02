@@ -1,15 +1,22 @@
 /**
  * Places where today's behaviour is inconsistent, surprising or looks unsafe,
- * found while writing the permission table (RH1, 2026-12-01). Each is encoded
- * in the table exactly as it behaves; none is fixed here.
+ * found while writing the permission table (RH1, 2026-12-01; revised after
+ * review the same day). Each is encoded in the table exactly as it behaves;
+ * none is fixed here.
  *
  * `plainWords` entries appear on docs/permissions/who-can-do-what.md under
- * "Things the code does today that you may not expect".
+ * "Things the code does today that you may not expect", in this order.
  */
+export const FINDING_IDS = [
+  "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
+  "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22",
+] as const;
+export type FindingId = (typeof FINDING_IDS)[number];
+
 export type Severity = "high" | "medium" | "low" | "note";
 
 export interface Finding {
-  readonly id: string;
+  readonly id: FindingId;
   readonly severity: Severity;
   readonly file: string;
   readonly symbol: string;
@@ -22,28 +29,28 @@ export interface Finding {
 export const FINDINGS: readonly Finding[] = [
   {
     id: "P1",
-    severity: "medium",
-    file: "src/app/api/teacher/students/[id]/route.ts",
-    symbol: "GET (admin.student_detail), conversationSummaries",
+    severity: "high",
+    file: "src/app/api/teacher/students/[id]/archive/route.ts; src/lib/student-archive.ts; src/app/api/teacher/failed-extractions/[id]/route.ts",
+    symbol: "archive POST and GET; generateStudentArchive; failed-extractions GET ?include=payload",
     today:
-      "An instructor (and an admin) opening a student gets each Sage chat's title, message count and the first 150 characters of its newest message. No route returns a student's full transcript to any staff role. Row-level security is wider: conversation_access and message_access let the RLS teacher role read every message of a managed student, and admin every message.",
+      "An instructor (withTeacherAuth plus assertStaffCanManageStudent) can build and download a student's archive, a ZIP of nearly the whole record read through the RLS client: every chat with its messages (role and content, up to 20,000 a conversation), mood entries, case notes, alert text, failed extractions, notification settings with the phone number, connections, forms and files. Each download writes an unsampled view row first. Deactivating a student (/status) builds an archive too, and admin offboarding does. Separately, AI Review (/api/teacher/failed-extractions/[id]?include=payload, also logged) shows up to 8,000 characters of the conversation an extraction read; its own comment calls teacher access to chat text an open owner decision. The owner decision of 2026-07-20 reads 'no teacher transcript access'. The student page itself shows only chat titles, counts and a 150-character preview.",
     plainWords:
-      "An instructor cannot read a student's whole chat with Sage. They do see the chat titles and the first 150 letters of the latest message in each chat, for students in their classes.",
+      "An instructor can get the whole of a student's chats with Sage today. Downloading the student's archive gives every chat in full, and the AI Review page shows up to 8,000 letters of a chat. Your 2026-07-20 decision says instructors get no access to chats. Each download is logged.",
   },
   {
     id: "P2",
     severity: "high",
-    file: "src/app/api/coordinator/grant-goals/route.ts",
-    symbol: "GET, POST (and [id] PATCH, DELETE)",
+    file: "src/app/api/coordinator/grant-goals/route.ts; src/lib/grant-metrics.ts",
+    symbol: "grant-goals GET, POST ([id] PATCH, DELETE); grant-metrics grantGoal.findMany",
     today:
-      "The grant-goal routes read and write GrantGoal through the RLS client, and GrantGoal's only policy is grant_goal_admin_only. A coordinator's GET returns an empty list and a create fails with a database permission error (500). Only admins can use grant goals. This contradicts owner decision R3 (docs/PRODUCT_DECISIONS.md, 2026-11-06 entry), which keeps grant-goal editing with regional coordinators.",
+      "Both read and write GrantGoal through the RLS client, and GrantGoal's only policy is admin-only. A coordinator's GET returns an empty list, a create fails with a database permission error (500), and coordinator rollups built by grant-metrics.ts show no targets. Only admins can use grant goals. This contradicts owner decision R3 (2026-11-06), which keeps grant-goal editing with regional coordinators.",
     plainWords:
-      "Regional coordinators cannot see or set grant targets. The screen exists, but the database refuses them, so only an administrator can use it.",
+      "Regional coordinators cannot see or set grant targets. The screen exists, but the database refuses them, so only an administrator can use it. This goes against your decision that regional coordinators edit grant targets.",
   },
   {
     id: "P3",
     severity: "medium",
-    file: "src/app/api/teacher/orientation/route.ts, src/app/api/teacher/spokes/config/route.ts",
+    file: "src/app/api/teacher/orientation/route.ts; src/app/api/teacher/spokes/config/route.ts",
     symbol: "POST, PUT, DELETE",
     today:
       "The routes admit teachers (withTeacherAuth) but write OrientationItem, SpokesChecklistTemplate and SpokesModuleTemplate through the RLS client, whose write policies are admin-only. A teacher's change fails with a database error.",
@@ -53,22 +60,22 @@ export const FINDINGS: readonly Finding[] = [
   {
     id: "P4",
     severity: "low",
-    file: "src/app/api/teacher/events, pathways, opportunities, sage-snippets, forms/templates, documents/sage-context",
+    file: "src/app/api/teacher/events, pathways, opportunities, sage-snippets, forms/templates, documents/sage-context, connect/employers, connect/leads",
     symbol: "withTeacherAuth handlers",
     today:
-      "Any instructor can create, change and delete career events, career pathways, job opportunities, Sage snippets and form templates, and choose which documents Sage reads. These are program-wide: no class or region limits the change.",
+      "Any instructor can create, change and delete career events, career pathways, job openings, Sage snippets and form templates, choose which documents Sage reads, and add or change employers and job leads. These are program-wide: no class or region limits the change.",
     plainWords:
-      "Any instructor can change program-wide settings that every class sees: career events, career pathways, job openings, form templates and which documents Sage reads.",
+      "Any instructor can change program-wide settings that every class sees: career events, career pathways, job openings, form templates, employers and which documents Sage reads.",
   },
   {
     id: "P5",
     severity: "medium",
-    file: "src/lib/api-error.ts",
-    symbol: "isStaffRole, withTeacherAuth",
+    file: "src/lib/api-error.ts; src/app/api/coordinator/drilldown; src/app/api/teacher/classes/export-packets/route.ts",
+    symbol: "isStaffRole, withTeacherAuth; classRoster; export-packets GET",
     today:
-      "isStaffRole is teacher or admin, so every /api/teacher route refuses both coordinator roles with 403. Coordinators reach students only through /api/coordinator (counts, class rosters with orientation and goal counts). Row-level security maps coordinators to the teacher role and would let them read their region's goals, student rows and case notes.",
+      "isStaffRole is teacher or admin, so every withTeacherAuth route refuses both coordinator roles. Coordinators get, by student name, goal and orientation counts through the class drilldown, and the signed form packets of their region's students through export-packets (admin client, scoped by listManagedStudentIds). Row-level security maps coordinators to the teacher role and would let them read their region's goals, student rows, case notes, form submissions, SPOKES records, job-search records, notification settings (phone numbers) and model-call logs, and every consent record (P19).",
     plainWords:
-      "Regional and program coordinators cannot open a student's record. They see class lists with names and progress counts for their region, and region reports.",
+      "Regional and program coordinators cannot open a student's record. They see each student's name with goal and orientation counts for their region, and they can download their region's signed forms.",
   },
   {
     id: "P6",
@@ -76,13 +83,13 @@ export const FINDINGS: readonly Finding[] = [
     file: "prisma/migrations/20261107120000_org_tree_managed_student_ids/migration.sql",
     symbol: "CaseNote policies",
     today:
-      "The tree-reader restriction on CaseNote covers INSERT, UPDATE and DELETE only. Under RLS a coordinator could SELECT instructor case notes for students in their region, and a program coordinator for every student. No route does this today (P5), so it is a backstop gap, not a live leak.",
+      "The tree-reader restriction on CaseNote covers INSERT, UPDATE and DELETE only, so under RLS a coordinator could SELECT instructor case notes for students in their region, and a program coordinator for every student. No route does this (P5), so it is a backstop gap, not a live leak. It follows the migration as designed: its header says coordinators read, and its transcript list does not include case notes. Whether instructor notes belong with transcripts is the owner's call.",
     plainWords: null,
   },
   {
     id: "P7",
     severity: "low",
-    file: "src/lib/rls-headers.ts, .claude/MEMORY.md, src/lib/sage/agent/teacher-tools.ts",
+    file: "src/lib/rls-headers.ts; .claude/MEMORY.md; src/lib/sage/agent/teacher-tools.ts",
     symbol: "rlsRoleFor; listStudentsNeedingAttention comment",
     today:
       "Coordinator sessions no longer collapse to the RLS student role: rlsRoleFor maps coordinator and program_coordinator to teacher, and migration 20261107120000 scopes them to their regions. The project memory entry and the comment in teacher-tools.ts still say they collapse to student.",
@@ -94,7 +101,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/documents/route.ts; baseline migration program_document_read",
     symbol: "GET audience filter",
     today:
-      "Coordinators are not isStaffRole, so /api/documents shows them only STUDENT and BOTH documents; RLS then hides STUDENT documents from the RLS teacher role, so they see BOTH only. Instructors likewise cannot see documents marked for students only (RLS admits STUDENT audience only for the RLS student role).",
+      "Coordinators are not isStaffRole, so /api/documents shows them only STUDENT and BOTH documents; RLS then hides STUDENT documents from the RLS teacher role, so they see BOTH only. Instructors likewise cannot see documents marked for students only.",
     plainWords:
       "Coordinators cannot open the staff guides. Instructors and coordinators cannot open documents marked for students only, so they cannot see exactly what a student sees.",
   },
@@ -113,32 +120,32 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/teacher/students/[id]/reassign-class/route.ts",
     symbol: "POST",
     today:
-      "Coordinators are refused first, teachers fail the elevated tier, so only admin can move a student between classes. The second refusal copy, 'Only admins and coordinators can reassign students', can never be true for a coordinator.",
+      "Coordinators are refused first and teachers fail the elevated tier, so only admin can move a student between classes. The refusal 'Only admins and coordinators can reassign students' can never be true for a coordinator.",
     plainWords: "Only an administrator can move a student from one class to another.",
   },
   {
     id: "P11",
     severity: "low",
-    file: "src/lib/role-home.ts, src/lib/rls-headers.ts, src/lib/registry/tools.ts, src/lib/sage/agent/types.ts",
+    file: "src/lib/role-home.ts; src/lib/rls-headers.ts; src/lib/registry/tools.ts; src/lib/sage/agent/types.ts",
     symbol: "cdc role",
     today:
-      "cdc is seeded as a Role row and has a placeholder home (/cdc). rlsRoleFor treats it as a student. The registry leaves it out of every sage.* and goals.* entry and the Sage tool type cannot name it, so a cdc cannot chat with Sage. withAuth routes still serve a cdc its own files and portfolio rows. No code path gives a cdc any student's records.",
+      "cdc is seeded as a Role row and has a placeholder home (/cdc). rlsRoleFor treats it as a student, so the database would let a cdc read rows it owns in chat, mood, memory and alert tables; the registry leaves cdc out of every sage.* and goals.* entry and the Sage tool type cannot name it, so no route creates or shows them. withAuth routes serve a cdc its own files, portfolio and settings. No code path gives a cdc any student's records.",
     plainWords:
       "The Career Development Consultant role exists but can do almost nothing yet: no student records and no Sage.",
   },
   {
     id: "P12",
-    severity: "low",
-    file: "prisma/migrations/00000000000000_baseline/migration.sql",
+    severity: "medium",
+    file: "prisma/migrations/00000000000000_baseline/migration.sql (about lines 3846 to 3866)",
     symbol: "student_self_access",
     today:
-      "The RLS teacher branch on Student also matches role IN ('teacher','admin','coordinator','cdc'), so any RLS-teacher session (coordinators included) reads every staff account row. program_coordinator is missing from that list, so their rows are hidden from instructors and coordinators.",
+      "The RLS teacher branch on Student also matches role IN ('teacher','admin','coordinator','cdc'), so any teacher-context session, both coordinator roles included, can SELECT every staff account row, and RLS works on rows, so that includes the password hash and the encrypted MFA secret. Its WITH CHECK has no staff branch, so an UPDATE of another staff row passes USING and fails WITH CHECK with 42501 (pinned in the database test). DELETE was closed by migration 20260923130000. program_coordinator is missing from the role list, so those rows are hidden. No route exposes any of this.",
     plainWords: null,
   },
   {
     id: "P13",
     severity: "low",
-    file: "src/lib/registry/middleware.ts, src/lib/rbac.ts, scripts/seed-rbac.ts",
+    file: "src/lib/registry/middleware.ts; src/lib/rbac.ts; scripts/seed-rbac.ts",
     symbol: "withRegistry, resolvePermission",
     today:
       "A registry route answers from the RolePermission table when its permission key has grants, and from the code's requiredRoles otherwise. Migrations seed only the coordinator.* keys; scripts/seed-rbac.ts (run by hand) seeds the rest. Whether it was run in production cannot be read from the repository. The table assumes requiredRoles decide. hasPermission has one call site, withCoordinatorAuth.",
@@ -147,10 +154,10 @@ export const FINDINGS: readonly Finding[] = [
   {
     id: "P14",
     severity: "low",
-    file: "src/lib/staff-invites.ts",
-    symbol: "createStaffInvite, revokeStaffInvite, listStaffInvites",
+    file: "src/lib/staff-invites.ts; src/lib/org-placement.ts",
+    symbol: "createStaffInvite, revokeStaffInvite, listStaffInvites; assignInstructorRegion",
     today:
-      "StaffInvite's RLS policy is admin-only, and invites are read and written through prismaAdmin. A coordinator's right to invite comes only from canInviteRole and coordinatorHasRegion; the database is no backstop there.",
+      "StaffInvite and RegionInstructor writes go through the admin client, and their RLS policies are admin-only. A coordinator's right to invite or place instructors comes only from canInviteRole, coordinatorHasRegion and placeableBy; the database is no backstop there.",
     plainWords: null,
   },
   {
@@ -159,7 +166,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/components/ui/NavBar.tsx",
     symbol: "STAFF_ITEMS",
     today:
-      "The review says the menu shows admin tools to instructors. Program Setup (/teacher/manage) is mostly instructor work (see P3, P4); its AI settings and audit panels are hidden unless the viewer is admin (canViewAiConfig, canViewAudit). AI Review (/teacher/failed-extractions) is withTeacherAuth. So the menu matches what the routes allow, apart from P3.",
+      "The review says the menu shows admin tools to instructors. Program Setup (/teacher/manage) is mostly instructor work (P3, P4); its AI settings and audit panels are hidden unless the viewer is admin. AI Review (/teacher/failed-extractions) is withTeacherAuth. The menu matches what the routes allow, apart from P3.",
     plainWords: null,
   },
   {
@@ -168,7 +175,61 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/teacher/students/[id]/notes/route.ts",
     symbol: "PATCH, DELETE",
     today:
-      "An instructor edits or deletes only case notes they wrote; an admin any. Row-level security lets any instructor of the student change any note on them.",
-    plainWords: "An instructor can only change or delete case notes they wrote themselves.",
+      "Editing or deleting a case note needs both: the actor still manages the student (assertStaffCanManageStudent) and wrote the note (admins are exempt). Row-level security lets any instructor of the student change any note on them.",
+    plainWords: "An instructor can only change or delete case notes they wrote themselves, about students still in their classes.",
+  },
+  {
+    id: "P17",
+    severity: "medium",
+    file: "prisma/migrations/20260701141000_scope_sage_memory_teacher_rls/migration.sql; src/lib/sage/memory/staff-extract.ts",
+    symbol: "sage_memory_read, sage_memory_modify, sage_memory_delete",
+    today:
+      "The teacher branch allows any row whose subjectType is not 'student'. staff-extract.ts writes staff memories with subjectType 'teacher', so any teacher-context session (coordinators' writes aside) can read, change and delete every other staff member's Sage memories at the database layer. No route does this.",
+    plainWords: null,
+  },
+  {
+    id: "P18",
+    severity: "medium",
+    file: "src/app/api/teacher/appointments/reminders/route.ts",
+    symbol: "POST",
+    today:
+      "withTeacherAuth with no scope check: any instructor can trigger reminder emails for every appointment in the program in the next 24 hours. It runs on the admin client and returns counts only.",
+    plainWords: "Any instructor can send the reminder emails for every appointment in the program, not only their own students'.",
+  },
+  {
+    id: "P19",
+    severity: "medium",
+    file: "baseline and later migrations: wager_read, consent_record_read, sage_operation_read, spokes_*_progress_access, spokes_employment_followup_access, employer_access",
+    symbol: "teacher-context branches without a student scope",
+    today:
+      "At the database layer any teacher-context session, coordinators included unless a tree-reader policy blocks it, reads every student's wagers and consent records, staff-actor Sage ledger rows (CASE ... ELSE true), and the checklist, module and follow-up rows of unlinked SPOKES referrals (studentId IS NULL), which the SpokesRecord policy itself keeps admin-only. Wager has no write policy at all, so every wager write goes through the admin client. No route exposes these program-wide.",
+    plainWords: null,
+  },
+  {
+    id: "P20",
+    severity: "low",
+    file: "src/app/api/teacher/spokes/referrals/route.ts",
+    symbol: "GET",
+    today:
+      "Owner decision R16 says program coordinators read unlinked referrals. The route is withTeacherAuth, which refuses program coordinators, and lists unlinked referrals only for admin.",
+    plainWords: "Program coordinators cannot see referrals waiting for a class, though your decision R16 says they should.",
+  },
+  {
+    id: "P21",
+    severity: "low",
+    file: "prisma/migrations (tables whose RLS lets a person reach rows no route serves them)",
+    symbol: "owner and admin branches",
+    today:
+      "Several tables let the database answer yes where no route asks: a cdc, or a coordinator on tables whose tree-reader block exempts their own rows, can read rows they own in chat, mood, memory and alert tables; an instructor can read their own region-assignment rows; staff can read their own security answers. Each is listed per table in rls-model.ts. None reaches another person's records.",
+    plainWords: null,
+  },
+  {
+    id: "P22",
+    severity: "low",
+    file: "prisma/migrations (teacher and admin branches of the student-scoped policies)",
+    symbol: "*_access policies",
+    today:
+      "The database is a coarser backstop than the routes. On most student tables the teacher role may read, insert, change and delete a managed student's rows, and admin any row, where no route does: chats and messages, mood entries, files, alerts, failed extractions, job-search records, notification settings, class job boards. On program tables any instructor may change any learning link, document or archived event at the database layer, where routes limit links to their creator and filter archived rows. Each gap is listed per record type and role in rls-model.ts.",
+    plainWords: null,
   },
 ];

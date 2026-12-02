@@ -1,64 +1,162 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { can, scopeAllows, type Actor, type Resource } from "./policy";
-import { scopeFor } from "./table";
-import { ACTIONS, RECORD_TYPES, ROLES, type RecordType, type Scope } from "./vocabulary";
+import { can, type Actor, type Resource } from "./policy";
+import { hasShape } from "./records";
+import { cellFor } from "./table";
+import { ACTIONS, INVITED_ROLES, RECORD_TYPES, ROLES, type Grant, type RecordType } from "./vocabulary";
 
 /**
- * Generated from the table: every role against every record type and action,
- * with one record just inside the cell's scope and one just outside it.
+ * Generated from the table: every role against every record type and action.
+ * For each grant in a cell, one record just inside it must be allowed; a
+ * record that misses every grant must be refused, and so must the nearest
+ * miss of a cell's only grant.
+ *
+ * This proves the function reads the table correctly. It does not prove the
+ * table is true of the code: that is the agreement tests (agreement.test.ts,
+ * case-note-route.test.ts) and the database test in CI.
  */
 
+const ACTOR_ID = "actor";
+
 function actorFor(role: string): Actor {
-  return { id: "actor", role, managedClassIds: ["class-in"], managedRegionIds: ["region-in"] };
+  return {
+    id: ACTOR_ID,
+    role,
+    managedClassIds: ["class-in"],
+    managedRegionIds: ["region-in"],
+    enrolledClassIds: ["class-enrolled"],
+  };
 }
 
-function resource(type: RecordType, ownerId: string | null, classIds: string[], regionIds: string[]): Resource {
-  return { type, ownerId, classIds, regionIds };
+interface Facts {
+  subjectId: string;
+  authorId: string;
+  creatorId: string;
+  classId: string;
+  regionId: string;
+  published: boolean;
+  invitedRole: (typeof INVITED_ROLES)[number];
 }
 
-/** A record the scope reaches, or null when nothing can be inside `none`. */
-function insideOf(scope: Scope, type: RecordType): Resource | null {
-  switch (scope) {
-    case "none":
-      return null;
-    case "own":
-      return resource(type, "actor", [], []);
+const MISS: Facts = {
+  subjectId: "someone-else",
+  authorId: "someone-else",
+  creatorId: "someone-else",
+  classId: "class-out",
+  regionId: "region-out",
+  published: false,
+  invitedRole: "teacher",
+};
+
+function build(type: RecordType, facts: Facts): Resource {
+  if (hasShape(type, "person")) {
+    return { shape: "person", type, subjectId: facts.subjectId, classIds: [facts.classId], regionIds: [facts.regionId] };
+  }
+  if (hasShape(type, "authored-person")) {
+    return {
+      shape: "authored-person",
+      type,
+      subjectId: facts.subjectId,
+      authorId: facts.authorId,
+      classIds: [facts.classId],
+      regionIds: [facts.regionId],
+    };
+  }
+  if (hasShape(type, "class")) {
+    return { shape: "class", type, classId: facts.classId, regionId: facts.regionId, creatorId: facts.creatorId };
+  }
+  if (hasShape(type, "region")) return { shape: "region", type, regionId: facts.regionId };
+  if (hasShape(type, "invite")) {
+    return { shape: "invite", type, inviterId: facts.creatorId, regionId: facts.regionId, invitedRole: facts.invitedRole };
+  }
+  if (hasShape(type, "program")) return { shape: "program", type, creatorId: facts.creatorId, published: facts.published };
+  throw new Error(`no shape for ${type}`);
+}
+
+/** Facts that satisfy one grant and nothing else. */
+function inside(grant: Grant): Facts {
+  switch (grant.kind) {
+    case "self":
+      return { ...MISS, subjectId: ACTOR_ID };
+    case "enrolled":
+      return { ...MISS, classId: "class-enrolled" };
     case "my-classes":
-      return resource(type, "someone-else", ["class-in"], []);
+      return { ...MISS, classId: "class-in" };
     case "my-region":
-      return resource(type, "someone-else", [], ["region-in"]);
+      return { ...MISS, regionId: "region-in" };
     case "all":
-      return resource(type, "someone-else", ["class-out"], ["region-out"]);
+      return MISS;
+    case "published":
+      return { ...MISS, published: true };
+    case "created-by-me":
+      return { ...MISS, creatorId: ACTOR_ID, authorId: ACTOR_ID };
+    case "wrote-it-and-my-classes":
+      return { ...MISS, authorId: ACTOR_ID, classId: "class-in" };
+    case "invite":
+      return {
+        ...MISS,
+        invitedRole: grant.roles[0] ?? "teacher",
+        regionId: grant.reach === "my-region" ? "region-in" : "region-out",
+      };
   }
 }
 
-/** The nearest record the scope does not reach, or null when `all` leaves nothing outside. */
-function outsideOf(scope: Scope, type: RecordType): Resource | null {
-  switch (scope) {
-    case "none":
-      return resource(type, "actor", ["class-in"], ["region-in"]);
-    case "own":
-      return resource(type, "someone-else", ["class-in"], ["region-in"]);
+/** Facts one step outside a grant, or null when nothing is outside it. */
+function nearMisses(grant: Grant): Facts[] {
+  switch (grant.kind) {
+    case "self":
+      return [{ ...MISS, subjectId: "someone-else", classId: "class-in", regionId: "region-in" }];
+    case "enrolled":
+      return [{ ...MISS, classId: "class-in" }];
     case "my-classes":
-      return resource(type, "someone-else", ["class-out"], ["region-in"]);
+      return [{ ...MISS, classId: "class-out", regionId: "region-in" }];
     case "my-region":
-      return resource(type, "someone-else", ["class-in"], ["region-out"]);
+      return [{ ...MISS, classId: "class-in", regionId: "region-out" }];
     case "all":
-      return null;
+      return [];
+    case "published":
+      return [{ ...MISS, published: false }];
+    case "created-by-me":
+      return [{ ...MISS, creatorId: "someone-else", authorId: "someone-else", classId: "class-in" }];
+    case "wrote-it-and-my-classes":
+      return [
+        { ...MISS, authorId: ACTOR_ID, classId: "class-out" },
+        { ...MISS, authorId: "someone-else", classId: "class-in" },
+      ];
+    case "invite": {
+      const outsider = INVITED_ROLES.find((role) => !grant.roles.includes(role));
+      return [
+        ...(outsider ? [{ ...inside(grant), invitedRole: outsider }] : []),
+        ...(grant.reach === "my-region" ? [{ ...inside(grant), regionId: "region-out" }] : []),
+      ];
+    }
   }
 }
 
-describe("can() matches the table for every cell", () => {
+/** A record outside every grant of the cell, or null when the cell reaches everything. */
+function missFor(cell: readonly Grant[]): Facts | null {
+  if (cell.some((grant) => grant.kind === "all")) return null;
+  const invited = cell.flatMap((grant) => (grant.kind === "invite" ? grant.roles : []));
+  const outsider = INVITED_ROLES.find((role) => !invited.includes(role));
+  if (!outsider) return null;
+  return { ...MISS, invitedRole: outsider };
+}
+
+describe("can() reads every cell of the table", () => {
   for (const role of ROLES) {
     for (const type of RECORD_TYPES) {
       for (const action of ACTIONS) {
-        const scope = scopeFor(role, type, action);
-        it(`${role} ${action} ${type} is ${scope}`, () => {
-          const inside = insideOf(scope, type);
-          const outside = outsideOf(scope, type);
-          if (inside) assert.equal(can(actorFor(role), action, inside), true, "inside the scope");
-          if (outside) assert.equal(can(actorFor(role), action, outside), false, "outside the scope");
+        const cell = cellFor(role, type, action);
+        it(`${role} ${action} ${type}: ${cell.map((grant) => grant.kind).join(", ") || "none"}`, () => {
+          for (const grant of cell) {
+            assert.equal(can(actorFor(role), action, build(type, inside(grant))), true, `inside ${grant.kind}`);
+          }
+          const miss = missFor(cell);
+          if (miss) assert.equal(can(actorFor(role), action, build(type, miss)), false, "a record that misses every grant");
+          const only = cell.length === 1 ? cell[0] : undefined;
+          for (const facts of only ? nearMisses(only) : []) {
+            assert.equal(can(actorFor(role), action, build(type, facts)), false, `just outside ${only?.kind}`);
+          }
         });
       }
     }
@@ -66,23 +164,24 @@ describe("can() matches the table for every cell", () => {
 });
 
 describe("can() denies by default", () => {
-  const everything = resource("studentWork", "actor", ["class-in"], ["region-in"]);
+  const everything = build("studentWork", { ...MISS, subjectId: ACTOR_ID, classId: "class-in", regionId: "region-in" });
 
   it("refuses an unknown role", () => {
     assert.equal(can(actorFor("superuser"), "read", everything), false);
     assert.equal(can(actorFor(""), "read", everything), false);
   });
 
-  it("refuses an unknown action", () => {
-    assert.equal(can(actorFor("admin"), "impersonate", everything), false);
+  it("refuses an actor with an empty id, even on all", () => {
+    assert.equal(can({ ...actorFor("admin"), id: "" }, "read", everything), false);
   });
 
-  it("refuses an unknown record type", () => {
-    assert.equal(can(actorFor("admin"), "read", { ...everything, type: "billing" }), false);
+  it("never matches an empty subject or author id to an empty actor id", () => {
+    const empty = build("caseNotes", { ...MISS, subjectId: "", authorId: "", classId: "" });
+    assert.equal(can({ ...actorFor("teacher"), id: "" }, "update", empty), false);
   });
 
-  it("does not treat a null owner as the actor's own record", () => {
-    const actor: Actor = { ...actorFor("student"), id: "" };
-    assert.equal(scopeAllows("own", actor, resource("studentWork", null, [], [])), false);
+  it("does not let an empty class id match an empty managed class", () => {
+    const actor = { ...actorFor("teacher"), managedClassIds: [""] };
+    assert.equal(can(actor, "read", build("studentWork", { ...MISS, classId: "" })), false);
   });
 });

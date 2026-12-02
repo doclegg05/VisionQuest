@@ -1,324 +1,389 @@
 /**
- * Row-level security agrees with the permission table (RH1).
+ * Row-level security agrees with the RLS model in rls-model.ts (RH1).
  *
- * For each role and record type, reads the record type's probe table under
- * that role's RLS context (and, for six record types, tries an update) and
- * asserts the database answers what `rlsScopeFor` says: the table's scope,
- * or the recorded divergence in `rls-divergence.ts` where the route and the
- * database disagree today.
+ * For each policy shape, seeds rows owned by every kind of owner (the actors
+ * themselves included, so "own" and "none" are told apart), then for each
+ * role reads them back under that role's RLS context, and for the shapes that
+ * say so, tries updates, inserts (createMany) and deletes. The database must
+ * answer what the model says. table.test.ts separately requires every place
+ * the model and the permission table disagree to name a finding.
  *
- * Opt-in like rls.test.ts: set PERMISSION_TABLE_RLS_TEST=true and point
- * DATABASE_URL at a migrated, non-production Postgres. Without both, the file
- * registers one passing placeholder and touches no database.
+ * Opt-in: set PERMISSION_TABLE_RLS_TEST=true and point DATABASE_URL at a
+ * migrated Postgres on a loopback host or with a database name ending in _ci
+ * or _local. Without the flag the file registers one passing placeholder; with
+ * the flag and any other database it fails before connecting.
  *
- *   PERMISSION_TABLE_RLS_TEST=true DATABASE_URL=postgres://...test... \
+ *   PERMISSION_TABLE_RLS_TEST=true DATABASE_URL=postgres://...localhost.../visionquest_ci \
  *     node --import tsx --test src/lib/permissions/permission-table-rls.db.test.ts
- *
- * Region reports are computed, not stored, so they have no probe.
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { PrismaClient, type Prisma } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
+import { isSafeE2eSeedTarget } from "../e2e-seed-guard";
 import { rlsRoleFor } from "../rls-headers";
-import { scopeAllows, type Actor, type Resource } from "./policy";
-import { rlsScopeFor } from "./rls-divergence";
-import { ROLES, isRecordType, type Action, type RecordType, type Role } from "./vocabulary";
+import {
+  ACTOR_KEY,
+  OWNER_KEYS,
+  PROBE_TEXT,
+  actorFor,
+  asRole,
+  isRlsPolicyViolation,
+  personRow,
+  rlsAllows,
+  rulesFor,
+  seedPerOwner,
+  seedWorld,
+  type OwnerKey,
+  type ProbeRow,
+  type Tx,
+  type World,
+} from "./rls-probes";
+import { RLS_SHAPES, type RlsShapeName } from "./rls-model";
+import { ROLES, type Role } from "./vocabulary";
 
-type Tx = Prisma.TransactionClient;
+const DATABASE_URL = process.env.DATABASE_URL;
+const ENABLED = process.env.PERMISSION_TABLE_RLS_TEST === "true" && !!DATABASE_URL;
 
-/** Every probe row's text field holds this, so a probe update writes the value already there. */
-const PROBE_TEXT = "permission probe";
-
-/** Record types seeded once per student (inside and outside the scope). */
-const STUDENT_ROW_TYPES: RecordType[] = [
-  "studentWork", "studentAccount", "chatList", "chatTranscript",
-  "wellbeing", "sageMemory", "caseNotes", "followUpQueue",
-];
-
-const SHOULD_RUN = process.env.PERMISSION_TABLE_RLS_TEST === "true" && !!process.env.DATABASE_URL;
-
-interface Fixtures {
-  regionIn: string;
-  regionOut: string;
-  classIn: string;
-  classOut: string;
-  users: Record<Role, string>;
-  otherTeacher: string;
-  studentOut: string;
-  /** Probe row ids per record type: [inside, outside] or a single program-wide row. */
-  rows: Partial<Record<RecordType, string[]>>;
-  resources: Map<string, Resource>;
+interface Probe {
+  readonly seed: (db: PrismaClient, world: World, suffix: string) => Promise<ProbeRow[]>;
+  readonly read: (tx: Tx, ids: string[]) => Promise<Array<{ id: string }>>;
+  readonly update?: (tx: Tx, id: string) => Promise<{ count: number }>;
+  /** For create-update-delete shapes: insert one row about `subjectId` as `actorId`. */
+  readonly insert?: (tx: Tx, subjectId: string, actorId: string) => Promise<{ count: number }>;
+  /** For create-update-delete shapes: a fresh row about `subjectId`, made by the superuser. */
+  readonly seedOne?: (db: PrismaClient, subjectId: string, authorId: string) => Promise<{ id: string }>;
+  readonly remove?: (tx: Tx, id: string) => Promise<{ count: number }>;
 }
 
-function asRoleOn(db: PrismaClient) {
-  return function asRole<T>(role: Role, userId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
-    const rlsRole = rlsRoleFor(role);
-    return db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SET LOCAL ROLE vq_app`);
-      await tx.$executeRawUnsafe(`SELECT set_config('app.current_user_id', $1, true)`, userId);
-      await tx.$executeRawUnsafe(`SELECT set_config('app.current_role', $1, true)`, rlsRole);
-      await tx.$executeRawUnsafe(
-        `SELECT set_config('app.current_student_id', $1, true)`,
-        rlsRole === "student" ? userId : "",
-      );
-      return fn(tx);
-    });
-  };
+const byIds = (ids: string[]) => ({ where: { id: { in: ids } }, select: { id: true } }) as const;
+const horizon = new Date("2027-01-01T00:00:00Z");
+
+const PROBES: { readonly [S in RlsShapeName]: Probe } = {
+  ownerManaged: {
+    seed: (db, world) => seedPerOwner(world, (studentId) => db.goal.create({ data: { studentId, level: "daily", content: PROBE_TEXT } })),
+    read: (tx, ids) => tx.goal.findMany(byIds(ids)),
+    update: (tx, id) => tx.goal.updateMany({ where: { id }, data: { content: PROBE_TEXT } }),
+    insert: (tx, studentId) => tx.goal.createMany({ data: [{ studentId, level: "daily", content: PROBE_TEXT }] }),
+    seedOne: (db, studentId) => db.goal.create({ data: { studentId, level: "daily", content: PROBE_TEXT } }),
+    remove: (tx, id) => tx.goal.deleteMany({ where: { id } }),
+  },
+  ownerManagedTreeBlocked: {
+    seed: (db, world) => seedPerOwner(world, (studentId) => db.moodEntry.create({ data: { studentId, score: 5, source: "chat", context: PROBE_TEXT } })),
+    read: (tx, ids) => tx.moodEntry.findMany(byIds(ids)),
+    update: (tx, id) => tx.moodEntry.updateMany({ where: { id }, data: { context: PROBE_TEXT } }),
+    insert: (tx, studentId) => tx.moodEntry.createMany({ data: [{ studentId, score: 5, source: "chat", context: PROBE_TEXT }] }),
+    seedOne: (db, studentId) => db.moodEntry.create({ data: { studentId, score: 5, source: "chat", context: PROBE_TEXT } }),
+    remove: (tx, id) => tx.moodEntry.deleteMany({ where: { id } }),
+  },
+  caseNote: {
+    seed: (db, world) =>
+      seedPerOwner(world, (studentId) => db.caseNote.create({ data: { studentId, authorId: world.users.admin, body: PROBE_TEXT } })),
+    read: (tx, ids) => tx.caseNote.findMany(byIds(ids)),
+    update: (tx, id) => tx.caseNote.updateMany({ where: { id }, data: { body: PROBE_TEXT } }),
+    insert: (tx, studentId, actorId) => tx.caseNote.createMany({ data: [{ studentId, authorId: actorId, body: PROBE_TEXT }] }),
+    seedOne: (db, studentId, authorId) => db.caseNote.create({ data: { studentId, authorId, body: PROBE_TEXT } }),
+    remove: (tx, id) => tx.caseNote.deleteMany({ where: { id } }),
+  },
+  failedExtraction: {
+    seed: (db, world) =>
+      seedPerOwner(world, (studentId) =>
+        db.failedExtraction.create({ data: { studentId, extractorKey: "goal_extraction", payload: "x", error: "e", attempts: 3 } }),
+      ),
+    read: (tx, ids) => tx.failedExtraction.findMany(byIds(ids)),
+  },
+  teacherReadsAll: {
+    seed: (db, world) =>
+      seedPerOwner(world, (studentId) =>
+        db.wager.create({
+          data: { studentId, wagerType: "probe", targetType: "goal", targetId: "x", hypothesis: "x", predictedOutcome: "x", horizonAt: horizon },
+        }),
+      ),
+    read: (tx, ids) => tx.wager.findMany(byIds(ids)),
+  },
+  consent: {
+    seed: (db, world, suffix) =>
+      seedPerOwner(world, (studentId) => db.consentRecord.create({ data: { studentId, scope: `probe-${suffix}`, recordedBy: studentId } })),
+    read: (tx, ids) => tx.consentRecord.findMany(byIds(ids)),
+  },
+  ownerOnly: {
+    seed: (db, world) =>
+      seedPerOwner(world, (studentId) => db.securityQuestionAnswer.create({ data: { studentId, questionKey: "probe", answerHash: "x" } })),
+    read: (tx, ids) => tx.securityQuestionAnswer.findMany(byIds(ids)),
+  },
+  studentRow: {
+    seed: async (_db, world) => OWNER_KEYS.map((owner) => personRow(world, world.users[owner], owner)),
+    read: (tx, ids) => tx.student.findMany(byIds(ids)),
+    update: (tx, id) => tx.student.updateMany({ where: { id }, data: { displayName: PROBE_TEXT } }),
+  },
+  sageMemory: {
+    seed: (db, world, suffix) =>
+      seedPerOwner(
+        world,
+        (subjectId, owner) =>
+          db.sageMemory.create({
+            data: {
+              subjectType: memorySubjectType(owner), subjectId, kind: "semantic", content: PROBE_TEXT,
+              category: "other", sourceType: "conversation", sourceHash: `${owner}-${suffix}`,
+            },
+          }),
+        memorySubjectType,
+      ),
+    read: (tx, ids) => tx.sageMemory.findMany(byIds(ids)),
+  },
+  enrollment: {
+    seed: async (db, world) => {
+      const rows = await db.studentClassEnrollment.findMany({
+        where: { studentId: { in: [world.users.studentIn, world.users.studentOut] } },
+        select: { id: true, studentId: true },
+      });
+      return rows.map((row) => personRow(world, row.id, row.studentId === world.users.studentIn ? "studentIn" : "studentOut"));
+    },
+    read: (tx, ids) => tx.studentClassEnrollment.findMany(byIds(ids)),
+  },
+  spokesClass: {
+    seed: async (_db, world) => classRows(world, world.classIn, world.classOut),
+    read: (tx, ids) => tx.spokesClass.findMany(byIds(ids)),
+  },
+  classScoped: {
+    seed: async (db, world) => {
+      const inside = await db.jobClassConfig.create({ data: { classId: world.classIn, region: "probe" } });
+      const outside = await db.jobClassConfig.create({ data: { classId: world.classOut, region: "probe" } });
+      return classRows(world, inside.id, outside.id);
+    },
+    read: (tx, ids) => tx.jobClassConfig.findMany(byIds(ids)),
+  },
+  regionInstructor: {
+    // RegionInstructor has a composite key; a probe id is "regionId|instructorId".
+    seed: async (db, world) => {
+      await db.regionInstructor.createMany({
+        data: [
+          { regionId: world.regionIn, instructorId: world.users.teacher },
+          { regionId: world.regionOut, instructorId: world.users.teacherOut },
+        ],
+        skipDuplicates: true,
+      });
+      const row = (owner: OwnerKey, regionId: string): ProbeRow => ({
+        id: `${regionId}|${world.users[owner]}`,
+        subjectRole: "teacher",
+        resource: { shape: "person", type: "studentWork", subjectId: world.users[owner], classIds: [], regionIds: [regionId] },
+      });
+      return [row("teacher", world.regionIn), row("teacherOut", world.regionOut)];
+    },
+    read: async (tx, ids) => {
+      const instructorIds = ids.map((id) => id.split("|")[1] ?? "");
+      const found = await tx.regionInstructor.findMany({
+        where: { instructorId: { in: instructorIds } },
+        select: { regionId: true, instructorId: true },
+      });
+      return found.map((row) => ({ id: `${row.regionId}|${row.instructorId}` })).filter((row) => ids.includes(row.id));
+    },
+  },
+  adminOnly: {
+    seed: async (db, world) => {
+      const period = { programType: "spokes", metric: "placements", targetValue: 10, periodStart: horizon, periodEnd: horizon };
+      const inside = await db.grantGoal.create({ data: { regionId: world.regionIn, ...period } });
+      const outside = await db.grantGoal.create({ data: { regionId: world.regionOut, ...period } });
+      return [
+        { id: inside.id, subjectRole: "", resource: { shape: "region", type: "grantGoals", regionId: world.regionIn } },
+        { id: outside.id, subjectRole: "", resource: { shape: "region", type: "grantGoals", regionId: world.regionOut } },
+      ];
+    },
+    read: (tx, ids) => tx.grantGoal.findMany(byIds(ids)),
+    update: (tx, id) => tx.grantGoal.updateMany({ where: { id }, data: { targetValue: 10 } }),
+  },
+  readAllWriteAdmin: {
+    seed: async (db) => [programRow((await db.orientationItem.create({ data: { label: PROBE_TEXT } })).id, true)],
+    read: (tx, ids) => tx.orientationItem.findMany(byIds(ids)),
+    update: (tx, id) => tx.orientationItem.updateMany({ where: { id }, data: { label: PROBE_TEXT } }),
+  },
+  readAllWriteTeacher: {
+    seed: async (db) => [
+      programRow((await db.careerEvent.create({ data: { title: PROBE_TEXT, startsAt: horizon, endsAt: horizon } })).id, true),
+    ],
+    read: (tx, ids) => tx.careerEvent.findMany(byIds(ids)),
+    update: (tx, id) => tx.careerEvent.updateMany({ where: { id }, data: { title: PROBE_TEXT } }),
+  },
+  staffOnly: {
+    seed: async (db, _world, suffix) => [
+      programRow((await db.employer.create({ data: { name: PROBE_TEXT, nameKey: `probe-${suffix}`, county: "x", city: "x" } })).id, true),
+    ],
+    read: (tx, ids) => tx.employer.findMany(byIds(ids)),
+  },
+  formTemplate: {
+    seed: async (db) => [
+      programRow((await db.formTemplate.create({ data: { title: PROBE_TEXT, schema: {}, status: "active" } })).id, true),
+      programRow((await db.formTemplate.create({ data: { title: PROBE_TEXT, schema: {}, status: "draft" } })).id, false),
+    ],
+    read: (tx, ids) => tx.formTemplate.findMany(byIds(ids)),
+  },
+  staffDocument: {
+    seed: async (db, _world, suffix) => [
+      programRow((await db.programDocument.create({
+        data: { title: PROBE_TEXT, storageKey: `probe-staff-${suffix}`, category: "ORIENTATION", audience: "TEACHER" },
+      })).id, true),
+    ],
+    read: (tx, ids) => tx.programDocument.findMany(byIds(ids)),
+  },
+  everyoneDocument: {
+    seed: async (db, _world, suffix) => [
+      programRow((await db.programDocument.create({
+        data: { title: PROBE_TEXT, storageKey: `probe-both-${suffix}`, category: "ORIENTATION", audience: "BOTH" },
+      })).id, true),
+    ],
+    read: (tx, ids) => tx.programDocument.findMany(byIds(ids)),
+  },
+};
+
+function memorySubjectType(owner: OwnerKey): string {
+  return owner === "studentIn" || owner === "studentOut" || owner === "cdc" ? "student" : "teacher";
 }
 
-type ReadProbe = (tx: Tx, ids: string[]) => Promise<Array<{ id: string }>>;
-type UpdateProbe = (tx: Tx, id: string) => Promise<{ count: number }>;
-
-/** Reads each probe table under RLS and returns the ids it can see among `ids`. */
-const READ_PROBES = {
-  studentWork: (tx, ids) => tx.goal.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  studentAccount: (tx, ids) => tx.student.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  chatList: (tx, ids) => tx.conversation.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  chatTranscript: (tx, ids) => tx.message.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  wellbeing: (tx, ids) => tx.moodEntry.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  sageMemory: (tx, ids) => tx.sageMemory.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  caseNotes: (tx, ids) => tx.caseNote.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  followUpQueue: (tx, ids) => tx.studentAlert.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  classRoster: (tx, ids) => tx.studentClassEnrollment.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  grantGoals: (tx, ids) => tx.grantGoal.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  staffGuides: (tx, ids) => tx.programDocument.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  studentResources: (tx, ids) => tx.programDocument.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  programSetup: (tx, ids) => tx.careerEvent.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  curriculumTemplates: (tx, ids) => tx.orientationItem.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  aiSettings: (tx, ids) => tx.systemConfig.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  auditLog: (tx, ids) => tx.auditLog.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-  staffInvites: (tx, ids) => tx.staffInvite.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-} satisfies Record<Exclude<RecordType, "regionReports">, ReadProbe>;
-
-const READ_PROBE_LIST: Array<[RecordType, ReadProbe]> = Object.entries(READ_PROBES).flatMap(([type, probe]) =>
-  isRecordType(type) ? [[type, probe]] : [],
-);
-
-/** Harmless updates (a field set to its current value); the count is how many rows RLS let through. */
-const UPDATE_PROBES: Array<[RecordType, UpdateProbe]> = [
-  ["studentWork", (tx, id) => tx.goal.updateMany({ where: { id }, data: { content: PROBE_TEXT } })],
-  ["studentAccount", (tx, id) => tx.student.updateMany({ where: { id }, data: { displayName: PROBE_TEXT } })],
-  ["caseNotes", (tx, id) => tx.caseNote.updateMany({ where: { id }, data: { body: PROBE_TEXT } })],
-  ["grantGoals", (tx, id) => tx.grantGoal.updateMany({ where: { id }, data: { targetValue: 10 } })],
-  ["programSetup", (tx, id) => tx.careerEvent.updateMany({ where: { id }, data: { title: PROBE_TEXT } })],
-  ["curriculumTemplates", (tx, id) => tx.orientationItem.updateMany({ where: { id }, data: { label: PROBE_TEXT } })],
-];
-
-function isRlsRefusal(error: unknown): boolean {
-  const text = String(error instanceof Error ? error.message : error);
-  return text.includes("row-level security") || text.includes("42501");
+function classRows(world: World, insideId: string, outsideId: string): ProbeRow[] {
+  return [
+    { id: insideId, subjectRole: "", resource: { shape: "class", type: "classRoster", classId: world.classIn, regionId: world.regionIn, creatorId: null } },
+    { id: outsideId, subjectRole: "", resource: { shape: "class", type: "classRoster", classId: world.classOut, regionId: world.regionOut, creatorId: null } },
+  ];
 }
 
-if (!SHOULD_RUN) {
+function programRow(id: string, published: boolean): ProbeRow {
+  return { id, subjectRole: "", resource: { shape: "program", type: "programSetup", creatorId: null, published } };
+}
+
+const SHAPE_NAMES = Object.keys(PROBES).filter((name): name is RlsShapeName => name in RLS_SHAPES);
+const UPDATE_SHAPES = SHAPE_NAMES.filter((name) => RLS_SHAPES[name].writes !== "none");
+const CUD_SHAPES = SHAPE_NAMES.filter((name) => RLS_SHAPES[name].writes === "create-update-delete");
+
+/** Cases this file registers: reads per shape, updates, inserts and deletes, per role, plus the count check itself. */
+const EXPECTED_CASES = ROLES.length * (SHAPE_NAMES.length + UPDATE_SHAPES.length + 2 * CUD_SHAPES.length) + 1;
+
+/** The --min the CI step "Run permission table RLS agreement test" holds. Change both together. */
+const CI_MIN = 199;
+
+type Outcome = "done" | "skipped" | "refused";
+
+async function attempt(run: () => Promise<{ count: number }>): Promise<Outcome> {
+  try {
+    return (await run()).count > 0 ? "done" : "skipped";
+  } catch (error) {
+    if (isRlsPolicyViolation(error)) return "refused";
+    throw error;
+  }
+}
+
+if (!ENABLED) {
   describe("permission table vs RLS (integration) - SKIPPED", () => {
     it("requires PERMISSION_TABLE_RLS_TEST=true and DATABASE_URL pointing at a test DB", () => {
       assert.ok(true);
     });
   });
+} else if (!DATABASE_URL || !isSafeE2eSeedTarget(DATABASE_URL).allowed) {
+  describe("permission table vs RLS (integration)", () => {
+    it("refuses a database that is not loopback or named *_ci or *_local", () => {
+      assert.fail("DATABASE_URL is not a local or CI database; refusing to seed fixtures there.");
+    });
+  });
 } else {
   describe("permission table vs RLS (integration)", () => {
     const db = new PrismaClient();
-    const asRole = asRoleOn(db);
     const suffix = `permtable-${Date.now()}`;
-    const fx: Fixtures = {
-      regionIn: "",
-      regionOut: "",
-      classIn: "",
-      classOut: "",
-      users: { student: "", teacher: "", admin: "", coordinator: "", program_coordinator: "", cdc: "" },
-      otherTeacher: "",
-      studentOut: "",
-      rows: {},
-      resources: new Map(),
+    let world: World | undefined;
+    const rows = new Map<RlsShapeName, ProbeRow[]>();
+
+    const ready = (): World => {
+      if (!world) throw new Error("fixtures were not seeded");
+      return world;
     };
-
-    const createUser = async (key: string, role: string) =>
-      (await db.student.create({
-        data: { studentId: `${key}-${suffix}`, displayName: PROBE_TEXT, role, passwordHash: "x" },
-        select: { id: true },
-      })).id;
-
-    /** Seeds one student-owned row per record type for `studentId`, returning ids by type. */
-    async function seedStudentRows(studentId: string, author: string): Promise<Partial<Record<RecordType, string>>> {
-      const goal = await db.goal.create({ data: { studentId, level: "daily", content: PROBE_TEXT } });
-      const conversation = await db.conversation.create({
-        data: { studentId, module: "goal", stage: "discovery", summary: "summary" },
-      });
-      const message = await db.message.create({
-        data: { conversationId: conversation.id, studentId, role: "user", content: "hi" },
-      });
-      const mood = await db.moodEntry.create({ data: { studentId, score: 5, source: "chat", context: "x" } });
-      const memory = await db.sageMemory.create({
-        data: {
-          subjectType: "student", subjectId: studentId, kind: "semantic", content: "x",
-          category: "other", sourceType: "conversation", sourceHash: `${studentId}-${suffix}`,
-        },
-      });
-      const note = await db.caseNote.create({ data: { studentId, authorId: author, body: PROBE_TEXT } });
-      const alert = await db.studentAlert.create({
-        data: { studentId, alertKey: `alert-${studentId}-${suffix}`, type: "wellbeing_concern", title: "x", summary: "x" },
-      });
-      return {
-        studentWork: goal.id,
-        studentAccount: studentId,
-        chatList: conversation.id,
-        chatTranscript: message.id,
-        wellbeing: mood.id,
-        sageMemory: memory.id,
-        caseNotes: note.id,
-        followUpQueue: alert.id,
-      };
-    }
-
-    function addStudentResources(rows: Partial<Record<RecordType, string>>, studentId: string, classId: string, regionId: string, author: string) {
-      for (const [type, id] of Object.entries(rows)) {
-        const ownerId = type === "caseNotes" ? author : studentId;
-        fx.resources.set(id, { type, ownerId, classIds: [classId], regionIds: [regionId] });
-      }
-    }
+    const rlsRole = (role: Role) => rlsRoleFor(role);
 
     before(async () => {
-      fx.regionIn = (await db.region.create({ data: { name: `In ${suffix}`, code: `IN-${suffix}` } })).id;
-      fx.regionOut = (await db.region.create({ data: { name: `Out ${suffix}`, code: `OUT-${suffix}` } })).id;
-      fx.classIn = (await db.spokesClass.create({ data: { name: `In ${suffix}`, code: `CIN-${suffix}`, regionId: fx.regionIn } })).id;
-      fx.classOut = (await db.spokesClass.create({ data: { name: `Out ${suffix}`, code: `COUT-${suffix}`, regionId: fx.regionOut } })).id;
-      for (const role of ROLES) fx.users[role] = await createUser(role, role);
-      fx.otherTeacher = await createUser("teacher-out", "teacher");
-      fx.studentOut = await createUser("student-out", "student");
-
-      await db.spokesClassInstructor.createMany({
-        data: [
-          { classId: fx.classIn, instructorId: fx.users.teacher },
-          { classId: fx.classOut, instructorId: fx.otherTeacher },
-        ],
-      });
-      await db.regionCoordinator.create({ data: { regionId: fx.regionIn, coordinatorId: fx.users.coordinator } });
-      const enrollIn = await db.studentClassEnrollment.create({
-        data: { classId: fx.classIn, studentId: fx.users.student, status: "active" },
-      });
-      const enrollOut = await db.studentClassEnrollment.create({
-        data: { classId: fx.classOut, studentId: fx.studentOut, status: "active" },
-      });
-
-      // Case notes are written by the admin, so a teacher's "own notes" scope does not reach them.
-      const author = fx.users.admin;
-      const inRows = await seedStudentRows(fx.users.student, author);
-      const outRows = await seedStudentRows(fx.studentOut, author);
-      addStudentResources(inRows, fx.users.student, fx.classIn, fx.regionIn, author);
-      addStudentResources(outRows, fx.studentOut, fx.classOut, fx.regionOut, author);
-      for (const type of STUDENT_ROW_TYPES) {
-        const inId = inRows[type];
-        const outId = outRows[type];
-        if (inId && outId) fx.rows[type] = [inId, outId];
-      }
-      fx.rows.classRoster = [enrollIn.id, enrollOut.id];
-      fx.resources.set(enrollIn.id, { type: "classRoster", ownerId: fx.users.student, classIds: [fx.classIn], regionIds: [fx.regionIn] });
-      fx.resources.set(enrollOut.id, { type: "classRoster", ownerId: fx.studentOut, classIds: [fx.classOut], regionIds: [fx.regionOut] });
-
-      const period = { periodStart: new Date("2026-07-01T00:00:00Z"), periodEnd: new Date("2027-06-30T00:00:00Z") };
-      const goalIn = await db.grantGoal.create({
-        data: { regionId: fx.regionIn, programType: "spokes", metric: "placements", targetValue: 10, ...period },
-      });
-      const goalOut = await db.grantGoal.create({
-        data: { regionId: fx.regionOut, programType: "spokes", metric: "placements", targetValue: 10, ...period },
-      });
-      fx.rows.grantGoals = [goalIn.id, goalOut.id];
-      fx.resources.set(goalIn.id, { type: "grantGoals", ownerId: null, classIds: [], regionIds: [fx.regionIn] });
-      fx.resources.set(goalOut.id, { type: "grantGoals", ownerId: null, classIds: [], regionIds: [fx.regionOut] });
-
-      const programRow = (type: RecordType, id: string, ownerId: string | null = null, regionIds: string[] = []) => {
-        fx.rows[type] = [id];
-        fx.resources.set(id, { type, ownerId, classIds: [], regionIds });
-      };
-      programRow("staffGuides", (await db.programDocument.create({
-        data: { title: "staff", storageKey: `staff-${suffix}`, category: "ORIENTATION", audience: "TEACHER" },
-      })).id);
-      programRow("studentResources", (await db.programDocument.create({
-        data: { title: "everyone", storageKey: `both-${suffix}`, category: "ORIENTATION", audience: "BOTH" },
-      })).id);
-      programRow("programSetup", (await db.careerEvent.create({
-        data: { title: PROBE_TEXT, startsAt: new Date("2027-01-01T15:00:00Z"), endsAt: new Date("2027-01-01T16:00:00Z") },
-      })).id);
-      programRow("curriculumTemplates", (await db.orientationItem.create({ data: { label: PROBE_TEXT } })).id);
-      programRow("aiSettings", (await db.systemConfig.create({ data: { key: `perm-${suffix}`, value: "x" } })).id);
-      programRow("auditLog", (await db.auditLog.create({
-        data: {
-          actorId: fx.users.admin, actorRole: "admin", action: "permission_table.fixture",
-          targetType: "PermissionTableFixture", targetId: suffix, summary: "fixture",
-        },
-      })).id);
-      programRow("staffInvites", (await db.staffInvite.create({
-        data: {
-          email: `invite-${suffix}@example.test`, role: "teacher", regionId: fx.regionIn,
-          invitedById: fx.users.admin, tokenHash: `hash-${suffix}`,
-          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        },
-      })).id, fx.users.admin, [fx.regionIn]);
+      world = await seedWorld(db, suffix);
+      for (const name of SHAPE_NAMES) rows.set(name, await PROBES[name].seed(db, world, suffix));
     });
 
     after(async () => {
-      const userIds = [...Object.values(fx.users), fx.otherTeacher, fx.studentOut].filter(Boolean);
-      await db.staffInvite.deleteMany({ where: { tokenHash: `hash-${suffix}` } });
-      await db.auditLog.deleteMany({ where: { targetId: suffix } });
-      await db.systemConfig.deleteMany({ where: { key: `perm-${suffix}` } });
-      await db.orientationItem.deleteMany({ where: { id: { in: fx.rows.curriculumTemplates ?? [] } } });
-      await db.careerEvent.deleteMany({ where: { id: { in: fx.rows.programSetup ?? [] } } });
-      await db.programDocument.deleteMany({ where: { storageKey: { in: [`staff-${suffix}`, `both-${suffix}`] } } });
-      await db.grantGoal.deleteMany({ where: { id: { in: fx.rows.grantGoals ?? [] } } });
-      await db.sageMemory.deleteMany({ where: { subjectId: { in: userIds } } });
-      await db.spokesClass.deleteMany({ where: { id: { in: [fx.classIn, fx.classOut] } } });
-      await db.student.deleteMany({ where: { id: { in: userIds } } });
-      await db.region.deleteMany({ where: { id: { in: [fx.regionIn, fx.regionOut] } } });
-      await db.$disconnect();
+      try {
+        if (world) {
+          const userIds = Object.values(world.users);
+          await db.sageMemory.deleteMany({ where: { subjectId: { in: userIds } } });
+          await db.grantGoal.deleteMany({ where: { regionId: { in: [world.regionIn, world.regionOut] } } });
+          await db.employer.deleteMany({ where: { nameKey: `probe-${suffix}` } });
+          await db.programDocument.deleteMany({ where: { storageKey: { in: [`probe-staff-${suffix}`, `probe-both-${suffix}`] } } });
+          for (const name of ["readAllWriteAdmin", "readAllWriteTeacher", "formTemplate"] as const) {
+            const ids = (rows.get(name) ?? []).map((row) => row.id);
+            if (name === "readAllWriteAdmin") await db.orientationItem.deleteMany({ where: { id: { in: ids } } });
+            if (name === "readAllWriteTeacher") await db.careerEvent.deleteMany({ where: { id: { in: ids } } });
+            if (name === "formTemplate") await db.formTemplate.deleteMany({ where: { id: { in: ids } } });
+          }
+          await db.spokesClass.deleteMany({ where: { id: { in: [world.classIn, world.classOut] } } });
+          await db.student.deleteMany({ where: { id: { in: userIds } } });
+          await db.region.deleteMany({ where: { id: { in: [world.regionIn, world.regionOut] } } });
+        }
+      } finally {
+        await db.$disconnect();
+      }
     });
 
-    /** The actor's scope facts, as the fixtures declare them. */
-    function actorFor(role: Role): Actor {
-      const everything = role === "admin" || role === "program_coordinator";
-      return {
-        id: fx.users[role],
-        role,
-        managedClassIds: everything ? [fx.classIn, fx.classOut] : role === "teacher" || role === "coordinator" ? [fx.classIn] : [],
-        managedRegionIds: everything ? [fx.regionIn, fx.regionOut] : role === "coordinator" ? [fx.regionIn] : [],
-      };
-    }
-
-    function expectedIds(role: Role, type: RecordType, action: Action, ids: string[]): string[] {
-      const scope = rlsScopeFor(role, type, action);
-      return ids.filter((id) => {
-        const resource = fx.resources.get(id);
-        if (!resource) throw new Error(`no resource for ${id}`);
-        return scopeAllows(scope, actorFor(role), resource);
-      });
-    }
+    it(`registers ${EXPECTED_CASES} cases, the number the CI step's --min holds`, () => {
+      assert.equal(EXPECTED_CASES, CI_MIN);
+      assert.equal(SHAPE_NAMES.length, Object.keys(RLS_SHAPES).length, "every shape has a probe");
+    });
 
     for (const role of ROLES) {
-      for (const [type, probe] of READ_PROBE_LIST) {
-        it(`${role} reads ${type} as the table and its RLS divergences say`, async () => {
-          const ids = fx.rows[type] ?? [];
-          assert.ok(ids.length > 0, `no fixture rows for ${type}`);
-          const seen = await asRole(role, fx.users[role], (tx) => probe(tx, ids));
-          assert.deepEqual(
-            seen.map((row) => row.id).sort(),
-            expectedIds(role, type, "read", ids).sort(),
-            `rls scope ${rlsScopeFor(role, type, "read")}`,
-          );
+      for (const name of SHAPE_NAMES) {
+        it(`${role} reads ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
+          const w = ready();
+          const actor = actorFor(w, role);
+          const probeRows = rows.get(name) ?? [];
+          assert.ok(probeRows.length > 0, "no fixture rows");
+          const seen = await asRole(db, rlsRole(role), actor.id, (tx) => PROBES[name].read(tx, probeRows.map((row) => row.id)));
+          const expected = probeRows.filter((row) => rlsAllows(rulesFor(name, role).read, actor, row)).map((row) => row.id);
+          assert.deepEqual(seen.map((row) => row.id).sort(), expected.sort());
         });
       }
 
-      for (const [type, probe] of UPDATE_PROBES) {
-        it(`${role} updates ${type} as the table and its RLS divergences say`, async () => {
-          const ids = fx.rows[type] ?? [];
-          const updated: string[] = [];
-          for (const id of ids) {
-            try {
-              const { count } = await asRole(role, fx.users[role], (tx) => probe(tx, id));
-              if (count > 0) updated.push(id);
-            } catch (error) {
-              if (!isRlsRefusal(error)) throw error;
-            }
+      for (const name of UPDATE_SHAPES) {
+        it(`${role} updates ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
+          const w = ready();
+          const actor = actorFor(w, role);
+          const rules = rulesFor(name, role);
+          const update = PROBES[name].update;
+          assert.ok(update, `${name} has no update probe`);
+          for (const row of rows.get(name) ?? []) {
+            const outcome = await attempt(() => asRole(db, rlsRole(role), actor.id, (tx) => update(tx, row.id)));
+            const using = rlsAllows(rules.updateUsing, actor, row);
+            const check = rlsAllows(rules.updateCheck, actor, row);
+            const expected: Outcome = !using ? "skipped" : check ? "done" : "refused";
+            assert.equal(outcome, expected, `row of ${row.resource.shape} ${row.subjectRole || "program"} ${row.id}`);
           }
-          assert.deepEqual(updated.sort(), expectedIds(role, type, "update", ids).sort(), `rls scope ${rlsScopeFor(role, type, "update")}`);
+        });
+      }
+
+      for (const name of CUD_SHAPES) {
+        const subjects: OwnerKey[] = [...new Set<OwnerKey>(["studentIn", "studentOut", ACTOR_KEY[role]])];
+
+        it(`${role} inserts into ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
+          const w = ready();
+          const actor = actorFor(w, role);
+          const insert = PROBES[name].insert;
+          assert.ok(insert, `${name} has no insert probe`);
+          for (const owner of subjects) {
+            const outcome = await attempt(() => asRole(db, rlsRole(role), actor.id, (tx) => insert(tx, w.users[owner], actor.id)));
+            const expected: Outcome = rlsAllows(rulesFor(name, role).create, actor, personRow(w, "new", owner)) ? "done" : "refused";
+            assert.equal(outcome, expected, `about ${owner}`);
+          }
+        });
+
+        it(`${role} deletes from ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
+          const w = ready();
+          const actor = actorFor(w, role);
+          const { seedOne, remove } = PROBES[name];
+          assert.ok(seedOne && remove, `${name} has no delete probe`);
+          for (const owner of subjects) {
+            const fresh = await seedOne(db, w.users[owner], w.users.admin);
+            const outcome = await attempt(() => asRole(db, rlsRole(role), actor.id, (tx) => remove(tx, fresh.id)));
+            const expected: Outcome = rlsAllows(rulesFor(name, role).delete, actor, personRow(w, fresh.id, owner)) ? "done" : "skipped";
+            assert.equal(outcome, expected, `about ${owner}`);
+          }
         });
       }
     }

@@ -1,86 +1,216 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { FINDINGS } from "./findings";
-import { RECORD_LABELS, ROLE_COLUMNS } from "./labels";
-import { renderWhoCanDoWhat } from "./render-doc";
-import { RLS_DIVERGENCES, rlsScopeFor } from "./rls-divergence";
-import { PERMISSION_TABLE, scopeFor } from "./table";
-import { ACTIONS, RECORD_TYPES, ROLES, SCOPES } from "./vocabulary";
+import { FINDINGS, FINDING_IDS } from "./findings";
+import { RECORD_LABELS, ROLE_COLUMNS, ROLE_LABELS } from "./labels";
+import { ADMIN_CLIENT_GROUPS, ADMIN_CLIENT_NOT_CALL_SITES } from "./limits";
+import { REASONS } from "./reasons";
+import { RECORD_SHAPE, RECORD_TABLES, SHAPES, UNCLASSIFIED_MODELS } from "./records";
+import { reachesBeyondSelf, renderWhoCanDoWhat, renderWhyEachRole, summaryCell } from "./render-doc";
+import { disagreements, isOwnRowsOnly, shapeFor } from "./rls-compare";
+import { RLS_SHAPES, type RlsShapeName } from "./rls-model";
+import { EXPLANATIONS, RLS_TABLES } from "./rls-tables";
+import { policySignature, readFinalPolicies } from "./rls-policy-text";
+import { PERMISSION_TABLE, cellFor } from "./table";
+import { ACTIONS, RECORD_TYPES, ROLES, isRecordType, isRole } from "./vocabulary";
+
+const ROOT = process.cwd();
+
+function schemaModels(): string[] {
+  const schema = readFileSync(path.join(ROOT, "prisma", "schema.prisma"), "utf8");
+  return [...schema.matchAll(/^model (\w+) \{/gm)].flatMap((match) => (match[1] ? [match[1]] : []));
+}
+
+function tablesBehindRecordTypes(): Set<string> {
+  return new Set(RECORD_TYPES.flatMap((type): readonly string[] => RECORD_TABLES[type]));
+}
 
 describe("permission table", () => {
-  it("has a known scope for every role, record type and action", () => {
+  it("has a cell for every record type, role and action, and nothing else", () => {
+    assert.deepEqual(Object.keys(PERMISSION_TABLE).sort(), [...RECORD_TYPES].sort());
     for (const type of RECORD_TYPES) {
       assert.deepEqual(Object.keys(PERMISSION_TABLE[type]).sort(), [...ROLES].sort(), type);
       for (const role of ROLES) {
         assert.deepEqual(Object.keys(PERMISSION_TABLE[type][role]).sort(), [...ACTIONS].sort(), `${type} ${role}`);
-        for (const action of ACTIONS) {
-          assert.ok(SCOPES.includes(scopeFor(role, type, action)), `${type} ${role} ${action}`);
-        }
       }
     }
   });
 
-  it("has no extra record types beyond the vocabulary", () => {
-    assert.deepEqual(Object.keys(PERMISSION_TABLE).sort(), [...RECORD_TYPES].sort());
+  it("gives every record type a shape", () => {
+    for (const type of RECORD_TYPES) assert.ok(SHAPES.includes(RECORD_SHAPE[type]), type);
   });
 
-  it("answers the instructor-reads-chat question: previews of their classes, never the whole chat", () => {
-    assert.equal(scopeFor("teacher", "chatList", "read"), "my-classes");
-    assert.equal(scopeFor("teacher", "chatTranscript", "read"), "own");
+  it("answers the instructor-reads-chat question as the code does: yes, through the archive and AI Review", () => {
+    assert.deepEqual(cellFor("teacher", "chatTranscript", "read").map((grant) => grant.kind), ["self", "my-classes"]);
+    assert.deepEqual(cellFor("teacher", "chatTranscript", "export").map((grant) => grant.kind), ["my-classes"]);
   });
 
   it("gives the audit log and AI settings to admins only", () => {
     for (const role of ROLES) {
-      const expected = role === "admin" ? "all" : "none";
-      assert.equal(scopeFor(role, "auditLog", "read"), expected, role);
-      assert.equal(scopeFor(role, "aiSettings", "read"), expected, role);
+      const expected = role === "admin" ? ["all"] : [];
+      assert.deepEqual(cellFor(role, "auditLog", "read").map((grant) => grant.kind), expected, role);
+      assert.deepEqual(cellFor(role, "aiSettings", "read").map((grant) => grant.kind), expected, role);
     }
   });
 });
 
-describe("RLS divergences", () => {
-  it("each names a finding that exists", () => {
-    const ids = new Set(FINDINGS.map((finding) => finding.id));
-    for (const entry of RLS_DIVERGENCES) assert.ok(ids.has(entry.findingId), entry.findingId);
+describe("every table in the schema is classified", () => {
+  it("each model is behind a record type or listed as not classified, with a reason", () => {
+    const behind = tablesBehindRecordTypes();
+    const unclassified = new Set(Object.keys(UNCLASSIFIED_MODELS));
+    const missing = schemaModels().filter((model) => !behind.has(model) && !unclassified.has(model));
+    assert.deepEqual(missing, [], "models nobody has classified");
   });
 
-  it("each differs from the table, so none is stale", () => {
-    for (const entry of RLS_DIVERGENCES) {
-      assert.notEqual(entry.rlsScope, scopeFor(entry.role, entry.recordType, entry.action), JSON.stringify(entry));
-      assert.equal(rlsScopeFor(entry.role, entry.recordType, entry.action), entry.rlsScope);
+  it("no model is both classified and listed as not classified, and every listed model exists", () => {
+    const models = new Set(schemaModels());
+    const behind = tablesBehindRecordTypes();
+    for (const model of Object.keys(UNCLASSIFIED_MODELS)) {
+      assert.ok(models.has(model), `${model} is not in the schema`);
+      assert.equal(behind.has(model), false, `${model} is both classified and not`);
+    }
+  });
+});
+
+describe("RLS model", () => {
+  const policies = readFinalPolicies(ROOT);
+
+  it("covers every table behind a record type", () => {
+    const missing = [...tablesBehindRecordTypes()].filter((table) => !(table in RLS_TABLES));
+    assert.deepEqual(missing, []);
+  });
+
+  it("puts a table in a shape only when its policy text equals the probe table's", () => {
+    for (const [table, entry] of Object.entries(RLS_TABLES)) {
+      if (entry?.status !== "shape") continue;
+      const shape: RlsShapeName = entry.shape;
+      assert.equal(
+        policySignature(policies, table),
+        policySignature(policies, RLS_SHAPES[shape].probe),
+        `${table} does not share ${RLS_SHAPES[shape].probe}'s policies (${shape})`,
+      );
     }
   });
 
-  it("is listed at most once per cell", () => {
-    const keys = RLS_DIVERGENCES.map((entry) => `${entry.role}/${entry.recordType}/${entry.action}`);
-    assert.equal(new Set(keys).size, keys.length);
+  it("finds policies for every probed table", () => {
+    for (const shape of Object.values(RLS_SHAPES)) {
+      assert.notEqual(policySignature(policies, shape.probe), "", shape.probe);
+    }
+  });
+
+  it("explains every place the database and the routes disagree, beyond the actor's own rows", () => {
+    const needed = new Set(
+      disagreements()
+        .filter((entry) => !isOwnRowsOnly(entry))
+        .map((entry) => `${entry.recordType}|${entry.role}`),
+    );
+    const missing = [...needed].filter((key) => !(key in EXPLANATIONS)).sort();
+    assert.deepEqual(missing, [], "disagreements with no explanation");
+    const stale = Object.keys(EXPLANATIONS).filter((key) => !needed.has(key)).sort();
+    assert.deepEqual(stale, [], "explanations with no disagreement");
+  });
+
+  it("explains only with findings that exist", () => {
+    const ids = new Set<string>(FINDING_IDS);
+    for (const [key, findingIds] of Object.entries(EXPLANATIONS)) {
+      for (const id of findingIds ?? []) assert.ok(ids.has(id), `${key}: ${id}`);
+    }
+  });
+
+  it("names a shape for each record type's tables where the table answers by record type", () => {
+    for (const type of RECORD_TYPES) {
+      for (const table of RECORD_TABLES[type]) {
+        const entry = RLS_TABLES[table];
+        if (entry?.status === "by-record-type") assert.ok(shapeFor(type, table), `${type} ${table}`);
+      }
+    }
   });
 });
 
 describe("findings", () => {
-  it("have unique ids", () => {
-    const ids = FINDINGS.map((finding) => finding.id);
-    assert.equal(new Set(ids).size, ids.length);
+  it("cover every id once, in order", () => {
+    assert.deepEqual(FINDINGS.map((finding) => finding.id), [...FINDING_IDS]);
   });
 });
 
-describe("docs/permissions/who-can-do-what.md", () => {
-  const page = readFileSync(path.join(process.cwd(), "docs", "permissions", "who-can-do-what.md"), "utf8");
+describe("the admin client list", () => {
+  function walk(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : [full];
+    });
+  }
 
-  it("matches the typed table (regenerate with scripts/permissions/write-who-can-do-what.ts)", () => {
-    assert.equal(page, renderWhoCanDoWhat());
+  it("names every file under src/ that uses prismaAdmin", () => {
+    const src = path.join(ROOT, "src");
+    const using = walk(src)
+      .filter((file) => !/\.test\.tsx?$|test-db\.ts$|fake-db\.ts$/.test(file))
+      .filter((file) => !file.includes(`${path.sep}permissions${path.sep}`))
+      .filter((file) => readFileSync(file, "utf8").includes("prismaAdmin"))
+      .map((file) => path.relative(src, file).split(path.sep).join("/"));
+    const listed = new Set([...ADMIN_CLIENT_GROUPS.flatMap((group) => group.files), ...ADMIN_CLIENT_NOT_CALL_SITES]);
+    assert.deepEqual(using.filter((file) => !listed.has(file)).sort(), [], "unlisted admin-client files");
+    assert.deepEqual([...listed].filter((file) => !using.includes(file)).sort(), [], "listed files that no longer use it");
+  });
+});
+
+describe("labels and reasons", () => {
+  it("has one page column per role", () => {
+    assert.deepEqual([...ROLE_COLUMNS].sort(), [...ROLES].sort());
+    assert.equal(new Set(ROLE_COLUMNS).size, ROLES.length);
   });
 
-  it("names every record type and every role column", () => {
+  it("gives reasons only for access beyond the role's own records", () => {
+    for (const [role, byType] of Object.entries(REASONS)) {
+      assert.ok(isRole(role), role);
+      for (const type of Object.keys(byType)) {
+        assert.ok(isRecordType(type), type);
+        assert.ok(reachesBeyondSelf(role, type), `${role} ${type} has a reason but no such access`);
+      }
+    }
+  });
+
+  it("never shows a staff role as Own on the summary table", () => {
+    for (const role of ROLES.filter((name) => name !== "student")) {
+      for (const type of RECORD_TYPES) assert.equal(/\bOwn\b/.test(summaryCell(role, type)), false, `${role} ${type}`);
+    }
+  });
+});
+
+describe("generated pages", () => {
+  const read = (name: string) => readFileSync(path.join(ROOT, "docs", "permissions", name), "utf8");
+  const pages: Array<[string, () => string]> = [
+    ["who-can-do-what.md", renderWhoCanDoWhat],
+    ["why-each-role-needs-access.md", renderWhyEachRole],
+  ];
+
+  for (const [name, render] of pages) {
+    it(`${name} matches the data (regenerate with scripts/permissions/write-who-can-do-what.ts)`, () => {
+      assert.equal(read(name), render());
+    });
+
+    it(`${name} uses no em dashes and no code names`, () => {
+      const page = read(name);
+      assert.equal(page.includes("—"), false);
+      // Record types that are plain English words ("employers", "appointments") may appear as words.
+      for (const type of RECORD_TYPES.filter((name) => /[A-Z]/.test(name))) {
+        assert.equal(new RegExp(`\\b${type}\\b`).test(page), false, type);
+      }
+      assert.equal(/program_coordinator|my-classes|my-region|`/.test(page), false);
+    });
+  }
+
+  it("names every record type and role on the owner's page", () => {
+    const page = read("who-can-do-what.md");
     for (const type of RECORD_TYPES) assert.ok(page.includes(RECORD_LABELS[type]), type);
-    assert.equal(ROLE_COLUMNS.length, ROLES.length);
+    for (const role of ROLES) assert.ok(page.includes(ROLE_LABELS[role]), role);
   });
 
-  it("uses no em dashes and no code names", () => {
-    assert.equal(page.includes("—"), false);
-    for (const type of RECORD_TYPES) assert.equal(page.includes(type), false, type);
-    assert.equal(/program_coordinator|my-classes|my-region|`/.test(page), false);
+  it("leads the surprises with the chat finding", () => {
+    const page = read("who-can-do-what.md");
+    const section = page.slice(page.indexOf("## Things the code does today"));
+    assert.ok(section.split("\n").find((line) => line.startsWith("- "))?.includes("whole of a student's chats"));
   });
 });
+
