@@ -117,10 +117,23 @@ body {
 }
 .vq ::selection { background: rgba(0, 123, 175, 0.25); }
 .vq[data-w="1280"] { width: 1280px; display: grid; grid-template-columns: 304px minmax(0, 1fr); align-items: start; }
-/* Mock marker, not design: a thin line 800 px down the frame, the bottom of a laptop screen. */
-.vq[data-w="1280"] { background-image: linear-gradient(to bottom, transparent 799px, var(--fold) 799px, var(--fold) 801px, transparent 801px); }
-.vq { --fold: rgba(0, 64, 113, 0.55); }
-.vq[data-theme="dark"] { --fold: rgba(255, 255, 255, 0.5); }
+/* Mock marker, not design: a dashed line 800 px down the overview, the bottom of a laptop screen. */
+.vq { position: relative; --fold: rgba(0, 64, 113, 0.6); }
+.vq[data-theme="dark"] { --fold: rgba(255, 255, 255, 0.55); }
+.vq[data-w="1280"][data-view="overview"] {
+  background-image: repeating-linear-gradient(to right, var(--fold) 0 10px, transparent 10px 16px);
+  background-size: 100% 2px;
+  background-position: 0 799px;
+  background-repeat: no-repeat;
+}
+.vq[data-w="1280"][data-view="overview"]::after {
+  content: "800 px";
+  position: absolute;
+  top: 780px;
+  right: 8px;
+  font: 600 13px/1 ui-sans-serif, system-ui, sans-serif;
+  color: var(--ink-strong);
+}
 .vq[data-w="375"] { width: 375px; display: flex; flex-direction: column; }
 .vq a { color: inherit; }
 .vq a:focus-visible, .vq button:focus-visible, .vq select:focus-visible, .vq [tabindex="-1"]:focus-visible {
@@ -179,6 +192,27 @@ body {
 .avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.9); }
 
 /* Shell: the phone bottom bar */
+.phonetop { display: none; }
+.vq[data-w="375"] .phonetop {
+  position: sticky;
+  top: 12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 8px 0;
+  padding: 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface-base);
+  box-shadow: var(--shadow-card);
+}
+.pt-brand { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.pt-brand .brand-mark { width: 36px; height: 36px; border-radius: 12px; background: var(--surface-interactive); color: var(--ink-strong); }
+.pt-brand b { display: block; font-family: "DM Serif Display", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 20px; line-height: 1.1; }
+.pt-brand small { display: block; font-size: 13px; color: var(--ink-muted); }
+.pt-bell { display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink-strong); }
+.pt-out { display: inline-flex; align-items: center; justify-content: center; width: 80px; min-height: 44px; border: 1px solid var(--border); border-radius: 16px; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
 .phonebar { display: none; }
 .vq[data-w="375"] .phonebar {
   position: sticky;
@@ -190,6 +224,7 @@ body {
   border-top: 1px solid var(--border);
   background: var(--surface-base);
 }
+.vq[data-flat="true"] .phonetop, .vq[data-flat="true"] .phonebar { position: static; }
 .pb { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 56px; min-height: 48px; justify-content: flex-end; color: var(--ink-muted); font-size: 13px; font-weight: 500; text-decoration: none; }
 .pb.active { color: var(--success-text); }
 .pb-sage { display: grid; place-items: center; width: 44px; height: 44px; margin-top: -16px; border-radius: 50%; background: var(--accent-green); color: var(--on-accent); box-shadow: 0 4px 12px rgba(0, 19, 63, 0.3); }
@@ -239,8 +274,14 @@ body {
 .tab[aria-current="page"] { color: var(--ink-strong); font-weight: 600; border-bottom-color: var(--tab-current); }
 
 /* Layer 1: the numbers */
-.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.vq[data-w="375"] .grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ov { display: grid; gap: 16px; }
+.ov-row { display: grid; gap: 16px; align-items: stretch; }
+.ov-top { grid-template-columns: 1.35fr 0.9fr 1.15fr; }
+.ov-bottom { grid-template-columns: 1.2fr 1.2fr 1fr; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack .grp:last-child { flex: 1; }
+.vq[data-w="375"] .ov, .vq[data-w="375"] .stack { gap: 12px; }
+.vq[data-w="375"] .ov-row { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .grp {
   padding: 4px 6px 6px;
   border: 1px solid var(--border);
@@ -248,17 +289,18 @@ body {
   background: var(--surface-raised);
   box-shadow: var(--shadow-card);
 }
-.grp.wide { grid-column: span 2; }
-.vq[data-w="375"] .grp.wide { grid-column: auto; }
 .grp h2 { margin: 10px 10px 6px; font-size: 17px; font-weight: 600; line-height: 1.3; }
 .gnote { font-size: 15px; font-weight: 400; color: var(--ink-muted); }
 .grp ul { list-style: none; margin: 0; padding: 0; }
 .grp li + li { border-top: 1px solid var(--border); }
+/* A number row: label on the left, the number in an outlined pill with an arrow on the right.
+   The pill is the at-rest sign that the row opens a list. Top-aligned, so the pill sits
+   level with the label's first line when a label wraps. */
 .num {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 16px;
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
   min-height: 44px;
   padding: 6px 10px;
   border-radius: 8px;
@@ -267,29 +309,49 @@ body {
   line-height: 1.35;
   text-decoration: none;
 }
+.num .lbl { padding-top: 6px; }
+.go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 64px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink-strong);
+}
+.go b { font-size: 22px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums lining-nums; }
 a.num:hover { background: var(--surface-interactive); }
 a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
-.num b { font-size: 24px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums lining-nums; }
-.num .chev { color: var(--ink-muted); }
-.num.zero b { color: var(--ink-muted); font-weight: 500; }
+a.num:hover .go { background: var(--surface-interactive); border-color: var(--ink-strong); }
+.num.zero .go b { color: var(--ink-muted); font-weight: 500; }
 .num small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-muted); }
 .num.norec { grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: 8px; padding-bottom: 8px; }
+.num.norec .lbl { padding-top: 0; }
 .num .nr { font-size: 15px; font-weight: 600; color: var(--ink-muted); }
 .num.norec small { margin-top: 0; }
 .num.act strong { font-weight: 600; }
 .num.act small { padding-left: 18px; }
 .dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--accent-gold); vertical-align: 1px; }
 .num.safety-num {
-  grid-template-columns: 24px minmax(0, 1fr) auto 16px;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   margin: 2px 0 4px;
   padding: 12px;
   background: var(--danger-fill);
   color: var(--danger-on);
 }
+.num.safety-num svg:first-child { margin-top: 4px; }
+.num.safety-num .lbl { padding-top: 0; }
+.num.safety-num .go { margin-top: 5px; background: transparent; border-color: rgba(255, 255, 255, 0.8); color: var(--danger-on); }
 .num.safety-num:hover { background: var(--danger-fill); box-shadow: inset 0 0 0 999px rgba(0, 19, 63, 0.18); }
+.num.safety-num:hover .go { background: rgba(255, 255, 255, 0.12); border-color: #ffffff; }
 .num.safety-num small { color: var(--danger-on); font-size: 15px; }
 .num.safety-num strong { font-weight: 600; }
 .grp li:has(.safety-num) + li { border-top: 0; }
+.kind { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
 
 /* Layer 2: the list */
 .panel { padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-card); }
@@ -395,6 +457,7 @@ a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
       <span>Width:</span>
       <button type="button" data-set="w:1280">Laptop, 1280 px</button>
       <button type="button" data-set="w:375">Phone, 375 px</button>
+      <button type="button" data-set="w:375-full">Phone, whole page</button>
     </div>
   </div>
 </div>
@@ -426,6 +489,12 @@ a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
         </div>
       </aside>
 
+      <div class="phonetop" aria-label="Phone top bar">
+        <span class="pt-brand"><span class="brand-mark" data-icon="mountain"></span><span><b>VisionQuest</b><small>Portal</small></span></span>
+        <span class="pt-bell" data-icon="bell"></span>
+        <span class="pt-out">Log out</span>
+      </div>
+
       <main class="main" id="main"></main>
 
       <nav class="phonebar" aria-label="Main navigation, phone">
@@ -442,27 +511,30 @@ a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
   <h2>What changed from today's page</h2>
   <ul>
     <li>The page opens on your class in numbers. Today it opens on a long list of every student, one by one.</li>
-    <li>Every number is a link. Click one to see exactly which students it counts, then click a name to open that student.</li>
+    <li>Every number is a link. Click one to see exactly which students it counts, then click a name to open that student. A number that is 0 still opens its list, which says plainly that nobody is on it.</li>
     <li>The welcome banner and the three big link boxes are gone. The menu already has those links, and its first item now reads Home.</li>
     <li>A safety concern comes first and is the only thing in red. When there is none, the line is simply not there.</li>
     <li>Other alerts are split into Needs follow-up and Reminders, so a late task never looks like an emergency.</li>
     <li>The whole overview fits on one laptop screen. Today's page is about 23 laptop screens long.</li>
   </ul>
 
+  <h2>How a number shows it opens a list</h2>
+  <p>Each number sits in a small outlined pill with an arrow, at the right end of its line. The outline and arrow are the usual signs of something you can press, and they show before you point at anything. The labels stay plain text, so the page reads as a list of facts with a door at the end of each line, not a wall of buttons. Pointing at a line shades it and underlines its label.</p>
+
   <h2>Choices for you</h2>
   <ol>
-    <li>Should Needs you come first, ahead of Class?
-      <span class="pick">My pick: yes, first and twice as wide. It holds the things that ask you to act, and the safety concern sits at its top, so it is the first thing you see.</span></li>
-    <li>Should the safety concern sit inside Needs you, or in its own strip above all the groups?
-      <span class="pick">My pick: inside Needs you, as its first line. The approved sketch had a separate strip. Inside the group it is still first and still red, and the page has one fewer band to scroll past.</span></li>
+    <li>Should Needs you come first and widest, with the safety concern as its first line?
+      <span class="pick">My pick: yes. It holds the things that ask you to act. The approved sketch had the safety concern in its own strip above everything; inside Needs you it is still first and still red, with one fewer band to scroll past.</span></li>
     <li>Should a student with several alerts count once, under their most serious one?
       <span class="pick">My pick: yes. One student is one person to check on, and then Needs follow-up and Reminders never count the same student twice.</span></li>
     <li>Should the certification and application numbers count items or students?
       <span class="pick">My pick: items. 15 certifications earned in this class is clearer than 11 students with a certification, and the list shows one line per certification. Ready-to-Work and hires count students.</span></li>
+    <li>What should the plan's "Waiting for your verification" be?
+      <span class="pick">My pick: the total of everything waiting on you, renamed "Waiting on you", with one line per item saying what kind it is (orientation approval, certification, goal to check, form to review). The plan's version counted students who also appear under Orientation and Certifications, so the same student showed up two or three times. The other answers: keep the plan's separate number as it was, or drop it and rely on the Orientation and Certifications numbers.</span></li>
+    <li>Should Orientation add "Not started"?
+      <span class="pick">My pick: yes. With it, the four Orientation numbers add up to Enrolled, so nobody is missing from the group. The other answer is the plan's three numbers, which leave out students who have not begun.</span></li>
     <li>Should Orientation's "Waiting for your approval" look like something to act on, even though it sits outside Needs you?
-      <span class="pick">My pick: yes, with the same gold dot as Needs follow-up and a line saying they are locked out until you approve. Approval blocks the student, so it is the next thing to do after a safety concern. Other waiting numbers stay plain so the dots keep their meaning.</span></li>
-    <li>Should a number that is 0 still open its list?
-      <span class="pick">My pick: yes. Every number works the same way, and the empty list says plainly that nobody is on it.</span></li>
+      <span class="pick">My pick: yes, with the same gold dot as Needs follow-up and a line saying they are locked out until you approve. Approval blocks the student, so it is the next thing to do after a safety concern. Other numbers stay plain so the dots keep their meaning.</span></li>
   </ol>
   <p><strong>On a phone</strong>, the groups stack in one column in the same order as on a laptop, Needs you first. The six tabs scroll sideways, and each student row stacks its name, reason and last sign-in. Laptops are where instructors do this work, so the phone only has to work, not match.</p>
 
@@ -470,20 +542,16 @@ a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
   <ul>
     <li>The real student page. Clicking a name opens a simple stand-in, because that page exists today and is not being redesigned.</li>
     <li>Closing a safety concern as "Checked, not a concern", and the monthly report of those closes. Both are part of the alert work, not this page.</li>
-    <li>The menu, the Sage button and notifications. They are drawn but do not work.</li>
+    <li>The menu, the Sage button, notifications and Log out. They are drawn but do not work.</li>
     <li>The "All my classes" choice in the class switcher, and any class beyond the two shown here.</li>
     <li>Loading, error and slow-network states.</li>
     <li>VisionQuest's own fonts. The mock uses them if your computer has them, and a similar built-in font if not.</li>
   </ul>
 
-  <h2>Where I think the plan could be better</h2>
-  <p>The mock shows the plan exactly as approved. These are my notes on it.</p>
-  <ol>
-    <li>Waiting for your verification overlaps two other numbers: Orientation waiting for your approval and Certifications waiting for your review. In this class the same student is counted in two places. I would either drop it or say plainly that it is the total of those two.</li>
-    <li>The three Orientation numbers do not add up to Enrolled, because a student who has not started is not counted anywhere. In this class that is one student. I would add Not started.</li>
-    <li>Signed copies missing has nothing to count until the scan-and-file work (FS12) is built, so it reads Not recorded. It should wait for that work or leave the page until then.</li>
-    <li>The plan does not say whether certifications and applications count items or students. The rule that each number equals its list needs that settled before the build.</li>
-  </ol>
+  <h2>Where the plan still needs work</h2>
+  <ul>
+    <li>Signed copies missing has nothing to count until the scan-and-file work (FS12) is built, so it reads Not recorded. The build should show it that way until FS12 lands, or leave it off the page until then.</li>
+  </ul>
 </section>
 
 <script>
@@ -494,11 +562,12 @@ a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
  *            "no-safety"  the same class with no safety concern
  *            "new-class"  a brand-new class with almost nothing recorded
  *   theme:   "light" | "dark"
- *   width:   "desktop" (1280 px) | "phone" (375 px)
+ *   width:   "desktop" (1280 px) | "phone" (375 px, bars stick to the screen as in the app)
+ *            | "phone-full" (375 px, whole page with the bars drawn in place, for a still image)
  *   view:    "overview" | "list" | "student"
  *   tab:     for list and student: "roster" | "followup" | "paperwork" | "certs" | "outcomes"
  *   filter:  optional, for list and student. Roster: "week", "gone14", "oProgress", "oWaiting",
- *            "oApproved", "appts". Follow-up: "safety", "followup", "reminder", "verify".
+ *            "oNone", "oApproved", "appts". Follow-up: "safety", "followup", "reminder", "waiting".
  *            Paperwork: "sentBack", "ecp". Certs: "earned", "certWait", "rtw". Outcomes: "apps", "hires".
  *            A filter sets its own tab, so tab can be left out when filter is given.
  *   student: for student: "s01" to "s18" (new class: "h01" to "h06"). Pick one who is on the list.
@@ -525,12 +594,13 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     octagon: '<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="M12 7.5V13M12 16.5v0.01"/>',
     dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
-    mountain: '<path d="M2.5 19 9.5 7l4 6.5 2.5-3.5 5.5 9z"/>'
+    mountain: '<path d="M2.5 19 9.5 7l4 6.5 2.5-3.5 5.5 9z"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>'
   };
   function svg(name, size) {
     return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + ICONS[name] + "</svg>";
   }
-  var STATIC_ICON_SIZE = { mountain: 24, house: 20, buildings: 20, books: 20, handshake: 20, gear: 20, warn: 20, chat: 22, user: 20, dots: 22 };
+  var STATIC_ICON_SIZE = { bell: 22, mountain: 24, house: 20, buildings: 20, books: 20, handshake: 20, gear: 20, warn: 20, chat: 22, user: 20, dots: 22 };
   Array.prototype.forEach.call(document.querySelectorAll("[data-icon]"), function (el) {
     var name = el.getAttribute("data-icon");
     el.innerHTML = svg(name, STATIC_ICON_SIZE[name] || 20);
@@ -578,6 +648,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
       apps: [{ e: "Mountain State Logistics", day: 19 }], hire: { e: "Mountain State Logistics", day: 8 },
       appt: { t: "1:00 PM", k: "First month on the job" } },
     { id: "s09", name: "Ines Prescott", d: 4, o: "approved", oDay: 29, ecp: true, xp: 450,
+      formReview: [{ n: "Photo release", day: 4 }],
       certs: [{ n: "IC3 Digital Literacy", st: "earned", day: 12 }, { n: "Microsoft Word", st: "waiting", day: 2 }],
       apps: [{ e: "Greenbrier Clinic", day: 4 }] },
     { id: "s10", name: "Jasper Kowalczyk", d: 22, o: "progress", steps: 3, xp: 60 },
@@ -585,10 +656,13 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
       certs: [{ n: "Customer Service", st: "earned", day: 30 }, { n: "Microsoft Excel", st: "earned", day: 14 }],
       apps: [{ e: "Harbor Credit Union", day: 10 }, { e: "Kanawha Dental Group", day: 5 }],
       reminders: ["'Cover letter draft' was due on Nov 26."] },
-    { id: "s12", name: "Lucas Ferreira", d: 5, o: "waiting", oDay: 3, xp: 120, sentBack: "Student agreement" },
+    { id: "s12", name: "Lucas Ferreira", d: 5, o: "waiting", oDay: 3, xp: 120, sentBack: "Student agreement",
+      formReview: [{ n: "Photo release", day: 5 }] },
     { id: "s13", name: "Marisol Quint", d: 0, o: "approved", oDay: 33, ecp: true, xp: 330, mood: true,
+      goalWait: [{ n: "Apply to two clinic jobs this month", day: 5 }],
       certs: [{ n: "Microsoft Word", st: "earned", day: 18 }] },
-    { id: "s14", name: "Nolan Pettigrew", d: 15, o: "approved", oDay: 41, xp: 240 },
+    { id: "s14", name: "Nolan Pettigrew", d: 15, o: "approved", oDay: 41, xp: 240,
+      goalWait: [{ n: "Earn the OSHA 10 card", day: 9 }] },
     { id: "s15", name: "Opal Whitcomb", d: 2, o: "progress", steps: 7, xp: 150,
       reminders: ["Orientation steps still open: Photo release, Student agreement."] },
     { id: "s16", name: "Pearl Haddox", d: 6, o: "none", xp: 40, reminders: ["Has not started orientation."] },
@@ -623,6 +697,8 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     s.certs.forEach(function (c) {
       if (c.st === "waiting") a.push({ lvl: 2, text: "Check the " + c.n + " certification the student marked done." });
     });
+    if (s.goalWait.length) a.push({ lvl: 2, text: "A goal Sage suggested is waiting for you to check it." });
+    if (s.formReview.length) a.push({ lvl: 2, text: "Forms are waiting for your review." });
     s.reminders.forEach(function (t) { a.push({ lvl: 1, text: t }); });
     return a.sort(function (x, y) { return (y.lvl - x.lvl) || ((y.first ? 1 : 0) - (x.first ? 1 : 0)); });
   }
@@ -630,7 +706,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     var cls = d === "c" ? CLASSES.hillcrest : CLASSES.riverside;
     var byId = {};
     var students = cls.students.map(function (raw) {
-      var s = Object.assign({ certs: [], apps: [], reminders: [], hire: null, appt: null, sentBack: null, ecp: false, rtw: false }, raw);
+      var s = Object.assign({ certs: [], apps: [], reminders: [], goalWait: [], formReview: [], hire: null, appt: null, sentBack: null, ecp: false, rtw: false }, raw);
       s.alerts = alertsFor(s, d === "a");
       s.top = s.alerts.length ? s.alerts[0].lvl : 0;
       byId[s.id] = s;
@@ -642,7 +718,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
   /* ---------- Lists. Each overview number is the length of one of these. ---------- */
   var U = {
     student: ["student", "students"], cert: ["certification", "certifications"],
-    app: ["application", "applications"], appt: ["appointment", "appointments"]
+    app: ["application", "applications"], appt: ["appointment", "appointments"], item: ["item", "items"]
   };
   function row(s, why, extra) {
     return Object.assign({ sid: s.id, name: s.name, why: why, meta: seen(s.d) }, extra || {});
@@ -714,15 +790,20 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     reminder: { label: "Reminders", tab: "followup", unit: U.student, rows: function (D) {
       return where(D, function (s) { return s.top === 1; }).sort(byLevel).map(alertRow);
     } },
-    verify: { label: "Waiting for your verification", tab: "followup", unit: U.student, rows: function (D) {
-      return where(D, function (s) {
-        return s.o === "waiting" || s.certs.some(function (c) { return c.st === "waiting"; });
-      }).map(function (s) {
-        var parts = [];
-        if (s.o === "waiting") parts.push("Orientation steps marked done on " + day(s.oDay));
-        s.certs.forEach(function (c) { if (c.st === "waiting") parts.push(c.n + " certification marked done on " + day(c.day)); });
-        return row(s, parts.join(". "));
+    waiting: { label: "Waiting on you", tab: "followup", unit: U.item, rows: function (D) {
+      var out = [];
+      D.students.forEach(function (s) {
+        if (s.o === "waiting") out.push(row(s, "Finished every orientation step on " + day(s.oDay), { kind: "Orientation approval", age: s.oDay }));
+        s.certs.forEach(function (c) {
+          if (c.st === "waiting") out.push(row(s, c.n + ", marked done " + day(c.day), { kind: "Certification", age: c.day }));
+        });
+        s.goalWait.forEach(function (g) { out.push(row(s, "\u201c" + g.n + "\u201d, suggested " + day(g.day), { kind: "Goal to check", age: g.day })); });
+        s.formReview.forEach(function (fm) { out.push(row(s, fm.n + ", turned in " + day(fm.day), { kind: "Form to review", age: fm.day })); });
       });
+      return out.sort(function (a, b) { return b.age - a.age; });
+    } },
+    oNone: { label: "Not started", full: "Orientation not started", tab: "roster", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.o === "none"; }).map(function (s) { return row(s, "Has not started orientation"); });
     } },
     oProgress: { label: "In progress", full: "Orientation in progress", tab: "roster", unit: U.student, rows: function (D) {
       return where(D, function (s) { return s.o === "progress"; }).map(function (s) { return row(s, s.steps + " of 9 orientation steps done"); });
@@ -735,7 +816,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
       return where(D, function (s) { return s.o === "approved"; }).map(function (s) { return row(s, "Approved on " + day(s.oDay)); });
     } },
     copies: { label: "Signed copies missing", tab: "paperwork", unit: U.student, notRecorded: true,
-      note: "VisionQuest has no record of this yet.", rows: function () { return null; } },
+      note: "A number will show here once signed copies can be filed in VisionQuest.", rows: function () { return null; } },
     sentBack: { label: "Forms sent back", tab: "paperwork", unit: U.student, rows: function (D) {
       return where(D, function (s) { return !!s.sentBack; }).map(function (s) { return row(s, "Sent back: " + s.sentBack + " form"); });
     } },
@@ -759,9 +840,9 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
   };
 
   var GROUPS = [
-    { id: "needs", title: "Needs you", wide: true, items: ["safety", "followup", "reminder", "verify"] },
+    { id: "needs", title: "Needs you", items: ["safety", "followup", "reminder", "waiting"] },
     { id: "class", title: "Class", items: ["enrolled", "week", "gone14"] },
-    { id: "orient", title: "Orientation", items: ["oProgress", "oWaiting", "oApproved"] },
+    { id: "orient", title: "Orientation", items: ["oNone", "oProgress", "oWaiting", "oApproved"] },
     { id: "paper", title: "Paperwork", items: ["copies", "sentBack", "ecp"] },
     { id: "learn", title: "Learning", items: ["earned", "certWait", "rtw"] },
     { id: "out", title: "Outcomes", items: ["apps", "hires"] },
@@ -792,7 +873,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     var I = INITIAL || {};
     p.set("d", { "no-safety": "b", "new-class": "c" }[I.state] || "a");
     p.set("t", I.theme === "dark" ? "dark" : "light");
-    p.set("w", I.width === "phone" ? "375" : "1280");
+    p.set("w", { phone: "375", "phone-full": "375-full" }[I.width] || "1280");
     if (I.view === "list" || I.view === "student") {
       if (I.tab) p.set("tab", I.tab);
       if (I.filter) p.set("f", I.filter);
@@ -804,7 +885,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     var p = location.hash.length > 1 ? new URLSearchParams(location.hash.slice(1)) : initialParams();
     var d = p.get("d"); if (["a", "b", "c"].indexOf(d) < 0) d = "a";
     var t = p.get("t") === "dark" ? "dark" : "light";
-    var w = p.get("w") === "375" ? "375" : "1280";
+    var w = ["375", "375-full"].indexOf(p.get("w")) >= 0 ? p.get("w") : "1280";
     var tab = p.get("tab"); if (!has(BASE, tab)) tab = null;
     var f = p.get("f"); if (!has(F, f) || F[f].opensTab || F[f].notRecorded) f = null;
     if (f) tab = F[f].tab;
@@ -840,28 +921,35 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
       if (n === 0) return "";
       return '<li><a class="num safety-num" href="' + link({ tab: f.tab, f: id }) + '">' + svg("octagon", 24) +
         '<span class="lbl"><strong>' + (n === 1 ? "Safety concern" : "Safety concerns") + "</strong><small>" +
-        (n === 1 ? "Check on this student now." : "Check on these students now.") + "</small></span><b>" + n + "</b>" +
-        svg("chevR", 16) + "</a></li>";
+        (n === 1 ? "Check on this student now." : "Check on these students now.") + '</small></span><span class="go"><b>' + n + "</b>" +
+        svg("chevR", 16) + "</span></a></li>";
     }
     var href = f.opensTab ? link({ tab: f.tab }) : link({ tab: f.tab, f: id });
     var act = n > 0 && f.act;
     var dot = id === "followup" || act ? '<span class="dot" aria-hidden="true"></span>' : "";
     var lbl = act ? "<strong>" + esc(f.label) + "</strong><small>" + esc(f.act) + "</small>" : esc(f.label);
     return '<li><a class="num' + (n === 0 ? " zero" : "") + (act ? " act" : "") + '" href="' + href + '"><span class="lbl">' + dot + lbl +
-      "</span><b>" + n + '</b><span class="chev">' + svg("chevR", 16) + "</span></a></li>";
+      '</span><span class="go"><b>' + n + "</b>" + svg("chevR", 16) + "</span></a></li>";
   }
 
+  function groupHtml(D, id) {
+    var g = GROUPS.filter(function (x) { return x.id === id; })[0];
+    return '<section class="grp" aria-labelledby="g-' + g.id + '"><h2 id="g-' + g.id + '">' + g.title +
+      (g.note ? ' <span class="gnote">' + g.note + "</span>" : "") + "</h2><ul>" +
+      g.items.map(function (n) { return numCell(n, D); }).join("") + "</ul></section>";
+  }
+  /* Two rows in the plan's order: Needs you (widest), Class, Orientation; then Paperwork, Learning,
+     and Outcomes stacked over Today. A phone stacks all seven in the same order. */
   function viewOverview(D) {
-    return '<div class="grid">' + GROUPS.map(function (g) {
-      return '<section class="grp' + (g.wide ? " wide" : "") + '" aria-labelledby="g-' + g.id + '"><h2 id="g-' + g.id + '">' +
-        g.title + (g.note ? ' <span class="gnote">' + g.note + "</span>" : "") + "</h2><ul>" + g.items.map(function (id) { return numCell(id, D); }).join("") + "</ul></section>";
-    }).join("") + "</div>";
+    return '<div class="ov"><div class="ov-row ov-top">' + groupHtml(D, "needs") + groupHtml(D, "class") + groupHtml(D, "orient") +
+      '</div><div class="ov-row ov-bottom">' + groupHtml(D, "paper") + groupHtml(D, "learn") +
+      '<div class="stack">' + groupHtml(D, "out") + groupHtml(D, "today") + "</div></div></div>";
   }
 
   function rowsHtml(rows, tab, fid, showLevel) {
     return '<ul class="rows">' + rows.map(function (r) {
       return '<li><a class="row" href="' + link({ tab: tab, f: fid, s: r.sid }) + '"><span class="c-name">' + esc(r.name) +
-        '</span><span class="c-why">' + (showLevel ? marker(r.lvl) : "") + "<span>" + esc(r.why) +
+        '</span><span class="c-why">' + (showLevel ? marker(r.lvl) : "") + (r.kind ? '<span class="kind">' + esc(r.kind) + "</span>" : "") + "<span>" + esc(r.why) +
         '</span></span><span class="c-meta"><span class="sr">Last signed in: </span>' + esc(r.meta) +
         '</span><span class="chev">' + svg("chevR", 16) + "</span></a></li>";
     }).join("") + "</ul>";
@@ -894,7 +982,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
           rowHead(null) + rowsHtml(part, tab, null, false);
       });
     } else {
-      html += rowHead(fid) + rowsHtml(L.rows, tab, fid, tab === "followup");
+      html += rowHead(fid) + rowsHtml(L.rows, tab, fid, tab === "followup" && fid !== "waiting");
     }
     return html + "</section>";
   }
@@ -913,7 +1001,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
       svg("chevL", 18) + "Back to " + esc(L.title) + " (" + L.rows.length + ')</a><div class="shead"><h2 id="student-title" tabindex="-1">' +
       esc(s.name) + "</h2></div>" +
       (r ? '<div class="reason"><span class="rl">Why they were on this list</span><p>' + (tab === "followup" && r.lvl ? marker(r.lvl) + " " : "") +
-        esc(r.why) + "</p></div>" : "") +
+        (r.kind ? esc(r.kind) + ": " : "") + esc(r.why) + "</p></div>" : "") +
       '<dl class="facts"><dt>Last signed in</dt><dd>' + esc(seen(s.d)) + "</dd><dt>Orientation</dt><dd>" + esc(orientationText(s)) +
       "</dd><dt>Education and Career Plan</dt><dd>" + (s.ecp ? "On file" : "Not on file") + "</dd><dt>Certifications</dt><dd>" +
       earned + " earned, " + waiting + " waiting for your review</dd><dt>Open alerts</dt><dd>" + alerts + "</dd></dl>" +
@@ -960,7 +1048,9 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
     if (ST.s && (!ST.tab || !D.byId[ST.s])) ST.s = null;
 
     frame.setAttribute("data-theme", ST.t);
-    frame.setAttribute("data-w", ST.w);
+    frame.setAttribute("data-w", ST.w === "1280" ? "1280" : "375");
+    frame.setAttribute("data-flat", String(ST.w === "375-full"));
+    frame.setAttribute("data-view", ST.s ? "student" : ST.tab ? "list" : "overview");
     document.getElementById("nav-home").setAttribute("href", link({}));
     document.getElementById("pb-home").setAttribute("href", link({}));
     Array.prototype.forEach.call(document.querySelectorAll("[data-set]"), function (b) {
@@ -987,9 +1077,9 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
 
   function measure() {
     var top = frame.getBoundingClientRect().top;
-    var h = Math.round(main.offsetHeight + (ST.w === "375" ? frame.querySelector(".phonebar").offsetHeight : 0));
+    var h = Math.round(ST.w === "1280" ? main.offsetHeight : frame.offsetHeight);
     var controls = frame.querySelectorAll("a[href], button, select").length;
-    var width = ST.w === "1280" ? "1280 px wide" : "375 px wide";
+    var width = ST.w === "1280" ? "1280 px wide" : "375 px wide (phone)";
     var groups = frame.querySelectorAll(".grp");
     var head = (groups.length ? "Overview" : "This view") + ", measured in this browser: " + h + " px tall at " + width + ", " + controls + " controls.";
     var sub = "";
@@ -1001,7 +1091,7 @@ var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overvi
       sub += ST.w === "1280" ? (bottom <= 800 ? ", above the 800 px line, so a 1280 by 800 laptop shows them all without scrolling." :
         ", below the 800 px line, so a 1280 by 800 laptop must scroll to see them all.") : ".";
     }
-    if (ST.w === "1280") sub += (sub ? " " : "") + "The thin line across the frame marks 800 px. It is a mock marker, not part of the design.";
+    if (ST.w === "1280" && groups.length) sub += " The dashed line marked 800 px is a mock marker, not part of the design.";
     var m = document.getElementById("measure");
     m.innerHTML = esc(head) + (sub ? "<span>" + esc(sub) + "</span>" : "");
   }
