@@ -166,7 +166,10 @@ export async function runDailyBriefing(
   if (!student || !student.isActive || student.role !== "student") return;
   // FS14: no briefing while orientation waits on an instructor (FS10). The
   // cron leaves such a student out; this covers a job queued by any other path.
-  if (!student.orientationApprovedAt) return;
+  if (!student.orientationApprovedAt) {
+    logger.debug("briefing: orientation not approved, skipping", { student: studentLogKey(studentId) });
+    return;
+  }
 
   const panelDate = utcPanelDate();
   const existing = await prismaAdmin.sagePanel.findUnique({
