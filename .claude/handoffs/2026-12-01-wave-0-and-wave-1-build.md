@@ -1,6 +1,6 @@
 # Wave 0 and wave 1 build: 2026-12-01
 
-This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Britt approved the plan and asked for it to be built by subagents on Opus 5.5, with the orchestrator briefing, checking and shipping but not building. Wave 0 was built and partly merged. Wave 1 was built and reviewed on local branches and is not pushed. Five pieces of wave 2 are running. The plan's Progress table is the record for every task; this file says where to look and what is waiting.
+This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Britt approved the plan and asked for it to be built by subagents on Opus 5.5, with the orchestrator briefing, checking and shipping but not building. Wave 0 was built and partly merged. Wave 1 was built and reviewed on local branches and is not pushed. Five pieces of wave 2 that needed none of Britt's answers were then built and reviewed the same way. The plan's Progress table is the record for every task; this file says where to look and what is waiting.
 
 ## Where the work is
 
@@ -11,7 +11,10 @@ This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Brit
 | All of wave 1 | Local branch `fs14/scheduled-messages-skip-locked`, head `72cfb6c5` | 186 commits on top of `c6048f7e`. It holds FS1, FS2, FS4, FS5, FS6, FS7, FS10, FS14, SH2, SH3 and the menu tests. Not pushed. |
 | Wave 1 without the orientation lock | Local branch `wave1/integration-2026-12-01`, head `22a46112` | Everything above except FS10 and FS14. Not pushed. |
 | The orientation lock alone | Local branch `fs10/orientation-approval`, head `0e75b33c` | FS10 on top of the integration branch. Not pushed. |
-| Wave 2, running | Local branches `fs8/empty-goals-one-field`, `fs13/sage-goal-needs-confirmation`, `rh1/permission-table`, `sh1/student-home-mock`, `ih1/instructor-home-mock` | Started at the end of this session. No result read yet. |
+| FS8, the empty Goals page | Local branch `fs8/empty-goals-one-field`, head `0da1548f` (on the wave 1 integration head) | Through review. Its browser test has never run. |
+| FS13, Sage goals need confirmation | Local branch `fs13/sage-goal-needs-confirmation`, head `a7e12869` (on the wave 1 integration head) | Through review. |
+| RH1, the permissions table | Local branch `rh1/permission-table`, head `9d8eb9d5` (on `c6048f7e`, apart from wave 1) | Built and reviewed by reading. Its database test (295 cases) has never run. Held off GitHub: see item 16. |
+| The two home-screen mocks | Local branches `sh1/student-home-mock` (`4c0c1f6c`) and `ih1/instructor-home-mock` (`296f8f32`), one HTML file each under `docs/mocks/` | Rendered and looked at. Waiting for Britt's yes. Images are in `/Users/brittlegg/.t3/userdata/attachments/`. |
 
 `c6048f7e` is `main` plus the open test-infrastructure pull requests. Every wave 1 branch starts there.
 
@@ -63,7 +66,7 @@ One cleanup for Britt's terminal: `pkill -f "bridge.mjs 55433"` stops a leftover
 
 ## Next for the orchestrator
 
-1. Read each of the five wave 2 results from its branch, not from the builder's summary. Review per the plan's row: FS8 code and UX; FS13 code and security audit; RH1 code, the security specialist and the database reviewer. Render the two mocks, send back what is wrong, then show them to Britt.
-2. RH1 changes no behaviour and starts from `c6048f7e`, so after its reviews say ship it can go up as its own pull request. FS8 and FS13 sit on the wave 1 stack and stay local.
+1. Nothing is running. Every wave 2 task not already built waits on Britt: SH1 and IH1 on the mocks, IH2b on the alert table, IH2c on a yes, FS11 and FS12 on the orientation lock's table, FS9 and SH4 on SH1.
+2. RH1 changes no behaviour and starts from `c6048f7e`, so it can go up as its own pull request once Britt answers item 16. Its first CI run must show the step "Run permission table RLS agreement test" ending in 295 passing tests. FS8 and FS13 sit on the wave 1 stack and stay local with it. When FS8 meets the orientation lock, the day-one benchmark's tap count returns to 14 and its note needs one edit.
 3. When Britt answers, push wave 1 in the order the plan gives, each with a merge commit, and let CI prove what the sandbox could not.
 4. Older follow-ups: close #306 once #310 merges; reconcile #305's OW3 step with #315; rename `INSTRUCTOR_GOAL_REVIEW`.
