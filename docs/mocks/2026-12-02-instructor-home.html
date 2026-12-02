@@ -1,0 +1,1031 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instructor Home Mock</title>
+<style>
+/* ---------- Mock page (outside the design) ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: #d1d3d4;
+  color: #00133f;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.ctl {
+  margin: 16px auto;
+  max-width: 1280px;
+  padding: 12px 16px;
+  border: 1px dashed #60636b;
+  border-radius: 12px;
+  background: #ffffff;
+}
+.ctl-title { margin: 0 0 8px; font-weight: 600; }
+.ctl-rows { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+.ctl-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ctl-group > span { color: #60636b; margin-right: 4px; }
+.ctl button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #60636b;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #00133f;
+  font: inherit;
+  cursor: pointer;
+}
+.ctl button[aria-pressed="true"] { background: #004071; border-color: #004071; color: #ffffff; font-weight: 600; }
+.ctl button:focus-visible { outline: 2px solid #004071; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(211, 178, 87, 0.55); }
+.measure { max-width: 1280px; margin: 0 auto 8px; padding: 0 4px; font-size: 17px; font-weight: 600; color: #00133f; }
+.measure span { display: block; font-size: 15px; font-weight: 400; color: #004071; }
+.stage { display: flex; justify-content: center; align-items: flex-start; }
+.notes {
+  max-width: 760px;
+  margin: 16px auto 48px;
+  padding: 24px 28px;
+  background: #ffffff;
+  border-radius: 12px;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.notes h2 { font-family: "DM Serif Display", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 28px; line-height: 1.2; margin: 32px 0 8px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul, .notes ol { padding-left: 22px; margin: 0; }
+.notes li { margin: 6px 0; }
+.notes .pick { display: block; color: #60636b; }
+
+/* ---------- The design: tokens from src/app/globals.css ---------- */
+.vq {
+  --surface-base: #edf3f7;
+  --surface-raised: #ffffff;
+  --surface-interactive: rgba(0, 64, 113, 0.08);
+  --ink-strong: #004071;
+  --ink-muted: #60636b;
+  --border: #d1d3d4;
+  --border-strong: rgba(0, 64, 113, 0.16);
+  --border-control: #60636b;
+  --accent-green: #1e7a2e;
+  --on-accent: #ffffff;
+  --danger-fill: #a7253f;
+  --danger-on: #ffffff;
+  --accent-gold: #ad8806;
+  --info-soft: rgba(0, 123, 175, 0.1);
+  --info-text: #004071;
+  --info-border: #007baf;
+  --success-text: #1e7a2e;
+  --focus-outline: #004071;
+  --focus-ring: rgba(211, 178, 87, 0.55);
+  --tab-current: #1e7a2e;
+  --shadow-card: 0 4px 15px rgba(0, 64, 113, 0.08);
+  color-scheme: light;
+}
+.vq[data-theme="dark"] {
+  --surface-base: #00133f;
+  --surface-raised: #004071;
+  --surface-interactive: rgba(255, 255, 255, 0.08);
+  --ink-strong: #ffffff;
+  --ink-muted: rgba(255, 255, 255, 0.75);
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-control: rgba(255, 255, 255, 0.6);
+  --accent-green: #1e7a2e;
+  --on-accent: #ffffff;
+  --danger-fill: #a7253f;
+  --danger-on: #ffffff;
+  --accent-gold: #d3b257;
+  --info-soft: rgba(0, 123, 175, 0.3);
+  --info-text: #ffffff;
+  --info-border: #007baf;
+  --success-text: #ffffff;
+  --focus-outline: #d3b257;
+  --focus-ring: rgba(211, 178, 87, 0);
+  --tab-current: #d3b257;
+  --shadow-card: 0 4px 15px rgba(0, 19, 63, 0.6);
+  color-scheme: dark;
+}
+.vq {
+  flex: none;
+  background: var(--surface-base);
+  color: var(--ink-strong);
+  font-family: Outfit, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+  box-shadow: 0 8px 32px rgba(0, 19, 63, 0.18);
+}
+.vq ::selection { background: rgba(0, 123, 175, 0.25); }
+.vq[data-w="1280"] { width: 1280px; display: grid; grid-template-columns: 304px minmax(0, 1fr); align-items: start; }
+/* Mock marker, not design: a thin line 800 px down the frame, the bottom of a laptop screen. */
+.vq[data-w="1280"] { background-image: linear-gradient(to bottom, transparent 799px, var(--fold) 799px, var(--fold) 801px, transparent 801px); }
+.vq { --fold: rgba(0, 64, 113, 0.55); }
+.vq[data-theme="dark"] { --fold: rgba(255, 255, 255, 0.5); }
+.vq[data-w="375"] { width: 375px; display: flex; flex-direction: column; }
+.vq a { color: inherit; }
+.vq a:focus-visible, .vq button:focus-visible, .vq select:focus-visible, .vq [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--focus-ring);
+}
+.vq [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.vq svg { flex: none; display: block; }
+
+/* Shell: the desktop menu column, drawn from NavBar.tsx */
+.side { padding: 16px 0 16px 16px; align-self: stretch; }
+.vq[data-w="375"] .side { display: none; }
+.side-in {
+  position: sticky;
+  top: 16px;
+  width: 272px;
+  height: 768px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(180deg, rgba(0, 19, 63, 0.96), rgba(0, 19, 63, 0.94) 34%, rgba(0, 64, 113, 0.92));
+  color: #ffffff;
+  box-shadow: 0 30px 90px rgba(0, 19, 63, 0.28);
+}
+.brand { display: flex; gap: 12px; align-items: center; padding: 24px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.brand-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: rgba(255, 255, 255, 0.1); color: #d3b257; }
+.brand b { display: block; font-family: "DM Serif Display", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 22px; line-height: 1.2; }
+.brand small { display: block; font-size: 13px; color: rgba(255, 255, 255, 0.75); }
+.side-nav { flex: 1; padding: 16px; }
+.side-nav ul { list-style: none; margin: 0; padding: 0; }
+.nl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: 4px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.nl .ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
+.nl.active { background: #1e7a2e; color: #ffffff; box-shadow: 0 10px 24px rgba(0, 19, 63, 0.35); }
+.nl.active .ic { background: rgba(255, 255, 255, 0.16); }
+.vq .side a:focus-visible { outline-color: #d3b257; box-shadow: none; }
+.side-foot { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.side-foot div { flex: 1; min-width: 0; }
+.side-foot b { display: block; font-size: 15px; font-weight: 600; }
+.side-foot small { display: block; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
+.avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.9); }
+
+/* Shell: the phone bottom bar */
+.phonebar { display: none; }
+.vq[data-w="375"] .phonebar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-end;
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-base);
+}
+.pb { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 56px; min-height: 48px; justify-content: flex-end; color: var(--ink-muted); font-size: 13px; font-weight: 500; text-decoration: none; }
+.pb.active { color: var(--success-text); }
+.pb-sage { display: grid; place-items: center; width: 44px; height: 44px; margin-top: -16px; border-radius: 50%; background: var(--accent-green); color: var(--on-accent); box-shadow: 0 4px 12px rgba(0, 19, 63, 0.3); }
+
+/* Page */
+.main { min-width: 0; padding: 24px 24px 80px; }
+.vq[data-w="375"] .main { padding: 8px 16px 24px; flex: 1; }
+.trail ol { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 0; padding: 0; font-size: 15px; }
+.trail li { display: flex; align-items: center; gap: 4px; color: var(--ink-muted); }
+.trail a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-strong); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.trail a:hover { text-decoration-thickness: 2px; }
+.trail [aria-current] { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-strong); font-weight: 600; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 4px 0 16px; }
+.head h1 { margin: 0; font-family: "DM Serif Display", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 34px; line-height: 1.15; letter-spacing: -0.01em; }
+.switch { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--ink-muted); }
+.switch select {
+  min-height: 44px;
+  min-width: 240px;
+  padding: 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--ink-strong);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+}
+.vq[data-w="375"] .switch { width: 100%; }
+.vq[data-w="375"] .switch select { flex: 1; min-width: 0; }
+.tabs { margin: 0 0 20px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs ul { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+  color: var(--ink-muted);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tab:hover { color: var(--ink-strong); background: var(--surface-interactive); }
+.tab[aria-current="page"] { color: var(--ink-strong); font-weight: 600; border-bottom-color: var(--tab-current); }
+
+/* Layer 1: the numbers */
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.vq[data-w="375"] .grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.grp {
+  padding: 4px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+.grp.wide { grid-column: span 2; }
+.vq[data-w="375"] .grp.wide { grid-column: auto; }
+.grp h2 { margin: 10px 10px 6px; font-size: 17px; font-weight: 600; line-height: 1.3; }
+.gnote { font-size: 15px; font-weight: 400; color: var(--ink-muted); }
+.grp ul { list-style: none; margin: 0; padding: 0; }
+.grp li + li { border-top: 1px solid var(--border); }
+.num {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  text-decoration: none;
+}
+a.num:hover { background: var(--surface-interactive); }
+a.num:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
+.num b { font-size: 24px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums lining-nums; }
+.num .chev { color: var(--ink-muted); }
+.num.zero b { color: var(--ink-muted); font-weight: 500; }
+.num small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-muted); }
+.num.norec { grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: 8px; padding-bottom: 8px; }
+.num .nr { font-size: 15px; font-weight: 600; color: var(--ink-muted); }
+.num.norec small { margin-top: 0; }
+.num.act strong { font-weight: 600; }
+.num.act small { padding-left: 18px; }
+.dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--accent-gold); vertical-align: 1px; }
+.num.safety-num {
+  grid-template-columns: 24px minmax(0, 1fr) auto 16px;
+  margin: 2px 0 4px;
+  padding: 12px;
+  background: var(--danger-fill);
+  color: var(--danger-on);
+}
+.num.safety-num:hover { background: var(--danger-fill); box-shadow: inset 0 0 0 999px rgba(0, 19, 63, 0.18); }
+.num.safety-num small { color: var(--danger-on); font-size: 15px; }
+.num.safety-num strong { font-weight: 600; }
+.grp li:has(.safety-num) + li { border-top: 0; }
+
+/* Layer 2: the list */
+.panel { padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-card); }
+.vq[data-w="375"] .panel { padding: 16px; }
+.lhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 12px; }
+.lhead h2, .shead h2 { margin: 0; font-family: "DM Serif Display", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 28px; line-height: 1.2; }
+.count { margin: 2px 0 0; font-size: 15px; color: var(--ink-muted); }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px 0 16px;
+  border: 1px solid var(--info-border);
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--info-text);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.chip-x { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
+.chip:hover .chip-x { background: var(--surface-interactive); }
+.xp { margin: 0 0 12px; font-size: 15px; color: var(--ink-muted); }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rowhead, .row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) minmax(120px, 0.8fr) 16px;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 12px;
+}
+.rowhead { padding-top: 4px; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.row { min-height: 56px; border-top: 1px solid var(--border); color: inherit; font-size: 15px; text-decoration: none; }
+.row:hover { background: var(--surface-interactive); }
+.row:hover .c-name { text-decoration: underline; text-underline-offset: 3px; }
+.c-name { font-weight: 600; }
+.c-why { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.c-meta { color: var(--ink-muted); }
+.row .chev { color: var(--ink-muted); }
+.vq[data-w="375"] .rowhead { display: none; }
+.vq[data-w="375"] .row { grid-template-columns: minmax(0, 1fr) 16px; gap: 4px 12px; }
+.vq[data-w="375"] .row .c-name, .vq[data-w="375"] .row .c-why, .vq[data-w="375"] .row .c-meta { grid-column: 1; }
+.vq[data-w="375"] .row .chev { grid-column: 2; grid-row: 1 / span 3; }
+.vq[data-w="375"] .row .c-meta { font-size: 13px; }
+.lvl { margin: 20px 0 4px; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.lvl:first-of-type { margin-top: 4px; }
+.mk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.mk-s { padding: 2px 10px 2px 6px; border-radius: 999px; background: var(--danger-fill); color: var(--danger-on); }
+.mk-f .dot { margin-right: 2px; vertical-align: 0; }
+.mk-r { color: var(--ink-muted); }
+.empty { margin: 8px 0 0; padding: 20px; border: 1px dashed var(--border-control); border-radius: 12px; font-size: 15px; }
+.empty a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Layer 3: the student stand-in */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  color: var(--ink-strong);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.back:hover { background: var(--surface-interactive); }
+.shead h2 { font-size: 34px; }
+.reason { margin: 16px 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-base); font-size: 15px; }
+.reason p { margin: 4px 0 0; }
+.reason .rl { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 0; font-size: 15px; }
+.facts dt { color: var(--ink-muted); }
+.facts dd { margin: 0; }
+.facts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.vq[data-w="375"] .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.vq[data-w="375"] .facts dd { margin-bottom: 10px; }
+.standin { margin: 20px 0 0; font-size: 13px; color: var(--ink-muted); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="ctl" role="region" aria-label="Mock controls">
+  <p class="ctl-title">Mock controls. These are not part of the design.</p>
+  <div class="ctl-rows">
+    <div class="ctl-group" role="group" aria-label="Class state">
+      <span>Class:</span>
+      <button type="button" data-set="d:a">Normal day, one safety concern</button>
+      <button type="button" data-set="d:b">Same class, no safety concern</button>
+      <button type="button" data-set="d:c">Brand-new class</button>
+    </div>
+    <div class="ctl-group" role="group" aria-label="Theme">
+      <span>Theme:</span>
+      <button type="button" data-set="t:light">Light</button>
+      <button type="button" data-set="t:dark">Dark</button>
+    </div>
+    <div class="ctl-group" role="group" aria-label="Screen width">
+      <span>Width:</span>
+      <button type="button" data-set="w:1280">Laptop, 1280 px</button>
+      <button type="button" data-set="w:375">Phone, 375 px</button>
+    </div>
+  </div>
+</div>
+
+<p class="measure" id="measure"></p>
+<div class="stage">
+    <div class="vq" id="frame" data-theme="light" data-w="1280">
+      <aside class="side" aria-label="Menu">
+        <div class="side-in">
+          <div class="brand">
+            <span class="brand-mark" data-icon="mountain"></span>
+            <span><b>VisionQuest</b><small>SPOKES Program Portal</small></span>
+          </div>
+          <nav class="side-nav" aria-label="Main navigation">
+            <ul>
+              <li><a class="nl active" id="nav-home" href="#" aria-current="page"><span class="ic" data-icon="house"></span>Home</a></li>
+              <li><span class="nl"><span class="ic" data-icon="buildings"></span>Classes</span></li>
+              <li><span class="nl"><span class="ic" data-icon="books"></span>Library</span></li>
+              <li><span class="nl"><span class="ic" data-icon="handshake"></span>Connect</span></li>
+              <li><span class="nl"><span class="ic" data-icon="gear"></span>Program Setup</span></li>
+              <li><span class="nl"><span class="ic" data-icon="warn"></span>AI Review</span></li>
+              <li><span class="nl"><span class="ic" data-icon="chat"></span>Sage</span></li>
+            </ul>
+          </nav>
+          <div class="side-foot">
+            <div><b>Terry Holloway</b><small>Teacher</small></div>
+            <span class="avatar" data-icon="user"></span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main" id="main"></main>
+
+      <nav class="phonebar" aria-label="Main navigation, phone">
+        <a class="pb active" id="pb-home" href="#" aria-current="page"><span data-icon="house"></span>Home</a>
+        <span class="pb"><span data-icon="buildings"></span>Classes</span>
+        <span class="pb"><span class="pb-sage" data-icon="chat"></span>Sage</span>
+        <span class="pb"><span data-icon="books"></span>Library</span>
+        <span class="pb"><span data-icon="dots"></span>More</span>
+      </nav>
+    </div>
+</div>
+
+<section class="notes" aria-label="Notes for the program owner">
+  <h2>What changed from today's page</h2>
+  <ul>
+    <li>The page opens on your class in numbers. Today it opens on a long list of every student, one by one.</li>
+    <li>Every number is a link. Click one to see exactly which students it counts, then click a name to open that student.</li>
+    <li>The welcome banner and the three big link boxes are gone. The menu already has those links, and its first item now reads Home.</li>
+    <li>A safety concern comes first and is the only thing in red. When there is none, the line is simply not there.</li>
+    <li>Other alerts are split into Needs follow-up and Reminders, so a late task never looks like an emergency.</li>
+    <li>The whole overview fits on one laptop screen. Today's page is about 23 laptop screens long.</li>
+  </ul>
+
+  <h2>Choices for you</h2>
+  <ol>
+    <li>Should Needs you come first, ahead of Class?
+      <span class="pick">My pick: yes, first and twice as wide. It holds the things that ask you to act, and the safety concern sits at its top, so it is the first thing you see.</span></li>
+    <li>Should the safety concern sit inside Needs you, or in its own strip above all the groups?
+      <span class="pick">My pick: inside Needs you, as its first line. The approved sketch had a separate strip. Inside the group it is still first and still red, and the page has one fewer band to scroll past.</span></li>
+    <li>Should a student with several alerts count once, under their most serious one?
+      <span class="pick">My pick: yes. One student is one person to check on, and then Needs follow-up and Reminders never count the same student twice.</span></li>
+    <li>Should the certification and application numbers count items or students?
+      <span class="pick">My pick: items. 15 certifications earned in this class is clearer than 11 students with a certification, and the list shows one line per certification. Ready-to-Work and hires count students.</span></li>
+    <li>Should Orientation's "Waiting for your approval" look like something to act on, even though it sits outside Needs you?
+      <span class="pick">My pick: yes, with the same gold dot as Needs follow-up and a line saying they are locked out until you approve. Approval blocks the student, so it is the next thing to do after a safety concern. Other waiting numbers stay plain so the dots keep their meaning.</span></li>
+    <li>Should a number that is 0 still open its list?
+      <span class="pick">My pick: yes. Every number works the same way, and the empty list says plainly that nobody is on it.</span></li>
+  </ol>
+  <p><strong>On a phone</strong>, the groups stack in one column in the same order as on a laptop, Needs you first. The six tabs scroll sideways, and each student row stacks its name, reason and last sign-in. Laptops are where instructors do this work, so the phone only has to work, not match.</p>
+
+  <h2>What this mock does not show</h2>
+  <ul>
+    <li>The real student page. Clicking a name opens a simple stand-in, because that page exists today and is not being redesigned.</li>
+    <li>Closing a safety concern as "Checked, not a concern", and the monthly report of those closes. Both are part of the alert work, not this page.</li>
+    <li>The menu, the Sage button and notifications. They are drawn but do not work.</li>
+    <li>The "All my classes" choice in the class switcher, and any class beyond the two shown here.</li>
+    <li>Loading, error and slow-network states.</li>
+    <li>VisionQuest's own fonts. The mock uses them if your computer has them, and a similar built-in font if not.</li>
+  </ul>
+
+  <h2>Where I think the plan could be better</h2>
+  <p>The mock shows the plan exactly as approved. These are my notes on it.</p>
+  <ol>
+    <li>Waiting for your verification overlaps two other numbers: Orientation waiting for your approval and Certifications waiting for your review. In this class the same student is counted in two places. I would either drop it or say plainly that it is the total of those two.</li>
+    <li>The three Orientation numbers do not add up to Enrolled, because a student who has not started is not counted anywhere. In this class that is one student. I would add Not started.</li>
+    <li>Signed copies missing has nothing to count until the scan-and-file work (FS12) is built, so it reads Not recorded. It should wait for that work or leave the page until then.</li>
+    <li>The plan does not say whether certifications and applications count items or students. The rule that each number equals its list needs that settled before the build.</li>
+  </ol>
+</section>
+
+<script>
+/*
+ * Starting view. Applies only when the address has no hash; after that the hash
+ * drives the view, so Back and reload work. Edit this one object to start elsewhere.
+ *   state:   "safety"     a normal day with one safety concern
+ *            "no-safety"  the same class with no safety concern
+ *            "new-class"  a brand-new class with almost nothing recorded
+ *   theme:   "light" | "dark"
+ *   width:   "desktop" (1280 px) | "phone" (375 px)
+ *   view:    "overview" | "list" | "student"
+ *   tab:     for list and student: "roster" | "followup" | "paperwork" | "certs" | "outcomes"
+ *   filter:  optional, for list and student. Roster: "week", "gone14", "oProgress", "oWaiting",
+ *            "oApproved", "appts". Follow-up: "safety", "followup", "reminder", "verify".
+ *            Paperwork: "sentBack", "ecp". Certs: "earned", "certWait", "rtw". Outcomes: "apps", "hires".
+ *            A filter sets its own tab, so tab can be left out when filter is given.
+ *   student: for student: "s01" to "s18" (new class: "h01" to "h06"). Pick one who is on the list.
+ * Example, the student behind Needs follow-up:
+ *   { state: "safety", theme: "light", width: "desktop", view: "student", filter: "followup", student: "s13" }
+ */
+var INITIAL = { state: "safety", theme: "light", width: "desktop", view: "overview", tab: null, filter: null, student: null };
+
+(function () {
+  "use strict";
+
+  /* ---------- Icons (inline SVG, one stroke weight) ---------- */
+  var ICONS = {
+    house: '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+    buildings: '<path d="M3 21h18M5 21V5.5L13 3v18M13 9h6v12M8.5 8h1M8.5 12h1M8.5 16h1M16 13h0.5M16 17h0.5"/>',
+    books: '<path d="M4 4h4v16H4zM8 4h4v16H8zM13.5 5.3l3.9-1 3.6 14.4-3.9 1z"/>',
+    handshake: '<path d="M2 12 6 8l4 1.5L13 8l4 1 5 3"/><path d="M6 8v6l5 5 2-1M13 8l-3 3a1.6 1.6 0 0 0 2.3 2.3L14 12l4 4-2 2"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+    warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V13M12 16.5v0.01"/>',
+    chat: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.5-1.2A9 9 0 1 0 12 3z"/>',
+    chevR: '<path d="m9 6 6 6-6 6"/>',
+    chevL: '<path d="m15 6-6 6 6 6"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    octagon: '<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="M12 7.5V13M12 16.5v0.01"/>',
+    dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    mountain: '<path d="M2.5 19 9.5 7l4 6.5 2.5-3.5 5.5 9z"/>'
+  };
+  function svg(name, size) {
+    return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + ICONS[name] + "</svg>";
+  }
+  var STATIC_ICON_SIZE = { mountain: 24, house: 20, buildings: 20, books: 20, handshake: 20, gear: 20, warn: 20, chat: 22, user: 20, dots: 22 };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-icon]"), function (el) {
+    var name = el.getAttribute("data-icon");
+    el.innerHTML = svg(name, STATIC_ICON_SIZE[name] || 20);
+  });
+
+  /* ---------- Dates: the mock's today is Tuesday, December 1, 2026 ---------- */
+  var TODAY = Date.UTC(2026, 11, 1);
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function day(n) {
+    var d = new Date(TODAY - n * 86400000);
+    return MON[d.getUTCMonth()] + " " + d.getUTCDate();
+  }
+  function seen(d) {
+    if (d === null) return "Never signed in";
+    if (d === 0) return "Today";
+    if (d === 1) return "Yesterday";
+    return d + " days ago";
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  /* ---------- One invented data set per class. Every name is made up. ---------- */
+  var RIVERSIDE = [
+    { id: "s01", name: "Annika Sorrel", d: 0, o: "approved", oDay: 30, ecp: true, xp: 520,
+      certs: [{ n: "Microsoft Word", st: "earned", day: 21 }, { n: "Customer Service", st: "earned", day: 11 }],
+      apps: [{ e: "Harbor Credit Union", day: 7 }], appt: { t: "10:30 AM", k: "Job search check-in" } },
+    { id: "s02", name: "Brandon Teague", d: 1, o: "approved", oDay: 44, ecp: true, rtw: true, xp: 610,
+      certs: [{ n: "OSHA 10", st: "earned", day: 32 }],
+      apps: [{ e: "Tri-County Freight", day: 13 }, { e: "Valley Hardware", day: 6 }], hire: { e: "Valley Hardware", day: 2 } },
+    { id: "s03", name: "Corinne Lindqvist", d: 0, o: "approved", oDay: 26, ecp: true, xp: 380,
+      certs: [{ n: "Microsoft Excel", st: "earned", day: 9 }, { n: "Food Handler", st: "waiting", day: 3 }] },
+    { id: "s04", name: "Darnell Oyelaran", d: 19, o: "approved", oDay: 40, xp: 210,
+      certs: [{ n: "Customer Service", st: "earned", day: 25 }],
+      reminders: ["'Mock interview worksheet' was due on Nov 20."] },
+    { id: "s05", name: "Elise Marchetti", d: 2, o: "progress", steps: 5, xp: 140,
+      reminders: ["Orientation not done after 9 days."] },
+    { id: "s06", name: "Felix Brannigan", d: 3, o: "waiting", oDay: 4, xp: 160 },
+    { id: "s07", name: "Gloria Nwosu", d: 0, o: "approved", oDay: 35, ecp: true, xp: 300, safety: true,
+      sentBack: "Release of information", certs: [{ n: "Microsoft Word", st: "earned", day: 15 }] },
+    { id: "s08", name: "Hector Villanueva", d: 1, o: "approved", oDay: 50, ecp: true, rtw: true, xp: 690,
+      certs: [{ n: "OSHA 10", st: "earned", day: 38 }, { n: "Forklift Safety", st: "earned", day: 24 }],
+      apps: [{ e: "Mountain State Logistics", day: 19 }], hire: { e: "Mountain State Logistics", day: 8 },
+      appt: { t: "1:00 PM", k: "First month on the job" } },
+    { id: "s09", name: "Ines Prescott", d: 4, o: "approved", oDay: 29, ecp: true, xp: 450,
+      certs: [{ n: "IC3 Digital Literacy", st: "earned", day: 12 }, { n: "Microsoft Word", st: "waiting", day: 2 }],
+      apps: [{ e: "Greenbrier Clinic", day: 4 }] },
+    { id: "s10", name: "Jasper Kowalczyk", d: 22, o: "progress", steps: 3, xp: 60 },
+    { id: "s11", name: "Kendra Delacourt", d: 1, o: "approved", oDay: 47, ecp: true, rtw: true, xp: 580,
+      certs: [{ n: "Customer Service", st: "earned", day: 30 }, { n: "Microsoft Excel", st: "earned", day: 14 }],
+      apps: [{ e: "Harbor Credit Union", day: 10 }, { e: "Kanawha Dental Group", day: 5 }],
+      reminders: ["'Cover letter draft' was due on Nov 26."] },
+    { id: "s12", name: "Lucas Ferreira", d: 5, o: "waiting", oDay: 3, xp: 120, sentBack: "Student agreement" },
+    { id: "s13", name: "Marisol Quint", d: 0, o: "approved", oDay: 33, ecp: true, xp: 330, mood: true,
+      certs: [{ n: "Microsoft Word", st: "earned", day: 18 }] },
+    { id: "s14", name: "Nolan Pettigrew", d: 15, o: "approved", oDay: 41, xp: 240 },
+    { id: "s15", name: "Opal Whitcomb", d: 2, o: "progress", steps: 7, xp: 150,
+      reminders: ["Orientation steps still open: Photo release, Student agreement."] },
+    { id: "s16", name: "Pearl Haddox", d: 6, o: "none", xp: 40, reminders: ["Has not started orientation."] },
+    { id: "s17", name: "Quentin Rourke", d: 1, o: "approved", oDay: 45, ecp: true, rtw: true, xp: 640,
+      certs: [{ n: "OSHA 10", st: "earned", day: 27 }, { n: "Customer Service", st: "earned", day: 16 }],
+      apps: [{ e: "Tri-County Freight", day: 9 }], appt: { t: "11:15 AM", k: "Mock interview" } },
+    { id: "s18", name: "Rhea Sandoval", d: 3, o: "approved", oDay: 22, ecp: true, xp: 360,
+      certs: [{ n: "IC3 Digital Literacy", st: "earned", day: 6 }], reminders: ["No monthly goal yet."] }
+  ];
+  var HILLCREST = [
+    { id: "h01", name: "Silas Underwood", d: 0, o: "progress", steps: 2, xp: 30, appt: { t: "5:30 PM", k: "First meeting" } },
+    { id: "h02", name: "Tamsin Ocampo", d: 1, o: "progress", steps: 1, xp: 20 },
+    { id: "h03", name: "Ulrich Banda", d: 0, o: "progress", steps: 3, xp: 40, appt: { t: "6:15 PM", k: "First meeting" } },
+    { id: "h04", name: "Vera Lomax", d: 1, o: "progress", steps: 1, xp: 20 },
+    { id: "h05", name: "Wendell Ibarra", d: null, o: "none", xp: 0 },
+    { id: "h06", name: "Yolanda Feist", d: 1, o: "none", xp: 10 }
+  ];
+  var CLASSES = {
+    riverside: { name: "Riverside Morning", students: RIVERSIDE },
+    hillcrest: { name: "Hillcrest Evening", students: HILLCREST }
+  };
+
+  /* Alert levels from IH2. 3 = Safety concern, 2 = Needs follow-up, 1 = Reminder. */
+  var LEVEL_NAME = { 3: "Safety concern", 2: "Needs follow-up", 1: "Reminder" };
+  function alertsFor(s, withSafety) {
+    var a = [];
+    if (s.safety && withSafety) a.push({ lvl: 3, text: "Safety concern raised today. Check on this student now." });
+    if (s.mood) a.push({ lvl: 2, first: true, text: "Said they feel really low today. Check in with them soon." });
+    if (s.d !== null && s.d >= 14) a.push({ lvl: 2, text: "Has not signed in for " + s.d + " days." });
+    if (s.sentBack) a.push({ lvl: 2, text: "Forms sent back. Check the student fixed them." });
+    if (s.o === "waiting") a.push({ lvl: 2, text: "Check the orientation steps the student marked done." });
+    s.certs.forEach(function (c) {
+      if (c.st === "waiting") a.push({ lvl: 2, text: "Check the " + c.n + " certification the student marked done." });
+    });
+    s.reminders.forEach(function (t) { a.push({ lvl: 1, text: t }); });
+    return a.sort(function (x, y) { return (y.lvl - x.lvl) || ((y.first ? 1 : 0) - (x.first ? 1 : 0)); });
+  }
+  function getData(d) {
+    var cls = d === "c" ? CLASSES.hillcrest : CLASSES.riverside;
+    var byId = {};
+    var students = cls.students.map(function (raw) {
+      var s = Object.assign({ certs: [], apps: [], reminders: [], hire: null, appt: null, sentBack: null, ecp: false, rtw: false }, raw);
+      s.alerts = alertsFor(s, d === "a");
+      s.top = s.alerts.length ? s.alerts[0].lvl : 0;
+      byId[s.id] = s;
+      return s;
+    });
+    return { key: d === "c" ? "hillcrest" : "riverside", name: cls.name, students: students, byId: byId };
+  }
+
+  /* ---------- Lists. Each overview number is the length of one of these. ---------- */
+  var U = {
+    student: ["student", "students"], cert: ["certification", "certifications"],
+    app: ["application", "applications"], appt: ["appointment", "appointments"]
+  };
+  function row(s, why, extra) {
+    return Object.assign({ sid: s.id, name: s.name, why: why, meta: seen(s.d) }, extra || {});
+  }
+  function where(D, test) { return D.students.filter(test); }
+  function orientationText(s) {
+    if (s.o === "approved") return "Orientation approved on " + day(s.oDay);
+    if (s.o === "waiting") return "Orientation waiting for your approval";
+    if (s.o === "progress") return "Orientation in progress, " + s.steps + " of 9 steps done";
+    return "Orientation not started";
+  }
+  function byLevel(a, b) {
+    return (b.top - a.top) || ((b.alerts[0].first ? 1 : 0) - (a.alerts[0].first ? 1 : 0)) || a.name.localeCompare(b.name);
+  }
+  function alertRow(s) { return row(s, s.alerts[0].text, { lvl: s.top }); }
+  function certRows(D, status) {
+    var out = [];
+    D.students.forEach(function (s) {
+      s.certs.forEach(function (c) {
+        if (status && c.st !== status) return;
+        out.push(row(s, c.n + (c.st === "earned" ? ", earned " : ", marked done ") + day(c.day)));
+      });
+    });
+    return out;
+  }
+  function appRows(D) {
+    var out = [];
+    D.students.forEach(function (s) {
+      s.apps.forEach(function (a) { out.push(row(s, a.e + ", applied " + day(a.day))); });
+    });
+    return out;
+  }
+  function minutes(t) {
+    var m = /^(\d+):(\d+) (AM|PM)$/.exec(t);
+    return ((+m[1] % 12) + (m[3] === "PM" ? 12 : 0)) * 60 + (+m[2]);
+  }
+
+  var BASE = {
+    roster: { title: "Roster", unit: U.student, rows: function (D) { return D.students.map(function (s) { return row(s, orientationText(s)); }); } },
+    followup: { title: "Follow-up", unit: U.student, rows: function (D) { return where(D, function (s) { return s.top > 0; }).sort(byLevel).map(alertRow); } },
+    paperwork: { title: "Paperwork", unit: U.student, rows: function (D) {
+      return D.students.map(function (s) {
+        return row(s, (s.sentBack ? "Sent back: " + s.sentBack + " form" : "No forms sent back") + ". " +
+          (s.ecp ? "Education and Career Plan on file." : "No Education and Career Plan on file."));
+      });
+    } },
+    certs: { title: "Certifications", unit: U.cert, rows: function (D) { return certRows(D, null); } },
+    outcomes: { title: "Outcomes", unit: U.app, rows: appRows }
+  };
+
+  var F = {
+    enrolled: { label: "Enrolled", tab: "roster", opensTab: true, unit: U.student, rows: BASE.roster.rows },
+    week: { label: "Signed in this week", tab: "roster", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.d !== null && s.d <= 7; }).map(function (s) {
+        return row(s, s.d === 0 ? "Signed in today" : s.d === 1 ? "Signed in yesterday" : "Signed in " + day(s.d) + ", " + s.d + " days ago");
+      });
+    } },
+    gone14: { label: "Not signed in for 14 days", tab: "roster", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.d !== null && s.d >= 14; }).map(function (s) {
+        return row(s, "No sign-in since " + day(s.d) + ", " + s.d + " days ago");
+      });
+    } },
+    safety: { label: "Safety concerns", tab: "followup", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.top === 3; }).sort(byLevel).map(alertRow);
+    } },
+    followup: { label: "Needs follow-up", tab: "followup", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.top === 2; }).sort(byLevel).map(alertRow);
+    } },
+    reminder: { label: "Reminders", tab: "followup", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.top === 1; }).sort(byLevel).map(alertRow);
+    } },
+    verify: { label: "Waiting for your verification", tab: "followup", unit: U.student, rows: function (D) {
+      return where(D, function (s) {
+        return s.o === "waiting" || s.certs.some(function (c) { return c.st === "waiting"; });
+      }).map(function (s) {
+        var parts = [];
+        if (s.o === "waiting") parts.push("Orientation steps marked done on " + day(s.oDay));
+        s.certs.forEach(function (c) { if (c.st === "waiting") parts.push(c.n + " certification marked done on " + day(c.day)); });
+        return row(s, parts.join(". "));
+      });
+    } },
+    oProgress: { label: "In progress", full: "Orientation in progress", tab: "roster", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.o === "progress"; }).map(function (s) { return row(s, s.steps + " of 9 orientation steps done"); });
+    } },
+    oWaiting: { label: "Waiting for your approval", full: "Orientation waiting for your approval", tab: "roster", unit: U.student,
+      act: "Locked out until you approve.", rows: function (D) {
+      return where(D, function (s) { return s.o === "waiting"; }).map(function (s) { return row(s, "Finished every step on " + day(s.oDay)); });
+    } },
+    oApproved: { label: "Approved", full: "Orientation approved", tab: "roster", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.o === "approved"; }).map(function (s) { return row(s, "Approved on " + day(s.oDay)); });
+    } },
+    copies: { label: "Signed copies missing", tab: "paperwork", unit: U.student, notRecorded: true,
+      note: "VisionQuest has no record of this yet.", rows: function () { return null; } },
+    sentBack: { label: "Forms sent back", tab: "paperwork", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return !!s.sentBack; }).map(function (s) { return row(s, "Sent back: " + s.sentBack + " form"); });
+    } },
+    ecp: { label: "Education and Career Plans on file", tab: "paperwork", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.ecp; }).map(function (s) { return row(s, "Education and Career Plan on file"); });
+    } },
+    earned: { label: "Certifications earned", tab: "certs", unit: U.cert, rows: function (D) { return certRows(D, "earned"); } },
+    certWait: { label: "Certifications waiting for your review", tab: "certs", unit: U.cert, rows: function (D) { return certRows(D, "waiting"); } },
+    rtw: { label: "Ready-to-Work complete", tab: "certs", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return s.rtw; }).map(function (s) { return row(s, "Every Ready-to-Work item is complete"); });
+    } },
+    apps: { label: "Applications", tab: "outcomes", unit: U.app, rows: appRows },
+    hires: { label: "Verified hires", tab: "outcomes", unit: U.student, rows: function (D) {
+      return where(D, function (s) { return !!s.hire; }).map(function (s) { return row(s, "Hired at " + s.hire.e + ", verified " + day(s.hire.day)); });
+    } },
+    appts: { label: "Appointments today", tab: "roster", unit: U.appt, rows: function (D) {
+      return where(D, function (s) { return !!s.appt; })
+        .sort(function (a, b) { return minutes(a.appt.t) - minutes(b.appt.t); })
+        .map(function (s) { return row(s, s.appt.t + ", " + s.appt.k); });
+    } }
+  };
+
+  var GROUPS = [
+    { id: "needs", title: "Needs you", wide: true, items: ["safety", "followup", "reminder", "verify"] },
+    { id: "class", title: "Class", items: ["enrolled", "week", "gone14"] },
+    { id: "orient", title: "Orientation", items: ["oProgress", "oWaiting", "oApproved"] },
+    { id: "paper", title: "Paperwork", items: ["copies", "sentBack", "ecp"] },
+    { id: "learn", title: "Learning", items: ["earned", "certWait", "rtw"] },
+    { id: "out", title: "Outcomes", items: ["apps", "hires"] },
+    { id: "today", title: "Today", note: "Tuesday, Dec 1", items: ["appts"] }
+  ];
+  var TABS = [
+    { id: null, label: "Overview" }, { id: "roster", label: "Roster" }, { id: "followup", label: "Follow-up" },
+    { id: "paperwork", label: "Paperwork" }, { id: "certs", label: "Certifications" }, { id: "outcomes", label: "Outcomes" }
+  ];
+  function tabLabel(id) {
+    for (var i = 0; i < TABS.length; i++) if (TABS[i].id === id) return TABS[i].label;
+    return "";
+  }
+  function has(obj, key) { return key !== null && Object.prototype.hasOwnProperty.call(obj, key); }
+
+  /* The one place a list is chosen: the overview number and the list view both call it. */
+  function listFor(D, tab, fid) {
+    var f = fid ? F[fid] : null;
+    var rows = f ? f.rows(D) : BASE[tab].rows(D);
+    return { rows: rows, title: f ? (f.full || f.label) : BASE[tab].title, unit: f ? f.unit : BASE[tab].unit, f: f };
+  }
+  function countText(n, unit) { return n + " " + (n === 1 ? unit[0] : unit[1]); }
+
+  /* ---------- Address hash: Back and reload keep the view ---------- */
+  var ST = null;
+  function initialParams() {
+    var p = new URLSearchParams();
+    var I = INITIAL || {};
+    p.set("d", { "no-safety": "b", "new-class": "c" }[I.state] || "a");
+    p.set("t", I.theme === "dark" ? "dark" : "light");
+    p.set("w", I.width === "phone" ? "375" : "1280");
+    if (I.view === "list" || I.view === "student") {
+      if (I.tab) p.set("tab", I.tab);
+      if (I.filter) p.set("f", I.filter);
+      if (I.view === "student" && I.student) p.set("s", I.student);
+    }
+    return p;
+  }
+  function readState() {
+    var p = location.hash.length > 1 ? new URLSearchParams(location.hash.slice(1)) : initialParams();
+    var d = p.get("d"); if (["a", "b", "c"].indexOf(d) < 0) d = "a";
+    var t = p.get("t") === "dark" ? "dark" : "light";
+    var w = p.get("w") === "375" ? "375" : "1280";
+    var tab = p.get("tab"); if (!has(BASE, tab)) tab = null;
+    var f = p.get("f"); if (!has(F, f) || F[f].opensTab || F[f].notRecorded) f = null;
+    if (f) tab = F[f].tab;
+    var s = p.get("s") || null;
+    return { d: d, t: t, w: w, tab: tab, f: f, s: s };
+  }
+  function link(v) {
+    var p = new URLSearchParams();
+    p.set("d", ST.d); p.set("t", ST.t); p.set("w", ST.w);
+    if (v.tab) p.set("tab", v.tab);
+    if (v.f) p.set("f", v.f);
+    if (v.s) p.set("s", v.s);
+    return "#" + p.toString();
+  }
+
+  /* ---------- Views ---------- */
+  function marker(lvl) {
+    if (lvl === 3) return '<span class="mk mk-s">' + svg("octagon", 14) + LEVEL_NAME[3] + "</span>";
+    if (lvl === 2) return '<span class="mk mk-f"><span class="dot" aria-hidden="true"></span>' + LEVEL_NAME[2] + "</span>";
+    if (lvl === 1) return '<span class="mk mk-r">' + LEVEL_NAME[1] + "</span>";
+    return "";
+  }
+
+  function numCell(id, D) {
+    var f = F[id];
+    var rows = f.rows(D);
+    if (rows === null) {
+      return '<li><div class="num norec"><span class="lbl">' + esc(f.label) + '</span><span class="nr">Not recorded</span><small>' +
+        esc(f.note) + "</small></div></li>";
+    }
+    var n = rows.length;
+    if (id === "safety") {
+      if (n === 0) return "";
+      return '<li><a class="num safety-num" href="' + link({ tab: f.tab, f: id }) + '">' + svg("octagon", 24) +
+        '<span class="lbl"><strong>' + (n === 1 ? "Safety concern" : "Safety concerns") + "</strong><small>" +
+        (n === 1 ? "Check on this student now." : "Check on these students now.") + "</small></span><b>" + n + "</b>" +
+        svg("chevR", 16) + "</a></li>";
+    }
+    var href = f.opensTab ? link({ tab: f.tab }) : link({ tab: f.tab, f: id });
+    var act = n > 0 && f.act;
+    var dot = id === "followup" || act ? '<span class="dot" aria-hidden="true"></span>' : "";
+    var lbl = act ? "<strong>" + esc(f.label) + "</strong><small>" + esc(f.act) + "</small>" : esc(f.label);
+    return '<li><a class="num' + (n === 0 ? " zero" : "") + (act ? " act" : "") + '" href="' + href + '"><span class="lbl">' + dot + lbl +
+      "</span><b>" + n + '</b><span class="chev">' + svg("chevR", 16) + "</span></a></li>";
+  }
+
+  function viewOverview(D) {
+    return '<div class="grid">' + GROUPS.map(function (g) {
+      return '<section class="grp' + (g.wide ? " wide" : "") + '" aria-labelledby="g-' + g.id + '"><h2 id="g-' + g.id + '">' +
+        g.title + (g.note ? ' <span class="gnote">' + g.note + "</span>" : "") + "</h2><ul>" + g.items.map(function (id) { return numCell(id, D); }).join("") + "</ul></section>";
+    }).join("") + "</div>";
+  }
+
+  function rowsHtml(rows, tab, fid, showLevel) {
+    return '<ul class="rows">' + rows.map(function (r) {
+      return '<li><a class="row" href="' + link({ tab: tab, f: fid, s: r.sid }) + '"><span class="c-name">' + esc(r.name) +
+        '</span><span class="c-why">' + (showLevel ? marker(r.lvl) : "") + "<span>" + esc(r.why) +
+        '</span></span><span class="c-meta"><span class="sr">Last signed in: </span>' + esc(r.meta) +
+        '</span><span class="chev">' + svg("chevR", 16) + "</span></a></li>";
+    }).join("") + "</ul>";
+  }
+  function rowHead(fid) {
+    return '<div class="rowhead" aria-hidden="true"><span>Student</span><span>' +
+      (fid ? "Why they are on this list" : "Details") + "</span><span>Last signed in</span><span></span></div>";
+  }
+
+  function viewList(D, tab, fid) {
+    var L = listFor(D, tab, fid);
+    var n = L.rows.length;
+    var chip = fid ? '<a class="chip" href="' + link({ tab: tab }) + '" aria-label="Remove the filter ' + esc(L.f.label) +
+      " and show the whole " + tabLabel(tab) + ' list"><span>Filter: ' + esc(L.f.label) + '</span><span class="chip-x">' +
+      svg("x", 16) + "</span></a>" : "";
+    var html = '<section class="panel" aria-labelledby="list-title"><div class="lhead"><div><h2 id="list-title" tabindex="-1">' +
+      esc(L.title) + '</h2><p class="count">' + countText(n, L.unit) + "</p></div>" + chip + "</div>";
+    if (tab === "outcomes" && !fid) {
+      var sum = D.students.reduce(function (a, s) { return a + s.xp; }, 0);
+      html += '<p class="xp">Class average XP: ' + Math.round(sum / D.students.length) +
+        ". XP is there to keep students taking part. It does not rank anyone.</p>";
+    }
+    if (n === 0) {
+      html += '<p class="empty">No ' + L.unit[1] + ' are on this list right now. <a href="' + link({}) + '">Back to Class overview</a></p>';
+    } else if (tab === "followup" && !fid) {
+      [3, 2, 1].forEach(function (lvl) {
+        var part = L.rows.filter(function (r) { return r.lvl === lvl; });
+        if (!part.length) return;
+        html += '<h3 class="lvl">' + marker(lvl) + "<span>" + countText(part.length, U.student) + "</span></h3>" +
+          rowHead(null) + rowsHtml(part, tab, null, false);
+      });
+    } else {
+      html += rowHead(fid) + rowsHtml(L.rows, tab, fid, tab === "followup");
+    }
+    return html + "</section>";
+  }
+
+  function viewStudent(D, tab, fid, sid) {
+    var s = D.byId[sid];
+    var L = listFor(D, tab, fid);
+    var r = null;
+    for (var i = 0; i < L.rows.length; i++) if (L.rows[i].sid === sid) { r = L.rows[i]; break; }
+    var earned = s.certs.filter(function (c) { return c.st === "earned"; }).length;
+    var waiting = s.certs.length - earned;
+    var alerts = s.alerts.length ? "<ul>" + s.alerts.map(function (a) {
+      return "<li>" + marker(a.lvl) + " " + esc(a.text) + "</li>";
+    }).join("") + "</ul>" : "None open";
+    return '<section class="panel" aria-labelledby="student-title"><a class="back" href="' + link({ tab: tab, f: fid }) + '">' +
+      svg("chevL", 18) + "Back to " + esc(L.title) + " (" + L.rows.length + ')</a><div class="shead"><h2 id="student-title" tabindex="-1">' +
+      esc(s.name) + "</h2></div>" +
+      (r ? '<div class="reason"><span class="rl">Why they were on this list</span><p>' + (tab === "followup" && r.lvl ? marker(r.lvl) + " " : "") +
+        esc(r.why) + "</p></div>" : "") +
+      '<dl class="facts"><dt>Last signed in</dt><dd>' + esc(seen(s.d)) + "</dd><dt>Orientation</dt><dd>" + esc(orientationText(s)) +
+      "</dd><dt>Education and Career Plan</dt><dd>" + (s.ecp ? "On file" : "Not on file") + "</dd><dt>Certifications</dt><dd>" +
+      earned + " earned, " + waiting + " waiting for your review</dd><dt>Open alerts</dt><dd>" + alerts + "</dd></dl>" +
+      '<p class="standin">This is a stand-in. The student\'s own page exists today, and this redesign does not change it.</p></section>';
+  }
+
+  function trailHtml(D) {
+    var items = [{ label: "Class overview", href: link({}) }];
+    if (ST.tab) {
+      var L = listFor(D, ST.tab, ST.f);
+      items.push({ label: L.title + " (" + L.rows.length + ")", href: link({ tab: ST.tab, f: ST.f }) });
+    }
+    if (ST.s) items.push({ label: D.byId[ST.s].name });
+    return '<nav class="trail" aria-label="You are here"><ol>' + items.map(function (it, i) {
+      var last = i === items.length - 1;
+      var sep = i > 0 ? svg("chevR", 14) : "";
+      return "<li>" + sep + (last ? '<span aria-current="page">' + esc(it.label) + "</span>" :
+        '<a href="' + it.href + '">' + esc(it.label) + "</a>") + "</li>";
+    }).join("") + "</ol></nav>";
+  }
+
+  function headHtml(D) {
+    var opts = [["riverside", "Riverside Morning"], ["hillcrest", "Hillcrest Evening"]].map(function (o) {
+      return '<option value="' + o[0] + '"' + (D.key === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+    }).join("");
+    return '<div class="head"><h1>' + esc(D.name) + '</h1><label class="switch">Class<select id="class-switch">' + opts + "</select></label></div>";
+  }
+
+  function tabsHtml() {
+    return '<nav class="tabs" aria-label="Class views"><ul>' + TABS.map(function (t) {
+      var current = ST.tab === t.id;
+      return '<li><a class="tab" href="' + link({ tab: t.id }) + '"' + (current ? ' aria-current="page"' : "") + ">" + t.label + "</a></li>";
+    }).join("") + "</ul></nav>";
+  }
+
+  /* ---------- Render ---------- */
+  var frame = document.getElementById("frame");
+  var main = document.getElementById("main");
+  var lastKey = null;
+
+  function render() {
+    ST = readState();
+    var D = getData(ST.d);
+    if (ST.s && (!ST.tab || !D.byId[ST.s])) ST.s = null;
+
+    frame.setAttribute("data-theme", ST.t);
+    frame.setAttribute("data-w", ST.w);
+    document.getElementById("nav-home").setAttribute("href", link({}));
+    document.getElementById("pb-home").setAttribute("href", link({}));
+    Array.prototype.forEach.call(document.querySelectorAll("[data-set]"), function (b) {
+      var kv = b.getAttribute("data-set").split(":");
+      b.setAttribute("aria-pressed", String(ST[kv[0]] === kv[1]));
+    });
+
+    var body = ST.s ? viewStudent(D, ST.tab, ST.f, ST.s) : ST.tab ? viewList(D, ST.tab, ST.f) : viewOverview(D);
+    main.innerHTML = trailHtml(D) + headHtml(D) + tabsHtml() + body;
+
+    var key = [ST.tab, ST.f, ST.s].join("|");
+    if (lastKey !== null && key !== lastKey) {
+      var target = main.querySelector("#student-title, #list-title") || main.querySelector("h1");
+      if (target) {
+        if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+      }
+      if (frame.getBoundingClientRect().top < 0) frame.scrollIntoView();
+    }
+    lastKey = key;
+    measure();
+    requestAnimationFrame(measure);
+  }
+
+  function measure() {
+    var top = frame.getBoundingClientRect().top;
+    var h = Math.round(main.offsetHeight + (ST.w === "375" ? frame.querySelector(".phonebar").offsetHeight : 0));
+    var controls = frame.querySelectorAll("a[href], button, select").length;
+    var width = ST.w === "1280" ? "1280 px wide" : "375 px wide";
+    var groups = frame.querySelectorAll(".grp");
+    var head = (groups.length ? "Overview" : "This view") + ", measured in this browser: " + h + " px tall at " + width + ", " + controls + " controls.";
+    var sub = "";
+    if (groups.length) {
+      var bottom = 0;
+      Array.prototype.forEach.call(groups, function (g) { bottom = Math.max(bottom, g.getBoundingClientRect().bottom - top); });
+      bottom = Math.round(bottom);
+      sub = "The number groups end " + bottom + " px from the top";
+      sub += ST.w === "1280" ? (bottom <= 800 ? ", above the 800 px line, so a 1280 by 800 laptop shows them all without scrolling." :
+        ", below the 800 px line, so a 1280 by 800 laptop must scroll to see them all.") : ".";
+    }
+    if (ST.w === "1280") sub += (sub ? " " : "") + "The thin line across the frame marks 800 px. It is a mock marker, not part of the design.";
+    var m = document.getElementById("measure");
+    m.innerHTML = esc(head) + (sub ? "<span>" + esc(sub) + "</span>" : "");
+  }
+
+  function setParam(k, v) {
+    var p = location.hash.length > 1 ? new URLSearchParams(location.hash.slice(1)) : initialParams();
+    p.set(k, v);
+    location.hash = p.toString();
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-set]");
+    if (!b) return;
+    var kv = b.getAttribute("data-set").split(":");
+    setParam(kv[0], kv[1]);
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.id !== "class-switch") return;
+    if (e.target.value === "hillcrest") setParam("d", "c");
+    else setParam("d", ST.d === "c" ? "a" : ST.d);
+  });
+  window.addEventListener("hashchange", render);
+  window.addEventListener("resize", function () { requestAnimationFrame(measure); });
+  render();
+})();
+</script>
+</body>
+</html>
