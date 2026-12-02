@@ -13,7 +13,8 @@ let inFlight = 0;
 let maxInFlight = 0;
 
 const loadStudentAlertSyncContextMock = mock.fn() as any;
-const applyPlanMock = mock.fn(async () => undefined) as any;
+// applyStudentAlertSyncPlan reports whether its write ran (AlertSyncResult).
+const applyPlanMock = mock.fn(async () => ({ skipped: false })) as any;
 const syncInterventionNotificationsMock = mock.fn(async () => undefined) as any;
 // A non-null studentSignals is what makes syncStudentAlerts send nudges.
 let planSignals: { displayName: string; studentId: string; email: string } | null = null;
