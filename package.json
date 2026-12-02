@@ -28,6 +28,7 @@
     "test:dbtransactions": "tsx --test --experimental-test-module-mocks --test-concurrency=1 src/lib/db.transactions.db.test.ts src/lib/alert-sync-lock.db.test.ts",
     "test:regionrollup": "tsx --test src/lib/forms/region-rollup.db.test.ts",
     "test:staffrecipients": "tsx --test src/lib/staff-recipients.db.test.ts",
+    "test:permissionrls": "tsx --test src/lib/permissions/permission-table-rls.db.test.ts",
     "test:dashboardtasks": "node scripts/verify-dashboard-rls.mjs --run-local --tap",
     "test:embeddingindex": "node --test scripts/migrate-embeddinggemma-index.test.mjs",
     "test:api": "tsx --test --experimental-test-module-mocks \"src/app/api/**/*.test.ts\" src/lib/test-helpers.test.ts",
