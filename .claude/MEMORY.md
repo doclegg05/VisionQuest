@@ -10,7 +10,7 @@
 Summary as of the last handoff (2026-10-19). The full earlier text is in `.claude/handoffs/2026-10-21-status-archive.md`.
 - **Stage**: pre-launch. Not live, and not deployed to students or instructors (Britt, 2026-12-02). `CLAUDE.md`, Project Stage, has the full text.
 - **Merged to `main`**: Sage chat-first coach, the 2026-09 security wave (#185 to #202), Match & Connect and the benchmark suite (#204, dark behind flags), the charter Phases 1 to 5 (#158), log-PII lint (#164), the crisis re-cut (#173), HIG Phases 1 and 2 (#223), Sage Evals and nightly benchmarks on OpenRouter (#234, #241), the benchmark runner stack (#243, #245, #246) and the scheduled stall detectors and alert sync (#240, #244, #247).
-- **Open PRs**: the task pull requests built from the 2026-12-01 review findings plan (#301, merged 2026-12-02); #324 and #325 merged 2026-12-02. The plan's Progress table lists each one and its state.
+- **Open PRs**: the task pull requests built from the 2026-12-01 review findings plan (#301, merged 2026-12-02); #324, #325 and #318 (DB2 follow-ups, `23c45c4b`) merged 2026-12-02. #306 (DB1) has an empty diff against `main`, because #310 carried it; closing it is recommended. The plan's Progress table lists each one and its state.
 - **SPOKES Design System**: PR 1 (#239) is merged. PR 2, the student sweep, starts on a new branch from `main`.
 - **Cron re-registration**: #187 (F1) is merged. The F1 owner-step record is in `docs/decisions/closed-items.md`.
 - **Blocked on Britt**: the FERPA ruling on cloud fail-open (VQ-R-002 and 003), CareerOneStop credentials, the first per-role local model bake-off, and retention durations.
