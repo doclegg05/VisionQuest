@@ -148,6 +148,11 @@ mock.module("@/lib/goal-progression", {
 mock.module("@/lib/progression/service", {
   namedExports: { updateProgression: mockUpdateProgression },
 });
+// A staff confirmation writes Sage's "teacher confirmed the goal" memory.
+const mockRecordGoalConfirmationMemory = mock.fn(async () => "stored") as any;
+mock.module("@/lib/sage/memory/operation-memory", {
+  namedExports: { recordGoalConfirmationMemory: mockRecordGoalConfirmationMemory },
+});
 
 let executeAgentTool: typeof import("./executor").executeAgentTool;
 let createConfirmationToken: typeof import("./confirmation").createConfirmationToken;
@@ -800,6 +805,57 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
     assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.status, "completed");
     assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.confirmedBy, "teach-1", "the teacher's move confirms it (FS13)");
     assert.deepEqual(mockInvalidatePrefix.mock.calls.map((c: any) => c.arguments[0]), ["goals:stu-2"]);
+  });
+
+  it("a teacher's confirming move through the tool writes the confirmation memory once (FS13)", async () => {
+    mockRecordGoalConfirmationMemory.mock.resetCalls();
+    mockGoalFindFirst.mock.mockImplementation(async () => sageProposed({ studentId: "stu-2", confirmedAt: null }));
+    const args = { goalId: "goal-1", status: "active" };
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "teach-1", conversationId: "conv-1", targetStudentId: "stu-2" },
+      new Date(),
+    );
+
+    await executeAgentTool({
+      session: { id: "teach-1", role: "teacher" } as any,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      targetStudentId: "stu-2",
+      confirmedToken: token,
+    });
+
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
+    const params = mockRecordGoalConfirmationMemory.mock.calls[0].arguments[0];
+    assert.equal(params.studentId, "stu-2");
+    assert.equal(params.goalId, "goal-1");
+  });
+
+  it("a student's revive writes no confirmation memory and earns no goal XP (FS13)", async () => {
+    mockRecordGoalConfirmationMemory.mock.resetCalls();
+    mockEnsureGoalLevelProgression.mock.resetCalls();
+    mockUpdateProgression.mock.resetCalls();
+    const dismissed = sageProposed({ status: "abandoned", confirmedAt: null, level: "bhag" });
+    mockGoalFindFirst.mock.mockImplementation(async () => dismissed);
+    mockGoalUpdate.mock.mockImplementation(async ({ where, data }: any) => ({ ...dismissed, id: where.id, ...data }));
+    const args = { goalId: "goal-1", status: "completed" };
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "stu-1", conversationId: "conv-1" },
+      new Date(),
+    );
+
+    await executeAgentTool({
+      session: studentSession(),
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      confirmedToken: token,
+    });
+
+    assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.status, "proposed");
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 0);
+    assert.equal(mockEnsureGoalLevelProgression.mock.callCount(), 0, "no goal-level XP while it waits");
+    assert.equal(mockUpdateProgression.mock.callCount(), 0, "no BHAG-completed XP while it waits");
   });
 
   it("loads confirmedAt so the shared rule can tell who confirmed the goal (FS13)", async () => {
