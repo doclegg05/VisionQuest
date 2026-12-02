@@ -46,6 +46,7 @@ function goal(overrides: Partial<Snapshot> = {}): Snapshot {
     level: "weekly",
     status: "active",
     sourceMessageId: null,
+    confirmedAt: null,
     ...overrides,
   };
 }
@@ -269,14 +270,14 @@ describe("decideGoalTransition — transition matrix (F23 / VQ-R-005)", () => {
     }
   });
 
-  it("staff may move a Sage-proposed goal anywhere the matrix allows, including completed", () => {
+  it("staff may move a Sage-proposed goal anywhere the matrix allows, and that move confirms it (FS13)", () => {
     assert.deepEqual(helper.decideGoalTransition(STAFF, sageProposed(), { to: "completed" }), {
       ok: true,
-      change: { to: "completed", confirms: false },
+      change: { to: "completed", confirms: true },
     });
     assert.deepEqual(helper.decideGoalTransition(STAFF, sageProposed(), { to: "active" }), {
       ok: true,
-      change: { to: "active", confirms: false },
+      change: { to: "active", confirms: true },
     });
   });
 

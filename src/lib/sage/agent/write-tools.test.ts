@@ -798,7 +798,53 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
 
     assert.equal(record.result.status, "success");
     assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.status, "completed");
+    assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.confirmedBy, "teach-1", "the teacher's move confirms it (FS13)");
     assert.deepEqual(mockInvalidatePrefix.mock.calls.map((c: any) => c.arguments[0]), ["goals:stu-2"]);
+  });
+
+  it("loads confirmedAt so the shared rule can tell who confirmed the goal (FS13)", async () => {
+    await executeAgentTool({
+      session: studentSession(),
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args: { goalId: "goal-1", status: "active" },
+    });
+    assert.equal(mockGoalFindFirst.mock.calls[0].arguments[0].select.confirmedAt, true);
+  });
+
+  it("a student bringing back a dismissed Sage goal sees it go back to the instructor, in plain words (FS13)", async () => {
+    const dismissed = sageProposed({ status: "abandoned", confirmedAt: null });
+    mockGoalFindFirst.mock.mockImplementation(async () => dismissed);
+    mockGoalUpdate.mock.mockImplementation(async ({ where, data }: any) => ({ ...dismissed, id: where.id, ...data }));
+    const args = { goalId: "goal-1", status: "active" };
+
+    const card = await executeAgentTool({
+      session: studentSession(),
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+    });
+    assert.match(JSON.stringify(card.result), /Your instructor will check it before it counts/);
+
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "stu-1", conversationId: "conv-1" },
+      new Date(),
+    );
+    const record = await executeAgentTool({
+      session: studentSession(),
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      confirmedToken: token,
+    });
+
+    assert.equal(record.result.status, "success");
+    assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.status, "proposed");
+    assert.equal(
+      record.result.summary,
+      "Your goal is back on your list. Your instructor will check it before it counts.",
+    );
+    assert.doesNotMatch(record.result.summary, /update_goal_status|goalId/);
   });
 });
 

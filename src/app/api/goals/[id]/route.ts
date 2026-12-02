@@ -60,6 +60,7 @@ export const PATCH = withRegistry("goals.update", async (session, req, ctx, _too
       status: true,
       parentId: true,
       sourceMessageId: true,
+      confirmedAt: true,
       createdAt: true,
     },
   });
@@ -79,6 +80,7 @@ export const PATCH = withRegistry("goals.update", async (session, req, ctx, _too
       level: goal.level,
       status: goal.status,
       sourceMessageId: goal.sourceMessageId,
+      confirmedAt: goal.confirmedAt,
     },
     request: transitionRequestFrom(body),
     fields: goalFieldsFrom(body, goal.content),

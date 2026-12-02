@@ -370,7 +370,15 @@ const updateGoalStatus: AgentTool = {
     }
     const goal = await prisma.goal.findFirst({
       where: { id: goalId, studentId },
-      select: { id: true, studentId: true, level: true, content: true, status: true, sourceMessageId: true },
+      select: {
+        id: true,
+        studentId: true,
+        level: true,
+        content: true,
+        status: true,
+        sourceMessageId: true,
+        confirmedAt: true,
+      },
     });
     if (!goal) return { status: "error", summary: "That goal was not found on this account." };
 
@@ -381,12 +389,16 @@ const updateGoalStatus: AgentTool = {
     if (!decision.ok) return { status: "error", summary: decision.message };
     if (!decision.change) return { status: "success", summary: `That goal is already ${to}.` };
 
+    const goalText = goal.content.slice(0, 80);
+    const backToInstructor = decision.change.to === "proposed";
     const gate = await confirmationGate(
       "update_goal_status",
       { goalId, status },
       ctx,
-      `Mark the goal "${goal.content.slice(0, 80)}" as ${status}?`,
-      `Mark ${status}`,
+      backToInstructor
+        ? `Bring back the goal "${goalText}"? Your instructor will check it before it counts.`
+        : `Mark the goal "${goalText}" as ${status}?`,
+      backToInstructor ? "Bring it back" : `Mark ${status}`,
     );
     if (gate) return gate;
 
@@ -395,7 +407,16 @@ const updateGoalStatus: AgentTool = {
       // level progression + BHAG XP, exactly what the HTTP route does.
       const result = await applyGoalTransition({ actor, goal, request: { to } });
       if (!result.ok) throw new Error(result.message);
-      return { summary: `Goal updated to ${to}.`, data: { goalId, status: to } };
+      // FS13: a dismissed Sage goal nobody confirmed comes back as proposed.
+      // The student reads this summary, so say what happened in plain words.
+      const stored = result.changed ? result.goal.status : to;
+      if (stored === "proposed") {
+        return {
+          summary: "Your goal is back on your list. Your instructor will check it before it counts.",
+          data: { goalId, status: stored },
+        };
+      }
+      return { summary: `Goal updated to ${to}.`, data: { goalId, status: stored } };
     });
   },
 };

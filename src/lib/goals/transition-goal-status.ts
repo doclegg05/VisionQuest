@@ -42,6 +42,8 @@ export interface GoalTransitionSnapshot {
   readonly level: string;
   readonly status: string;
   readonly sourceMessageId: string | null;
+  /** Set when staff (or the student, for a goal they wrote) confirmed it. */
+  readonly confirmedAt: Date | null;
 }
 
 export interface GoalTransitionRequest {
@@ -84,8 +86,9 @@ export type GoalTransitionResult =
 const CONFIRMABLE_FROM: ReadonlyArray<string> = ["proposed", "active", "in_progress"];
 
 /**
- * A status the matrix may move a goal TO. `proposed` is entered only by
- * src/lib/sage/propose-goal.ts and `confirmed` only by the confirm branch of
+ * A status the matrix may move a goal TO. `proposed` is entered by
+ * src/lib/sage/propose-goal.ts and by awaitingInstructorRule below (never as
+ * a requested target), and `confirmed` only by the confirm branch of
  * decideGoalTransition, so neither is representable as a matrix target.
  */
 export type GoalTransitionTarget = Exclude<GoalStatus, "proposed" | "confirmed">;
@@ -151,6 +154,32 @@ function refuse(kind: GoalTransitionRefusal["kind"], message: string): GoalTrans
   return { ok: false, kind, message };
 }
 
+/** Sage wrote it down and nobody has confirmed it yet. */
+function awaitsInstructor(goal: GoalTransitionSnapshot): boolean {
+  return goal.sourceMessageId !== null && !goal.confirmedAt;
+}
+
+/**
+ * FS13: a goal Sage wrote down cannot count toward the plan until an
+ * instructor has confirmed it. The matrix lets a student bring back a goal
+ * they dismissed, and lets staff move a proposed goal straight into a
+ * counting status. For a Sage goal nobody has confirmed:
+ * - a student's revive returns it to `proposed`, so it waits for the
+ *   instructor again instead of counting;
+ * - a staff move into a counting status IS the instructor accepting it, so it
+ *   records who confirmed it and when, like the confirm branch does.
+ */
+function awaitingInstructorRule(
+  actor: GoalActor,
+  goal: GoalTransitionSnapshot,
+  from: GoalStatus,
+  to: GoalTransitionTarget,
+): GoalStatusChange {
+  if (!awaitsInstructor(goal) || !goalCountsTowardPlan(to)) return { to, confirms: false };
+  if (actor.kind === "staff") return { to, confirms: true };
+  return from === "abandoned" ? { to: "proposed", confirms: false } : { to, confirms: false };
+}
+
 /**
  * Pure policy: may `actor` move `goal` as requested? No I/O, so both callers
  * can refuse before any confirmation round-trip.
@@ -188,7 +217,7 @@ export function decideGoalTransition(
   if (!GOAL_TRANSITIONS[actor.kind][from].includes(to)) {
     return matrixRefusal(goal, from, to);
   }
-  return { ok: true, change: { to, confirms: false } };
+  return { ok: true, change: awaitingInstructorRule(actor, goal, from, to) };
 }
 
 function statusData(actor: GoalActor, change: GoalStatusChange | null) {
