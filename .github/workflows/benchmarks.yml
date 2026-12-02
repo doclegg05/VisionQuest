@@ -361,6 +361,16 @@ jobs:
             const head = `${owner}:${branch}`;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const title = "chore(bench): nightly benchmark results [skip ci]";
+            // MON3: the squash below makes mergeTitle the first line of the
+            // commit on `main`, and Render deploys `main` on every commit.
+            // Render skips an auto-deploy only for its own skip phrase in the
+            // commit message (render.com/docs/deploys, "Skipping an
+            // auto-deploy"); it does not list [skip ci]. The phrase lives on
+            // this one line and nowhere else in .github/workflows, so no
+            // other merge can skip a deploy by accident. An app change merged
+            // the same night is its own commit and deploys as usual.
+            // Pinned by src/lib/ci-benchmarks-openrouter.test.ts.
+            const mergeTitle = "chore(bench): nightly benchmark results [skip ci] [skip render]";
             const body = [
               "Nightly benchmark results for the dashboard and 90-day trend (`reports/benchmarks/latest/**`).",
               "",
@@ -444,7 +454,7 @@ jobs:
                 repo,
                 pull_number: pr.number,
                 merge_method: "squash",
-                commit_title: title,
+                commit_title: mergeTitle,
                 commit_message: `Nightly benchmark results from ${runUrl}.`,
               });
               core.info(`Merged ${pr.html_url}`);
@@ -455,18 +465,20 @@ jobs:
               );
             }
 
-  # MON1: a failed or cancelled scheduled or dispatched run on main opens one
-  # `monitor-red` issue, comments on the open one at most every
+  # MON1: a failed or cancelled scheduled run, or a dispatched run on the
+  # default branch (a schedule event carries no repository payload, and always
+  # runs on the default branch; the script checks the branch for both), opens
+  # one `monitor-red` issue, comments on the open one at most every
   # MONITOR_COMMENT_MIN_HOURS, or reopens one closed in the last 7 days; a
   # passing run closes it (scripts/ci/monitor-issue.mjs). A job of its own so
   # it sees every other job's result, including the results-PR step in
   # commit-results, keeps its issue apart from the "Benchmark regression" issue
   # above (floor breaches only), and still runs after a timeout.
-  # continue-on-error: a broken monitor shows failed without changing the
-  # run's result. concurrency: two red runs cannot both open an issue.
+  # continue-on-error: a broken monitor shows failed without changing the run's
+  # result. concurrency: two red runs cannot both open an issue.
   monitor:
     needs: [benchmarks, commit-results]
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     continue-on-error: true

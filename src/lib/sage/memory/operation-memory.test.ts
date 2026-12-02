@@ -11,7 +11,13 @@ const mockEmbedTexts = mock.fn() as any;
 let transactionMutex: Promise<unknown> = Promise.resolve();
 const mockTransaction = mock.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
   const runAfterPrevious = transactionMutex.catch(() => undefined).then(() =>
-    fn({ $executeRaw: mockExecuteRaw }),
+    fn({
+      // A real transaction offers the same models as the client: the store
+      // writes on it while it holds the subject lock.
+      sageMemory: { findMany: (...args: unknown[]) => mockFindMany(...args), create: (...args: unknown[]) => mockCreate(...args) },
+      $executeRaw: mockExecuteRaw,
+      $queryRaw: mockQueryRaw,
+    }),
   );
   transactionMutex = runAfterPrevious;
   return runAfterPrevious;
