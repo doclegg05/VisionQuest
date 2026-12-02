@@ -7,7 +7,7 @@ export interface LockableGoal {
 }
 
 /** Shown beside complete toggles that are locked because a goal above them is still a Sage proposal. */
-export const PROPOSED_TOGGLE_HINT = "Your instructor needs to confirm this goal before you can check off its steps.";
+export const PROPOSED_TOGGLE_HINT = "You can mark these steps done after your instructor checks this goal.";
 
 const MAX_ANCESTOR_DEPTH = 20;
 

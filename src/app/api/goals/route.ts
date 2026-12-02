@@ -4,7 +4,7 @@ import { withRegistry } from "@/lib/registry/middleware";
 import { cached, invalidatePrefix } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import { ensureGoalLevelProgression } from "@/lib/goal-progression";
-import { goalCountsTowardPlan, isGoalLevel, isGoalStatus, type GoalStatus } from "@/lib/goals";
+import { GOAL_CONTENT_MAX_LENGTH, goalCountsTowardPlan, isGoalLevel, isGoalStatus, type GoalStatus } from "@/lib/goals";
 
 function parseGoalStatusFilters(url: URL): GoalStatus[] | null {
   const rawStatuses = url.searchParams.getAll("status")
@@ -64,8 +64,8 @@ export const POST = withRegistry("goals.create", async (session, req, _ctx, _too
     throw badRequest("Goal content is required.");
   }
 
-  if (content.length > 500) {
-    throw badRequest("Goal content must be 500 characters or fewer.");
+  if (content.length > GOAL_CONTENT_MAX_LENGTH) {
+    throw badRequest(`Goal content must be ${GOAL_CONTENT_MAX_LENGTH} characters or fewer.`);
   }
 
   if (!isGoalStatus(rawStatus)) {

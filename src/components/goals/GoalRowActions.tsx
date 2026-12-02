@@ -8,8 +8,11 @@ interface GoalRowActionsProps {
   /** The goal's id, so Undo can return focus to this row's controls. */
   goalId?: string;
   onEdit: () => void;
-  /** Removes the goal. The caller hides it and offers Undo before the request is sent (B-32). */
-  onDismiss: () => void;
+  /**
+   * Removes the goal. The caller hides it and offers Undo before the request is sent (B-32).
+   * Left out where the row offers Remove elsewhere (a goal Sage wrote down: ProposedGoalNote).
+   */
+  onDismiss?: () => void;
   iconSize?: number;
 }
 
@@ -33,14 +36,16 @@ export function GoalRowActions({ label, goalId, onEdit, onDismiss, iconSize = 14
       >
         <PencilSimple size={iconSize} aria-hidden="true" />
       </button>
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label={`Remove ${label}`}
-        className={`${BUTTON_BASE} hover:bg-danger-soft hover:text-danger`}
-      >
-        <Trash size={iconSize} aria-hidden="true" />
-      </button>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label={`Remove ${label}`}
+          className={`${BUTTON_BASE} hover:bg-danger-soft hover:text-danger`}
+        >
+          <Trash size={iconSize} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

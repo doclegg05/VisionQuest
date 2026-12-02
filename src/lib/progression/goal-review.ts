@@ -16,6 +16,12 @@ export const INSTRUCTOR_GOAL_REVIEW = "Your instructor will check";
 /** The waiting state's badge words, on the home page's next step and the chat's goal receipt. */
 export const WAITING_ON_INSTRUCTOR = "Waiting on your instructor";
 
+/** What a goal Sage wrote down says: in the chat's receipt and on the goal on the Goals page. */
+export const GOAL_RECEIPT_TEXT = `Sage wrote down your goal. ${INSTRUCTOR_GOAL_REVIEW} it.`;
+
+/** Said wherever a goal waits on the instructor, so the student knows it is not their move. */
+export const NOTHING_TO_DO_NOW = "You don't need to do anything now.";
+
 /** The chat's quieter receipt once the goal counts toward the plan (the owner may reword it). */
 export const INSTRUCTOR_CONFIRMED_GOAL = "Your instructor said yes to this goal.";
 

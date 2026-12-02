@@ -7,16 +7,16 @@ import { apiFetch } from "@/lib/api";
 import { isNearBottom } from "./log-scroll";
 import { goalCountsTowardPlan } from "@/lib/goals";
 import {
+  GOAL_RECEIPT_TEXT,
   GOAL_SECTION_LINKS,
   INSTRUCTOR_CONFIRMED_GOAL,
-  INSTRUCTOR_GOAL_REVIEW,
   WAITING_ON_INSTRUCTOR,
   goalSectionForLevel,
   type GoalSection,
 } from "@/lib/progression/goal-review";
 
-/** The receipt's words. The verb is FS1's, so the home page, Goals page and chat agree. */
-export const GOAL_RECEIPT_TEXT = `Sage wrote down your goal. ${INSTRUCTOR_GOAL_REVIEW} it.`;
+/** The receipt's words live in goal-review, so the home page, Goals page and chat agree. */
+export { GOAL_RECEIPT_TEXT };
 
 /**
  * A budget for one render, not a failure threshold: goals that arrive within

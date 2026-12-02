@@ -5,22 +5,31 @@ import { getStudentGoalPlanData } from "@/lib/goal-plan-data";
 import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { getStudentNextStep } from "@/lib/progression/student-next-step";
 
-export default async function GoalsPage() {
+interface GoalsPageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/** The flag the empty page's save adds (FIRST_GOAL_SAVED_PATH), read once per visit. */
+const SAVED_FLAG = "1";
+
+export default async function GoalsPage({ searchParams }: GoalsPageProps) {
   const session = await getSession();
   if (!session) return null;
 
   // One readiness fetch, shared with the next-step engine (still parallel).
   const readinessPromise = fetchStudentReadinessData(session.id);
-  const [{ goals: initialGoals, goalPlans: initialGoalPlans }, { state, readiness }, nextStep] = await Promise.all([
+  const [{ goals: initialGoals, goalPlans: initialGoalPlans }, { state, readiness }, nextStep, params] = await Promise.all([
     getStudentGoalPlanData(session.id),
     readinessPromise,
     getStudentNextStep(session.id, readinessPromise),
+    searchParams,
   ]);
 
   return (
     <GoalsPageView
       goals={initialGoals}
       goalPlans={initialGoalPlans}
+      justSaved={params.saved === SAVED_FLAG}
       nextStep={{
         currentStepKey: nextStep.currentStepKey,
         title: nextStep.title,

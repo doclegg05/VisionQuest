@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useProgression } from "@/components/progression/ProgressionProvider";
-import { useConfirm, type ConfirmOptions } from "@/components/ui/useConfirm";
+import { useConfirm } from "@/components/ui/useConfirm";
 import { useUndo } from "@/components/ui/useUndo";
 import {
   GOAL_LEVEL_META,
@@ -19,7 +19,10 @@ import { AskSageModal } from "./AskSageModal";
 import { createConfettiEngine, type ConfettiEngine } from "./confetti";
 import { GoalRowActions } from "./GoalRowActions";
 import { createGoal } from "./create-goal";
-import { GOAL_RECEIPT_TEXT } from "@/components/chat/GoalReceipt";
+import { ProposedGoalNote } from "./ProposedGoalNote";
+import { commitGoalRemoval, removalConfirmation, showsBigVisionBlock } from "./goal-removal";
+
+export { commitGoalRemoval, removalConfirmation, sendGoalRemoval, showsBigVisionBlock } from "./goal-removal";
 import { WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
 import {
   Square,
@@ -45,6 +48,8 @@ export interface GoalRecord {
 interface GoalsPageClientProps {
   initialGoals: GoalRecord[];
   initialGoalPlans: GoalPlanEntry[];
+  /** After a removal is saved, so the page can reload its server data (GoalsBoard). */
+  onRemovalCommitted?: () => void;
 }
 
 /** Save, Add and Cancel beside an inline goal field: a full 44pt target on a phone. */
@@ -70,53 +75,7 @@ function resourceStatusOptions(currentStatus: GoalResourceLinkStatus): GoalResou
   return [...new Set([...STUDENT_LINK_STATUSES, currentStatus])];
 }
 
-/**
- * Removal relies on Undo, except where the impact is larger: the Big Vision,
- * and any goal with steps under it, ask first (B-32). The server does not
- * cascade: steps stay on the board (under "Other Tasks & Steps" when their
- * parent was a monthly or weekly goal), so the copy says they stay.
- */
-export function removalConfirmation(
-  target: Pick<GoalRecord, "id" | "level">,
-  activeGoals: ReadonlyArray<Pick<GoalRecord, "parentId">>,
-): ConfirmOptions | null {
-  const stepCount = activeGoals.filter((g) => g.parentId === target.id).length;
-  if (stepCount > 0) {
-    return {
-      title: target.level === "bhag" ? "Remove your Big Vision?" : "Remove this goal?",
-      message:
-        stepCount === 1
-          ? "The step under it stays on your board."
-          : `The ${stepCount} steps under it stay on your board.`,
-      confirmLabel: "Remove",
-    };
-  }
-  if (target.level === "bhag") {
-    return {
-      title: "Remove your Big Vision?",
-      message: "You can write a new one any time.",
-      confirmLabel: "Remove",
-    };
-  }
-  return null;
-}
-
-/** Sends a removal once its undo window closes. `keepalive` lets it finish if the tab closes first. */
-export async function sendGoalRemoval(goalId: string): Promise<GoalRecord> {
-  const response = await fetch(`/api/goals/${goalId}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: "abandoned" }),
-    keepalive: true,
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload?.goal) {
-    throw new Error(payload?.error || "Could not remove the goal.");
-  }
-  return payload.goal as GoalRecord;
-}
-
-export default function GoalsPageClient({ initialGoals, initialGoalPlans }: GoalsPageClientProps) {
+export default function GoalsPageClient({ initialGoals, initialGoalPlans, onRemovalCommitted }: GoalsPageClientProps) {
   const { checkProgression } = useProgression();
   const { confirm, confirmDialog } = useConfirm();
   const { scheduleRemoval, undoToast } = useUndo();
@@ -368,12 +327,17 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       restoredLabel: "Goal restored.",
       focusAfterRestore: () =>
         document.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(goalId)}"] button[aria-label^="Remove"]`),
-      commit: async () => {
-        const updatedGoal = await sendGoalRemoval(goalId);
-        setGoals((current) => current.map((item) => (item.id === goalId ? updatedGoal : item)));
-        setGoalHidden(goalId, false);
-        await checkProgression();
-      },
+      commit: () =>
+        commitGoalRemoval(goalId, {
+          onRemoved: (updatedGoal) => {
+            setGoals((current) => current.map((item) => (item.id === goalId ? updatedGoal : item)));
+            setGoalHidden(goalId, false);
+          },
+          onCommitted: async () => {
+            await checkProgression();
+            onRemovalCommitted?.();
+          },
+        }),
       restore: () => setGoalHidden(goalId, false),
       onCommitError: (error) => {
         revealMessageRef.current = true;
@@ -417,10 +381,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
 
   // 2. BHAG goals
   const bhags = activeGoals.filter((g) => g.level === "bhag");
-  // Every goal is one Sage wrote down: the student waits on the instructor, so
-  // no prompt to start a Big Vision sits above the goal they have (FS1 review).
-  const showBigVision =
-    bhags.length > 0 || activeGoals.length === 0 || activeGoals.some((g) => g.status !== "proposed");
+  const showBigVision = showsBigVisionBlock(activeGoals);
 
   // 3. Build child mapping
   const childMap = new Map<string, GoalRecord[]>();
@@ -537,12 +498,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       {/* Confetti canvas overlay */}
       <canvas ref={confettiCanvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 h-screen w-screen" />
 
-      <div className="surface-section p-5">
-        <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
-          Build your goals here. Ask Sage for coaching help when you want clearer next steps.
-          Status changes stay visible to your instructor and match your dashboard.
-        </p>
-      </div>
+      <p className="text-sm text-[var(--ink-muted)]">Your instructor can see what you check off.</p>
 
       {message ? (
         <div
@@ -559,8 +515,8 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       ) : null}
 
       {/* Long-term Big Vision goal */}
-      {/* The next-step card links here (/goals#big-vision) while a proposed Big
-          Vision waits on the instructor. scroll-mt-28 clears the phone's fixed top bar. */}
+      {/* The home page's next-step card and the chat's goal receipt link here
+          (/goals#big-vision). scroll-mt-28 clears the phone's fixed top bar. */}
       {showBigVision && (
         <div id="big-vision" className="scroll-mt-28 surface-section p-6 bg-gradient-to-br from-warning-soft/80 to-warning-soft/50 border-warning/80 relative overflow-hidden rounded-2xl">
           <div className="tape-effect bg-warning/40 border-warning/20" />
@@ -625,16 +581,21 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                         >
                           <PencilSimple size={16} />
                         </button>
-                        <button
-                          onClick={() => handleRemoveGoal(bhag.id)}
-                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-danger-soft text-[var(--ink-muted)] hover:text-danger"
-                          aria-label="Remove Big Vision"
-                        >
-                          <Trash size={16} aria-hidden="true" />
-                        </button>
+                        {bhag.status !== "proposed" && (
+                          <button
+                            onClick={() => handleRemoveGoal(bhag.id)}
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-danger-soft text-[var(--ink-muted)] hover:text-danger"
+                            aria-label="Remove Big Vision"
+                          >
+                            <Trash size={16} aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
+                )}
+                {bhag.status === "proposed" && (
+                  <ProposedGoalNote goalId={bhag.id} onRemove={() => handleRemoveGoal(bhag.id)} />
                 )}
               </div>
             ))
@@ -679,8 +640,8 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
       )}
 
       {/* Main Board Label */}
-      {/* The next-step card links here (/goals#goal-roadmap) while a goal waits on
-          the instructor. scroll-mt-28 keeps the heading below the phone's fixed top bar. */}
+      {/* The home page's next-step card and the chat's goal receipt link here
+          (/goals#goal-roadmap). scroll-mt-28 keeps the heading below the phone's fixed top bar. */}
       <div id="goal-roadmap" className="scroll-mt-28 pt-2 border-t border-[var(--border)]">
         <h2 className="font-display text-2xl text-[var(--ink-strong)]">My Goal Roadmap</h2>
         <p className="text-sm text-[var(--ink-muted)]">
@@ -732,14 +693,14 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                     the read-aloud and Ask Sage column it was 18px wide on a phone. */}
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-dashed border-[var(--border)] pb-2">
                   <div className="min-w-0 grow basis-44">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-bold uppercase tracking-wider text-success">
                         Monthly Plan
                       </span>
                       {isMProposed && (
                         <>
                           <span className="rounded-full bg-brand-deep-soft text-brand-deep px-2 py-0.5 text-xs font-semibold">
-                            SAGE SUGGESTION
+                            From Sage
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft text-warning px-2 py-0.5 text-xs font-semibold">
                             <Clock size={12} weight="bold" aria-hidden="true" />
@@ -762,7 +723,8 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                             setEditingGoalId(monthly.id);
                             setEditingGoalContent(monthly.content);
                           }}
-                          onDismiss={() => handleRemoveGoal(monthly.id)}
+                          // A goal Sage wrote down offers Remove once, in its note below.
+                          onDismiss={isMProposed ? undefined : () => handleRemoveGoal(monthly.id)}
                         />
                       </div>
                     )}
@@ -839,19 +801,7 @@ export default function GoalsPageClient({ initialGoals, initialGoalPlans }: Goal
                 )}
 
                 {isMProposed && (
-                  <div className="mt-2 callout text-xs text-[var(--ink-strong)]">
-                    <p className="font-semibold">{GOAL_RECEIPT_TEXT}</p>
-                    <p className="mt-1">Not a good fit? You can remove it.</p>
-                    <div className="mt-2 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveGoal(monthly.id)}
-                        className="inline-flex min-h-11 items-center border border-brand-deep bg-white dark:bg-black/30 text-brand-deep font-semibold rounded px-2.5 py-1 hover:bg-brand-deep-soft"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
+                  <ProposedGoalNote goalId={monthly.id} onRemove={() => handleRemoveGoal(monthly.id)} />
                 )}
               </div>
 

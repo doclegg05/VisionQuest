@@ -1,6 +1,9 @@
 export const GOAL_LEVELS = ["bhag", "monthly", "weekly", "daily", "task"] as const;
 export type GoalLevel = (typeof GOAL_LEVELS)[number];
 
+/** The longest goal text the create route accepts (POST /api/goals). */
+export const GOAL_CONTENT_MAX_LENGTH = 500;
+
 export const GOAL_LEVEL_META: Record<GoalLevel, { label: string; icon: string }> = {
   bhag: { label: "Big Vision", icon: "⭐" },
   monthly: { label: "Monthly Goal", icon: "📅" },

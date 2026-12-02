@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import GoalsPageClient from "@/components/goals/GoalsPageClient";
+import { GoalsBoard } from "@/components/goals/GoalsBoard";
+import { SavedGoalNotice } from "@/components/goals/SavedGoalNotice";
 import StudentPathwayPlan from "@/components/goals/StudentPathwayPlan";
 import { GoalsEmptyState } from "@/components/goals/GoalsEmptyState";
 import PageIntro from "@/components/ui/PageIntro";
@@ -15,10 +16,17 @@ export interface GoalsPageViewProps {
   nextStep: Omit<PathToEmploymentProps, "variant" | "currentPath">;
   /** The readiness mountain. A slot, so the page passes the lazy client copy. */
   mountain: ReactNode;
+  /** True on the visit right after the first save (/goals?saved=1): shows the saved notice. */
+  justSaved: boolean;
 }
 
 /** This page's path, so the next-step card does not link back to it. */
 const GOALS_PATH = "/goals";
+
+/** The newest Big Vision still on the page, for the saved notice. */
+function latestBigVision(goals: ReadonlyArray<StudentGoalPlanGoal>): StudentGoalPlanGoal | undefined {
+  return goals.filter((goal) => goal.level === "bhag" && goal.status !== "abandoned").at(-1);
+}
 
 /** A goal the student removed is gone from the page, so it does not count. */
 export function hasGoalOnPage(goals: ReadonlyArray<Pick<StudentGoalPlanGoal, "status">>): boolean {
@@ -30,7 +38,7 @@ export function hasGoalOnPage(goals: ReadonlyArray<Pick<StudentGoalPlanGoal, "st
  * With no goal yet it is one question and one button (FS8); the mountain,
  * the next-step card and the roadmap appear once a goal exists.
  */
-export function GoalsPageView({ goals, goalPlans, nextStep, mountain }: GoalsPageViewProps) {
+export function GoalsPageView({ goals, goalPlans, nextStep, mountain, justSaved }: GoalsPageViewProps) {
   if (!hasGoalOnPage(goals)) {
     return (
       <div className="page-shell">
@@ -39,8 +47,11 @@ export function GoalsPageView({ goals, goalPlans, nextStep, mountain }: GoalsPag
     );
   }
 
+  const savedVision = justSaved ? latestBigVision(goals) : undefined;
+
   return (
     <div className="page-shell space-y-6">
+      {savedVision ? <SavedGoalNotice content={savedVision.content} /> : null}
       <PathToEmployment {...nextStep} variant="compact" currentPath={GOALS_PATH} />
       <div className="surface-section mb-4 overflow-hidden p-0">{mountain}</div>
       <PageIntro
@@ -53,7 +64,7 @@ export function GoalsPageView({ goals, goalPlans, nextStep, mountain }: GoalsPag
           </Link>
         )}
       />
-      <GoalsPageClient initialGoals={goals} initialGoalPlans={goalPlans} />
+      <GoalsBoard goals={goals} goalPlans={goalPlans} />
       <StudentPathwayPlan goals={goals} />
     </div>
   );

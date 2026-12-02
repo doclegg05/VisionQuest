@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CheckCircle, Clock, Lock, Sparkle, WarningCircle, ArrowRight } from "@phosphor-icons/react";
 import type { PathStep, PathStepKey } from "@/lib/progression/student-next-step";
-import { WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
+import { NOTHING_TO_DO_NOW, WAITING_ON_INSTRUCTOR } from "@/lib/progression/goal-review";
 
 export interface PathToEmploymentProps {
   currentStepKey: PathStepKey;
@@ -19,12 +19,12 @@ export interface PathToEmploymentProps {
    * "compact": one line naming the same next step, so the page's own content
    * starts at the top of the viewport instead of a screen below it.
    */
+  variant?: "full" | "compact";
   /**
-   * The path of the page the card sits on. When the next step is on that same
-   * page, the compact card names the step without linking back to it.
+   * The path of the page the compact card sits on. When the next step is on
+   * that same page, the card names the step in place instead of linking back.
    */
   currentPath?: string;
-  variant?: "full" | "compact";
   /**
    * The current step waits on the instructor (StudentNextStepResult): the
    * Orientation step or the Goal step. The card reads as waiting, not as a
@@ -51,7 +51,7 @@ const WAITING_LINK_CLASSES = `inline-flex min-h-[48px] shrink-0 self-start items
  */
 export function stepStatusPhrase(step: PathStep, isCurrent: boolean): string {
   if (step.status === "blocked") return "Needs attention.";
-  if (isCurrent && step.waitingOnInstructor) return `${WAITING_ON_INSTRUCTOR}. You don't need to do anything now.`;
+  if (isCurrent && step.waitingOnInstructor) return `${WAITING_ON_INSTRUCTOR}. ${NOTHING_TO_DO_NOW}`;
   if (isCurrent) return "This is your next step.";
 
   switch (step.status) {
@@ -72,6 +72,9 @@ export function stepStatusPhrase(step: PathStep, isCurrent: boolean): string {
 
 const COMPACT_CARD_CLASSES =
   "surface-section flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 shadow-sm";
+
+/** The card on its own page: muted surface, no border or shadow. */
+const IN_PLACE_CARD_CLASSES = "w-full rounded-2xl bg-[var(--surface-muted)] px-4 py-3";
 
 /** A link's path without its #section or ?query. */
 function pathOf(link: string): string {
@@ -126,12 +129,15 @@ export function PathToEmployment({
         )}
       </span>
     );
-    // A link to the page the student is already on does nothing, so there
-    // the card only names the step (FS1 review).
+    // On the page the next step points to, a link back would only reload or
+    // jump down the page, so the card names the step in place (FS1 review).
+    // Quiet chrome, so it does not look like something to tap.
     if (currentPath !== undefined && pathOf(actionLink) === currentPath) {
       return (
-        <div data-testid="current-target-cta" className={COMPACT_CARD_CLASSES}>
+        <div data-testid="current-target-cta" className={IN_PLACE_CARD_CLASSES}>
           {summary}
+          <p className="mt-1 text-sm text-[var(--ink-strong)]">{title}</p>
+          {isWaiting && <p className="mt-0.5 text-sm text-[var(--ink-muted)]">{NOTHING_TO_DO_NOW}</p>}
         </div>
       );
     }

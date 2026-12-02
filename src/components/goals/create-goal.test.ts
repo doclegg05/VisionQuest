@@ -59,12 +59,14 @@ describe("submitFirstGoal: the empty Goals page's save (FS8)", () => {
   });
 
   it("ignores a second tap while the first save is still going", async () => {
-    let release: (response: Response) => void = () => {};
-    const calls = stubFetch(() => new Promise<Response>((resolve) => (release = resolve)));
+    // Every pending reply is released, so a missing guard fails here instead of hanging.
+    const pending: Array<(response: Response) => void> = [];
+    const calls = stubFetch(() => new Promise<Response>((resolve) => pending.push(resolve)));
     const inFlight = { current: false };
     const first = submitFirstGoal("welder", inFlight);
-    assert.equal(await submitFirstGoal("welder", inFlight), "skipped");
-    release(okResponse());
+    const second = submitFirstGoal("welder", inFlight);
+    for (const resolve of pending) resolve(okResponse());
+    assert.equal(await second, "skipped");
     assert.equal(await first, "saved");
     assert.equal(calls.length, 1);
     assert.equal(await submitFirstGoal("welder", inFlight), "skipped", "no second save before the page moves on");
