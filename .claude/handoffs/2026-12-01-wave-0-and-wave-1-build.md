@@ -1,0 +1,61 @@
+# Wave 0 and wave 1 build: 2026-12-01
+
+This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Britt approved the plan and asked for it to be built by subagents on Opus 5.5, with the orchestrator briefing, checking and shipping but not building. Wave 0 was built and partly merged. Wave 1 was built and reviewed on local branches and is not pushed. Five pieces of wave 2 are running. The plan's Progress table is the record for every task; this file says where to look and what is waiting.
+
+## Where the work is
+
+| What | Where | State |
+| --- | --- | --- |
+| The plan, the specs, `decisions.tsv` | Branch `t3/visionquest-review-recommendations`, pull request #301 | Local commits since the last push are held. Lookout failed #301 with "push nothing more", so nothing is pushed there until Britt says so. |
+| Wave 0 | `main` and open pull requests | TS1, TS2, MON1 and MON2 are on `main`. SG8, PM3, DB2, MON3, RH2 and TS3 are built and reviewed and not merged. DB1 is done and red on purpose. PM2 and IH2a are done. |
+| All of wave 1 | Local branch `fs14/scheduled-messages-skip-locked`, head `72cfb6c5` | 186 commits on top of `c6048f7e`. It holds FS1, FS2, FS4, FS5, FS6, FS7, FS10, FS14, SH2, SH3 and the menu tests. Not pushed. |
+| Wave 1 without the orientation lock | Local branch `wave1/integration-2026-12-01`, head `22a46112` | Everything above except FS10 and FS14. Not pushed. |
+| The orientation lock alone | Local branch `fs10/orientation-approval`, head `0e75b33c` | FS10 on top of the integration branch. Not pushed. |
+| Wave 2, running | Local branches `fs8/empty-goals-one-field`, `fs13/sage-goal-needs-confirmation`, `rh1/permission-table`, `sh1/student-home-mock`, `ih1/instructor-home-mock` | Started at the end of this session. No result read yet. |
+
+`c6048f7e` is `main` plus the open test-infrastructure pull requests. Every wave 1 branch starts there.
+
+## What was decided, and why
+
+- **Wave 1 stays on local branches until Britt says who is merging.** Pull requests were merged and marked ready from Britt's GitHub account during the session, some within seconds of being marked ready and one with "Do not merge" at the top. Nobody in the session did it and Lookout's code does not. Wave 1 changes what the live demo shows, and the plan says Britt names the day it merges.
+- **Nothing merges until OW1 is answered.** Production has not deployed `main` since Nov 10. A merge starts a Render deploy, and the likeliest cause of the stall is a start-up check added in #300.
+- **The orientation lock (FS10) keeps its approval in a new table.** `OrientationApproval` is insert-only for the app's database role. One column on the student row mirrors it and only a database trigger sets it, so the session reads the lock in the query it already makes and both launch-metric pins stay where they were. Routes open during orientation by declaring it, and two walk tests fail when a route or page has no declaration. This design passed security, database, code and UX review. Britt has not yet seen the schema change.
+- **OW3 is on hold.** As first written it would have put the production admin database key in a secret on a public repository. MON2 built a role that reads a health summary only.
+- **Wave 2 started only where no answer from Britt is needed.** FS11 and FS12 are held because they build on FS10's table.
+
+## What is not proven
+
+Chromium and Postgres do not run in the session sandbox. For wave 1 these have never run:
+
+- Every browser spec: the three harness specs, day one, the student journey, the teacher loop and the benchmark journeys.
+- The database suite on Postgres 16, with its new minimum of 334 cases. The builder used an in-process Postgres (PGlite) as a stand-in.
+- The Sage evaluations. FS10 changed what the daily briefing is given and bumped `SAGE_PROMPT_REVISION` to `2026-12-02.1`.
+- `next build`.
+
+Unit suite on `72cfb6c5`: 12,008 passing. Two tests always fail in the sandbox because they start the `tsx` program: the forms-delivery "stages a bundled PDF" test and the strict-CSP test in `zod-csp.test.ts`. Launch-metric pins are unchanged at 34 cold, 30 warm and 7.1 statements a minute.
+
+Britt can run the three harness specs on the Mac, with no server, database or network:
+`bash "/private/tmp/claude-501/-Users-brittlegg--t3-worktrees-VisionQuest-t3-79ff1cf1-ea50343541616725/0540ecd4-eb2a-4ec3-85a0-38b6c8cac5cb/scratchpad/run-wave1-harness-specs.sh"`
+That path is in a temporary folder and a restart can clear it.
+
+## Waiting on Britt
+
+1. Who or what is merging and marking pull requests ready from Britt's GitHub account.
+2. OW1: why Render has not deployed `main` since Nov 10. Read the Render Events page for the `visionquest` service.
+3. May the held plan commits be pushed to #301.
+4. Sign-off on IH2a's alert table and its three choices (the low-mood notice, the two crisis-detector guards, the good-news item).
+5. The orientation lock. Sixteen questions are listed under "Open for Britt" in the FS10 section of the specs file. The ones that block a merge: the schema change, which existing students are let through at deploy, and what a locked student can reach in a crisis (the mood check-in and chat are closed while locked; Help shows the 988 lines).
+6. From SH3: a "new reply" button for a reader who scrolled up, the unused space under the phone chat, and whether "About Sage" opens in the same tab.
+7. From SG15: which staff-worded alerts a student's Sage should hear about.
+8. Whether to reset the `journey-day1` benchmark baseline from 14 taps to 15.
+9. Whether to drop the benchmark suite's production cron-health path.
+10. The day wave 1 merges. The cohort demo ends 2026-12-18.
+
+One cleanup for Britt's terminal: `pkill -f "bridge.mjs 55433"` stops a leftover in-memory database process a builder started.
+
+## Next for the orchestrator
+
+1. Read each of the five wave 2 results from its branch, not from the builder's summary. Review per the plan's row: FS8 code and UX; FS13 code and security audit; RH1 code, the security specialist and the database reviewer. Render the two mocks, send back what is wrong, then show them to Britt.
+2. RH1 changes no behaviour and starts from `c6048f7e`, so after its reviews say ship it can go up as its own pull request. FS8 and FS13 sit on the wave 1 stack and stay local.
+3. When Britt answers, push wave 1 in the order the plan gives, each with a merge commit, and let CI prove what the sandbox could not.
+4. Older follow-ups: close #306 once #310 merges; reconcile #305's OW3 step with #315; rename `INSTRUCTOR_GOAL_REVIEW`.
