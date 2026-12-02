@@ -37,6 +37,8 @@ const WRAPPERS: Readonly<Record<string, Readonly<Record<string, WrapperRole>>>> 
  */
 const HAND_READ_IMPORTS: Readonly<Record<string, ReadonlySet<string> | "any">> = {
   "@/lib/auth": new Set(["getSession", "verifyToken", "clearSession"]),
+  // Where verifyToken is really exported.
+  "@/lib/session-token": new Set(["verifyToken"]),
   "next/headers": new Set(["cookies", "headers"]),
   "@/lib/rls-headers": "any",
 };
@@ -55,12 +57,83 @@ const REVIEWED_HAND_READERS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
- * Route files with a handler outside the session wrappers that import the app
- * `prisma` client. db.ts gives such a query the row-level context the proxy
- * derived from the request, so it would answer as whoever is signed in, gate
- * or no gate. Each one here is reviewed.
+ * Every handler outside the session wrappers, reviewed one by one. The gate
+ * cannot see these, so instead of guessing how a route might read data, the
+ * walk allows only the ones listed here: a new unwrapped route fails until
+ * someone reviews it, however it reads its data.
  */
-const REVIEWED_UNWRAPPED_PRISMA: ReadonlyMap<string, string> = new Map([]);
+const REVIEWED_PUBLIC_ROUTES: ReadonlyMap<string, string> = new Map([
+  // Sign-in, recovery and sign-out.
+  ["POST /api/auth/login", "sign-in"],
+  ["POST /api/auth/mfa/challenge", "sign-in, second step"],
+  ["GET /api/auth/google", "starts Google sign-in"],
+  ["GET /api/auth/google/callback", "finishes Google sign-in"],
+  ["POST /api/auth/forgot-password", "account recovery"],
+  ["POST /api/auth/reset-password", "account recovery"],
+  ["POST /api/auth/reset-password/questions", "account recovery"],
+  ["POST /api/auth/register-teacher", "staff registration with a key"],
+  ["DELETE /api/auth/session", "sign-out: clears the cookie, reads no data"],
+  ["POST /api/staff-invites/accept", "a staff invitation, by token"],
+  ["POST /api/staff-invites/accept/code", "a staff invitation code"],
+  // Internal cron routes: a bearer secret, never a session.
+  ["POST /api/internal/alerts/sync", "cron"],
+  ["POST /api/internal/appointments/reminders", "cron"],
+  ["GET /api/internal/coaching/daily", "cron"],
+  ["POST /api/internal/cron-health", "cron"],
+  ["POST /api/internal/evidence-gap-detection", "cron"],
+  ["POST /api/internal/goal-stale-detection", "cron"],
+  ["POST /api/internal/jobs/browse-refresh", "cron"],
+  ["POST /api/internal/jobs/process", "cron"],
+  ["POST /api/internal/jobs/scrape", "cron"],
+  ["POST /api/internal/memory/consolidate", "cron"],
+  ["POST /api/internal/nudges/run", "cron"],
+  ["POST /api/internal/rag/backfill", "cron"],
+  ["GET /api/internal/sage/briefing", "cron"],
+  ["POST /api/internal/sage/briefing", "cron"],
+  ["POST /api/internal/wagers/resolve", "cron"],
+  // Health, browser reports, webhooks.
+  ["GET /api/health", "monitoring; names no person"],
+  ["POST /api/csp-report", "browser policy reports"],
+  ["POST /api/sms/inbound", "the SMS provider's webhook, by signature"],
+  ["POST /api/intake/webhook", "the intake form's webhook, by secret"],
+  // Connect: an employer's page, by token.
+  ["POST /api/connect/employer/[token]/hired", "employer, by token"],
+  ["POST /api/connect/employer/[token]/interested", "employer, by token"],
+  ["POST /api/connect/employer/[token]/not-now", "employer, by token"],
+  ["GET /api/connect/employer/[token]/packet", "employer, by token"],
+  // Public pages' data.
+  ["GET /api/verify/document", "public document verification"],
+  ["POST /api/intake/submit", "the public intake form"],
+  ["POST /api/demo/instructor", "starts a demo instructor session"],
+  ["POST /api/demo/student", "starts a demo student session"],
+  // Staff-only by a hand check (reviewed in REVIEWED_HAND_READERS too).
+  ["GET /api/forms/orientation-packet", "refuses every role but teacher and admin"],
+  ["GET /api/teacher/classes/export-packets", "refuses every role but staff and coordinators"],
+  // Answers only with a refusal.
+  ["GET /api/teacher/connect/batch-workforce-wv", "answers 405: the download is the POST, under withTeacherAuth"],
+  ["GET /api/dev-login", "retired: answers 404 and reads nothing"],
+]);
+
+/** Modules a route must import by their alias, never by a relative path, so the checks above see them. */
+const ALIASED_ONLY = /(?:^|\/)(?:auth|db|rls-headers|session-token)(?:\.[cm]?[jt]sx?)?$/u;
+
+/** Shapes the walk cannot see through: a dynamic import, require, or a relative import of a guarded module. */
+function forbiddenShapes(sf: ts.SourceFile): string[] {
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) found.push("dynamic import()");
+      if (ts.isIdentifier(node.expression) && node.expression.text === "require") found.push("require()");
+    }
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const from = node.moduleSpecifier.text;
+      if (from.startsWith(".") && ALIASED_ONLY.test(from)) found.push(`relative import of ${from}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
 
 interface Handler {
   key: string;
@@ -143,7 +216,8 @@ function handlersOf(sf: ts.SourceFile, pattern: string): Handler[] {
     if (!isExported(stmt)) continue;
     if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
-        if (!ts.isIdentifier(decl.name) || !METHODS.has(decl.name.text)) continue;
+        assert.ok(ts.isIdentifier(decl.name), `${pattern}: an exported binding must be a plain name, not a pattern`);
+        if (!METHODS.has(decl.name.text)) continue;
         const key = `${decl.name.text} ${pattern}`;
         const init = decl.initializer;
         assert.ok(init && ts.isCallExpression(init), `${key}: a handler must be a wrapper call`);
@@ -165,9 +239,6 @@ function readsByHand(imports: Map<string, Imported>): boolean {
   return false;
 }
 
-function importsAppPrisma(imports: Map<string, Imported>): boolean {
-  return [...imports.values()].some(({ module, name }) => module === "@/lib/db" && (name === "prisma" || name === "*"));
-}
 
 function routeFiles(): string[] {
   return readdirSync(API_DIR, { recursive: true, encoding: "utf8" }).filter((f) => ROUTE_FILE.test(path.basename(f)));
@@ -205,19 +276,21 @@ describe("FS10 orientation gate: the API routes open to a locked student", () =>
     assert.deepEqual(unreviewed, [], "a route reads the session by hand; put it under withAuth");
   });
 
-  it("finds no handler outside the session wrappers that queries with the app prisma client, unreviewed", () => {
-    const unreviewed = files
-      .filter((file) => handlersIn(file).some((h) => h.kind === "public") && importsAppPrisma(importsOf(parse(file))))
-      .map(urlPattern)
-      .filter((pattern) => !REVIEWED_UNWRAPPED_PRISMA.has(pattern));
-    assert.deepEqual(unreviewed, [], "an unwrapped handler would query as whoever the proxy says is signed in");
+  it("allows a handler outside the session wrappers only when it is on the reviewed public list", () => {
+    const unreviewed = handlers.filter((h) => h.kind === "public" && !REVIEWED_PUBLIC_ROUTES.has(h.key)).map((h) => h.key);
+    assert.deepEqual(unreviewed, [], "an unwrapped route; review it and add it to REVIEWED_PUBLIC_ROUTES");
+  });
+
+  it("finds no dynamic import, require, or relative import of the auth, database or header modules", () => {
+    const offenders = files.flatMap((file) => forbiddenShapes(parse(file)).map((shape) => `${urlPattern(file)}: ${shape}`));
+    assert.deepEqual(offenders, []);
   });
 
   it("keeps every reviewed entry real, so the review lists cannot rot", () => {
     const patterns = new Set(files.map(urlPattern));
-    for (const pattern of [...REVIEWED_HAND_READERS.keys(), ...REVIEWED_UNWRAPPED_PRISMA.keys()]) {
-      assert.ok(patterns.has(pattern), pattern);
-    }
+    for (const pattern of REVIEWED_HAND_READERS.keys()) assert.ok(patterns.has(pattern), pattern);
+    const publicKeys = new Set(handlers.filter((h) => h.kind === "public").map((h) => h.key));
+    for (const key of REVIEWED_PUBLIC_ROUTES.keys()) assert.ok(publicKeys.has(key), `${key} is not an unwrapped handler; drop it`);
     const byPattern = new Map(files.map((file) => [urlPattern(file), file]));
     for (const pattern of REVIEWED_HAND_READERS.keys()) {
       assert.ok(readsByHand(importsOf(parse(byPattern.get(pattern)!))), `${pattern} no longer reads by hand; drop it`);
@@ -293,9 +366,19 @@ export const GET = withAuth(async () => new Response(), OPEN_DURING_ORIENTATION)
     assert.equal(readsByHand(importsOf(sf(`import { hashPassword } from "@/lib/auth";`))), false);
   });
 
-  it("finds the app prisma client, not the admin one", () => {
-    assert.equal(importsAppPrisma(importsOf(sf(`import { prisma } from "@/lib/db";`))), true);
-    assert.equal(importsAppPrisma(importsOf(sf(`import * as db from "@/lib/db";`))), true);
-    assert.equal(importsAppPrisma(importsOf(sf(`import { prismaAdmin } from "@/lib/db";`))), false);
+  it("refuses a dynamic import, require, a relative import of a guarded module, and a destructured export", () => {
+    assert.deepEqual(forbiddenShapes(sf(`const m = await import("@/lib/db");`)), ["dynamic import()"]);
+    assert.deepEqual(forbiddenShapes(sf(`const m = require("x");`)), ["require()"]);
+    assert.deepEqual(forbiddenShapes(sf(`import { prisma } from "../../../lib/db";`)), ["relative import of ../../../lib/db"]);
+    assert.deepEqual(forbiddenShapes(sf(`import { getSession } from "../lib/auth.ts";`)), ["relative import of ../lib/auth.ts"]);
+    assert.deepEqual(forbiddenShapes(sf(`import { x } from "./helpers";`)), []);
+    assert.throws(
+      () => handlersOf(sf(`import { withAuth } from "@/lib/api-error";\nexport const { GET } = { GET: withAuth(async () => new Response()) };`), "/api/x"),
+      /plain name/,
+    );
+  });
+
+  it("finds verifyToken where it is really exported", () => {
+    assert.equal(readsByHand(importsOf(sf(`import { verifyToken } from "@/lib/session-token";`))), true);
   });
 });

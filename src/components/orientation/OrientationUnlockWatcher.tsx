@@ -6,10 +6,12 @@ import { useNotifications } from "@/components/ui/NotificationProvider";
 import { createUnlockCheck, readSessionApproved } from "./unlock-check";
 
 /**
- * FS10: rendered by the student layout only while orientation is locked. When
- * the approval's notification arrives, or the tab regains focus and the
- * session says approved, it refreshes the layout once so the menu, the
- * Orientation page and its end screens open without a reload.
+ * FS10: rendered by the student layout only while orientation is locked. It
+ * refreshes the layout when the approval's notification arrives (once), or
+ * when the tab regains focus or becomes visible and the session says approved
+ * (each time), so the menu, the Orientation page and its end screens open
+ * without a reload. Once the layout opens it unmounts, so it cannot loop;
+ * OrientationUnlockAnnouncer, which stays mounted, says the app is open.
  */
 export function OrientationUnlockWatcher() {
   const router = useRouter();

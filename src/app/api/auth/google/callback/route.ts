@@ -8,6 +8,7 @@ import {
   normalizeEmail,
 } from "@/lib/auth";
 import crypto from "crypto";
+import { OAuth2Client } from "google-auth-library";
 import { logAuditEvent } from "@/lib/audit";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
@@ -228,7 +229,6 @@ export async function GET(req: NextRequest) {
     // This validates the RS256 signature, audience, issuer, and expiry.
     let userInfo: GoogleUserInfo;
     try {
-      const { OAuth2Client } = await import("google-auth-library");
       const client = new OAuth2Client(GOOGLE_CLIENT_ID);
       const ticket = await client.verifyIdToken({
         idToken: tokenData.id_token,

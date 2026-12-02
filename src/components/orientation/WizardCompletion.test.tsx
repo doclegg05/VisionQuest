@@ -17,7 +17,7 @@ describe("WizardCompletion", () => {
     assert.match(html, /<div[^>]*aria-hidden="true"[^>]*>🎉</);
     assert.match(html, /You finished your part</);
     // FS10: finishing earns nothing yet. The points come with the instructor's approval.
-    assert.match(html, /You finished every step\. Your instructor will check your orientation and approve it\./);
+    assert.match(html, /You finished every step\. Your instructor will check your orientation\./);
     assert.ok(!html.includes("XP"), "no points are claimed before the approval");
     assert.ok(!html.includes("You signed all your documents"), "some steps are read or marked done, not signed");
     assert.match(html, /One choice before you go/);
@@ -30,7 +30,7 @@ describe("WizardCompletion", () => {
   // The approval rule needs only the required items: an optional one can still be with the instructor.
   it("says every step they need is done and an optional step is still with the instructor", () => {
     const html = renderToString(<WizardCompletion completedForms={forms} everyItemDone={false} stillWaitingCount={1} />).replaceAll("<!-- -->", "");
-    assert.match(html, /You finished every step you need\. Your instructor will check your orientation and approve it\./);
+    assert.match(html, /You finished every step you need\. Your instructor will check your orientation\./);
     assert.match(html, /Your instructor will still check 1 optional step\./);
     assert.ok(!html.includes("You finished every step."), "not every step is done");
   });
@@ -67,7 +67,7 @@ describe("WizardCompletion while orientation is locked", () => {
     const html = renderToString(<WizardCompletion completedForms={forms} locked />).replaceAll("<!-- -->", "").replaceAll("&#x27;", "'");
     assert.match(html, /You finished your part</);
     assert.ok(!/<h2[^>]*>[^<]*!/.test(html), "no exclamation mark in the heading");
-    assert.match(html, /Your instructor will check your orientation and approve it\. Then the rest of VisionQuest opens\./);
+    assert.match(html, /Your instructor will check your orientation\. When they approve it, the rest of VisionQuest opens\./);
     assert.match(html, /You can log out now\. Come back after your instructor approves it\./);
     assert.match(primaryLinks(html)[0] ?? "", /href="\/help#who-to-ask"/);
     assert.match(html, />Who to ask</);
@@ -76,8 +76,13 @@ describe("WizardCompletion while orientation is locked", () => {
   });
 
   it("keeps the way home once approved, and says the instructor approved it", () => {
-    const html = renderToString(<WizardCompletion completedForms={forms} celebrate={false} />);
+    const html = renderToString(<WizardCompletion completedForms={forms} celebrate={false} approved />);
     assert.match(html, /href="\/dashboard"/);
     assert.match(html, /Your instructor approved your orientation\./);
+  });
+
+  it("says nothing about an approval the session does not show", () => {
+    const html = renderToString(<WizardCompletion completedForms={forms} celebrate={false} />);
+    assert.doesNotMatch(html, /Your instructor approved your orientation/);
   });
 });

@@ -48,14 +48,14 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: "sage",
     route: "/chat",
     heading: "Meet Sage, your AI coach",
-    body: "Once your instructor says yes, ask Sage about goals, forms, classes or jobs. Sage is a computer program, not a person, so it can make mistakes.",
+    body: "Once your instructor says yes, ask Sage about goals, forms or jobs. Sage is a computer program, not a person, and can be wrong, so check big things with your instructor.",
     icon: ChatCircleDots,
   },
   {
     id: "learning",
     route: "/learning",
     heading: "Learn and earn certificates",
-    body: "Your classes and learning sites are on the Learning page. When you pass a test, claim your badge and add your certificate on that page.",
+    body: "Once your instructor says yes, your classes and learning sites are on the Learning page. When you pass a test, claim your badge and add your certificate on that page.",
     icon: GraduationCap,
   },
   {

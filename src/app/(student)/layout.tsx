@@ -14,6 +14,7 @@ import { DemoAccountProvider } from "@/components/demo/DemoAccountContext";
 import { isOrientationLocked } from "@/lib/orientation-gate";
 import { OrientationLockProvider } from "@/components/orientation/OrientationLockContext";
 import { OrientationUnlockWatcher } from "@/components/orientation/OrientationUnlockWatcher";
+import { OrientationUnlockAnnouncer } from "@/components/orientation/OrientationUnlockAnnouncer";
 
 export default async function StudentLayout({
   children,
@@ -77,7 +78,10 @@ export default async function StudentLayout({
     <DemoAccountProvider value={session.demoAccount ?? null}>
       <OrientationLockProvider locked={orientationLocked}>
       <NotificationProvider>
+        {/* FS10: the watcher refreshes the layout once the student is approved;
+            the announcer stays mounted across that refresh and says so. */}
         {orientationLocked && <OrientationUnlockWatcher />}
+        <OrientationUnlockAnnouncer locked={orientationLocked} />
         <div className="app-frame min-h-screen">
           <NavBar studentName={session.displayName} role={session.role} navPhase={navPhase} orientationComplete={progState.orientationComplete || false} orientationLocked={orientationLocked} />
           <ProgressionProvider>

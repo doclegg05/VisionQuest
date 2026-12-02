@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { isSignedWebhookPath } from "@/lib/csrf";
@@ -79,7 +80,6 @@ export function signedRequestUrl(req: Request): string {
 
 /** One-way key for the rate limiter, so no phone number reaches the store. */
 async function phoneKey(from: string): Promise<string> {
-  const { createHash } = await import("node:crypto");
   return createHash("sha256").update(from).digest("hex").slice(0, 16);
 }
 

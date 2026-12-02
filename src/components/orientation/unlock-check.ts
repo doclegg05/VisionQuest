@@ -2,10 +2,13 @@ import { ORIENTATION_APPROVED_NOTIFICATION } from "@/lib/orientation-gate";
 
 /**
  * FS10: when the page frame of a locked student learns the student is now
- * approved, it refreshes the server-rendered layout once, so the menu opens
+ * approved, it refreshes the server-rendered layout, so the menu opens
  * without a reload. Two ways to learn it: the approval's notification
- * arriving, or a session read when the tab regains focus. Pure, so the rule
- * is tested without a browser.
+ * arriving (refreshes once), or a session read when the tab regains focus or
+ * becomes visible (refreshes each time it says approved, so a refresh that
+ * landed before the server saw the approval is not the last chance). The
+ * watcher checks only while locked, so this cannot loop. Pure, so the rule is
+ * tested without a browser.
  */
 export interface UnlockCheckDeps {
   /** Reads whether the session now says approved. May throw (offline). */
@@ -15,22 +18,16 @@ export interface UnlockCheckDeps {
 }
 
 export interface UnlockCheck {
-  /** Reads the session; refreshes once if it says approved. A failed read waits for the next focus. */
+  /** Reads the session; refreshes if it says approved. A failed read waits for the next focus. */
   check: () => Promise<void>;
   /** Refreshes once when the list holds the approval's notification. */
   sawNotifications: (types: readonly string[]) => void;
 }
 
 export function createUnlockCheck(deps: UnlockCheckDeps): UnlockCheck {
-  let refreshed = false;
-  const refreshOnce = () => {
-    if (refreshed) return;
-    refreshed = true;
-    deps.refresh();
-  };
+  let notified = false;
   return {
     async check() {
-      if (refreshed) return;
       let approved = false;
       try {
         approved = await deps.readApproved();
@@ -38,10 +35,12 @@ export function createUnlockCheck(deps: UnlockCheckDeps): UnlockCheck {
         // Offline or the server is busy: the next focus asks again.
         approved = false;
       }
-      if (approved) refreshOnce();
+      if (approved) deps.refresh();
     },
     sawNotifications(types) {
-      if (types.includes(ORIENTATION_APPROVED_NOTIFICATION.type)) refreshOnce();
+      if (notified || !types.includes(ORIENTATION_APPROVED_NOTIFICATION.type)) return;
+      notified = true;
+      deps.refresh();
     },
   };
 }
@@ -53,4 +52,13 @@ export async function readSessionApproved(fetchFn: typeof fetch = fetch): Promis
   const body: unknown = await res.json();
   const student = (body as { student?: { orientationApproved?: unknown } } | null)?.student;
   return student?.orientationApproved === true;
+}
+
+/**
+ * The sentence the page frame announces when this page saw the student go
+ * from locked to open, or null. A student who opens a page already approved
+ * hears nothing.
+ */
+export function unlockAnnouncement(wasLocked: boolean, locked: boolean): string | null {
+  return wasLocked && !locked ? ORIENTATION_APPROVED_NOTIFICATION.title : null;
 }

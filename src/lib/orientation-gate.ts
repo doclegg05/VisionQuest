@@ -107,9 +107,23 @@ export interface OrientationGateSession {
   orientationApproved?: boolean;
 }
 
-/** Whether this session is held to the open pages and routes. Only students are ever locked. */
+/**
+ * The roles never held by the lock: staff, coordinators and cdc. Fail closed:
+ * any other role, an unknown one included, is locked until its orientation is
+ * approved. The database treats an unrecognised role as a student, so the
+ * gate does too.
+ */
+export const NEVER_LOCKED_ROLES: ReadonlySet<string> = new Set([
+  "teacher",
+  "admin",
+  "coordinator",
+  "program_coordinator",
+  "cdc",
+]);
+
+/** Whether this session is held to the open pages and routes. */
 export function isOrientationLocked(session: OrientationGateSession): boolean {
-  return session.role === "student" && session.orientationApproved !== true;
+  return !NEVER_LOCKED_ROLES.has(session.role) && session.orientationApproved !== true;
 }
 
 /**

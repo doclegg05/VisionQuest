@@ -84,6 +84,15 @@ mock.module("@/components/orientation/OrientationUnlockWatcher", {
     },
   },
 });
+let announcerProps: Array<{ locked: boolean }> = [];
+mock.module("@/components/orientation/OrientationUnlockAnnouncer", {
+  exports: {
+    OrientationUnlockAnnouncer: (props: { locked: boolean }) => {
+      announcerProps.push(props);
+      return null;
+    },
+  },
+});
 mock.module("@/components/ui/NotificationProvider", {
   exports: { default: ({ children }: { children: unknown }) => children },
 });
@@ -318,12 +327,13 @@ describe("student layout tells the menu whether orientation is locked", () => {
     assert.equal(await lockedFlagFor(true), false);
   });
 
-  it("watches for the approval only while locked", async () => {
+  it("watches for the approval only while locked, and mounts the announcer for every student", async () => {
     watcherRenders = 0;
+    announcerProps = [];
     await lockedFlagFor(false);
     assert.equal(watcherRenders, 1);
-    watcherRenders = 0;
     await lockedFlagFor(true);
-    assert.equal(watcherRenders, 0);
+    assert.equal(watcherRenders, 1, "no watcher for an approved student");
+    assert.deepEqual(announcerProps, [{ locked: true }, { locked: false }]);
   });
 });

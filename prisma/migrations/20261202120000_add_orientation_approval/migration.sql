@@ -145,6 +145,13 @@ CREATE TRIGGER "orientation_approval_set_approved_at"
 -- A `demo` approval belongs only to a demo student: one whose demoAccount
 -- is 'student'. Checked on insert and on any change of source or student,
 -- whoever writes it, so no path can let a real student in as a demo one.
+--
+-- Only the admin client and migrations insert `demo` rows: the app role's
+-- policy admits `instructor` rows only. The function runs with the caller's
+-- rights (not SECURITY DEFINER) on purpose: those callers are outside
+-- row-level security and can read Student, and an app-role caller who could
+-- not see the student is refused by this check as well as by the policy.
+-- Running as the owner would add a privileged read for no caller who needs it.
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION visionquest.orientation_approval_demo_source_check()
 RETURNS trigger

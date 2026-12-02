@@ -140,7 +140,7 @@ test("student completes the Student Profile orientation step in the browser", as
   // The profile was the only pending item, so the wizard reaches completion.
   await expect(page.getByRole("heading", { name: "You finished your part" })).toBeVisible({ timeout: 20_000 });
   // FS10: still locked until an instructor approves, so no way home is offered.
-  await expect(page.getByText(/Then the rest of VisionQuest opens\./)).toBeVisible();
+  await expect(page.getByText(/When they approve it, the rest of VisionQuest opens\./)).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to Home" })).toHaveCount(0);
 
   // The answers landed on the student's SpokesRecord…

@@ -31,6 +31,8 @@ interface WizardCompletionProps {
    * rest of VisionQuest are closed. No "Go to Home".
    */
   locked?: boolean;
+  /** The session says an instructor approved orientation; only then does the done screen say so. */
+  approved?: boolean;
 }
 
 /**
@@ -44,10 +46,10 @@ const SIGNED_FORMS_NOTE = "Your instructor has your signed forms. Ask them if yo
  * FS10: finishing the steps awards nothing. The instructor's approval awards
  * the milestone and its points, so this screen says what happens next.
  */
-const APPROVAL_NEXT = "Your instructor will check your orientation and approve it.";
+const APPROVAL_NEXT = "Your instructor will check your orientation.";
 
 /** FS10: what the approval opens, said while the student waits for it. */
-const LOCKED_NEXT = "Then the rest of VisionQuest opens.";
+const LOCKED_NEXT = "When they approve it, the rest of VisionQuest opens.";
 
 /** FS10: under the consent choice while locked; nothing else in the app is open yet. */
 const LOCKED_LEAVE = "You can log out now. Come back after your instructor approves it.";
@@ -70,6 +72,7 @@ export default function WizardCompletion({
   stillWaitingCount = 0,
   focusOnMount = false,
   locked = false,
+  approved = false,
 }: WizardCompletionProps) {
   const headingRef = useHeadingFocus(focusOnMount);
 
@@ -79,7 +82,7 @@ export default function WizardCompletion({
         <h2 ref={headingRef} tabIndex={-1} className="font-display text-2xl text-[var(--ink-strong)] focus:outline-none">
           Your orientation is done
         </h2>
-        <p className="mt-2 text-sm text-[var(--ink-muted)]">Your instructor approved your orientation.</p>
+        {approved && <p className="mt-2 text-sm text-[var(--ink-muted)]">Your instructor approved your orientation.</p>}
         <ul className="mx-auto mt-4 max-w-md space-y-1.5 text-left">
           {completedForms.map((form) => (
             <li key={form.title} className="flex items-center gap-2 text-sm text-[var(--ink-strong)]">

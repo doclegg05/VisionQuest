@@ -156,6 +156,16 @@ describe("TOUR_STOPS and FS10", () => {
     assert.match(sage?.body ?? "", /^Once your instructor says yes, ask Sage/);
   });
 
+  it("keeps the advice to check big things with the instructor", () => {
+    const sage = TOUR_STOPS.find((stop) => stop.id === "sage");
+    assert.match(sage?.body ?? "", /check big things with your instructor/);
+  });
+
+  it("says Learning opens once the instructor says yes, like the other stops", () => {
+    const learning = TOUR_STOPS.find((stop) => stop.id === "learning");
+    assert.match(learning?.body ?? "", /^Once your instructor says yes, /);
+  });
+
   it("never says a page opens when orientation is merely done", () => {
     for (const stop of TOUR_STOPS) {
       assert.doesNotMatch(stop.body, /when orientation is done|after orientation,/i, stop.id);
