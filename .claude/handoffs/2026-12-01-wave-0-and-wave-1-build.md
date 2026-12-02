@@ -2,6 +2,8 @@
 
 This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Britt approved the plan and asked for it to be built by subagents on Opus 5.5, with the orchestrator briefing, checking and shipping but not building. Wave 0 was built and partly merged. Wave 1 was built and reviewed on local branches and is not pushed. Five pieces of wave 2 that needed none of Britt's answers were then built and reviewed the same way. The plan's Progress table is the record for every task; this file says where to look and what is waiting.
 
+**Update, 2026-12-02 afternoon.** Britt merged #301, #302, #305, #310 and #314 to #317, then #324 (the pre-launch note) and #325 (wave 1 without the orientation lock, `aad9ae9f`, squash). #325 went green on every check after three fixes the sandbox could not have found: Playwright could not load the icon package through `src/lib/tour-stops.ts`, the teacher's phone tab label wrapped and pushed the tab bar and More button out of place at 320 px and 150% text, and the command list lost the keyboard's highlight when it scrolled under a resting pointer. The table and lists below are the state before those merges, kept as written; where a row says "Not pushed" for wave 1 without the orientation lock, read "merged as #325". FS10 and FS14 are still local only.
+
 ## Where the work is
 
 | What | Where | State |
@@ -9,7 +11,7 @@ This continues `2026-12-01-project-review-and-build-plan.md`, the same day. Brit
 | The plan, the specs, `decisions.tsv` | Branch `t3/visionquest-review-recommendations`, pull request #301 | Local commits since the last push are held. Lookout failed #301 with "push nothing more", so nothing is pushed there until Britt says so. |
 | Wave 0 | `main` and open pull requests | TS1, TS2, MON1 and MON2 are on `main`. SG8, PM3, DB2, MON3, RH2 and TS3 are built and reviewed and not merged. DB1 is done and red on purpose. PM2 and IH2a are done. |
 | All of wave 1 | Local branch `fs14/scheduled-messages-skip-locked`, head `72cfb6c5` | 186 commits on top of `c6048f7e`. It holds FS1, FS2, FS4, FS5, FS6, FS7, FS10, FS14, SH2, SH3 and the menu tests. Not pushed. |
-| Wave 1 without the orientation lock | Local branch `wave1/integration-2026-12-01`, head `22a46112` | Everything above except FS10 and FS14. Not pushed. |
+| Wave 1 without the orientation lock | Local branch `wave1/integration-2026-12-01`, head `22a46112` | Everything above except FS10 and FS14. Merged 2026-12-02 as #325 (`aad9ae9f`). |
 | The orientation lock alone | Local branch `fs10/orientation-approval`, head `0e75b33c` | FS10 on top of the integration branch. Not pushed. |
 | FS8, the empty Goals page | Local branch `fs8/empty-goals-one-field`, head `0da1548f` (on the wave 1 integration head) | Through review. Its browser test has never run. |
 | FS13, Sage goals need confirmation | Local branch `fs13/sage-goal-needs-confirmation`, head `a7e12869` (on the wave 1 integration head) | Through review. |
@@ -42,7 +44,7 @@ Britt can run the three harness specs on the Mac, with no server, database or ne
 
 ## Waiting on Britt
 
-1. Answered 2026-12-02: Britt merges and marks pull requests ready personally. Open in its place: a go to push wave 1 without the orientation lock as draft pull requests.
+1. Answered 2026-12-02: Britt merges and marks pull requests ready personally. Done: wave 1 without the orientation lock was pushed as #325 and merged 2026-12-02.
 2. OW1: cause found 2026-12-02 (the build runs out of memory). #323 is merged, and Render still built with its old command. Britt's one step, at any time: paste the new Build Command into the Render dashboard and deploy. The plan's OW1 row has the exact line and what to do if a boot probe refuses to start.
 3. May the held plan commits be pushed to #301.
 4. Sign-off on IH2a's alert table and its three choices (the low-mood notice, the two crisis-detector guards, the good-news item).
@@ -51,7 +53,7 @@ Britt can run the three harness specs on the Mac, with no server, database or ne
 7. From SG15: which staff-worded alerts a student's Sage should hear about.
 8. Whether to reset the `journey-day1` benchmark baseline from 14 taps to 15.
 9. Whether to drop the benchmark suite's production cron-health path.
-10. The day wave 1 merges. The cohort demo ends 2026-12-18.
+10. Done for wave 1 without the orientation lock (#325, merged 2026-12-02). Open: when FS10 and FS14 go up.
 
 11. Whether instructors keep access to a student's whole chat history. The archive an instructor can build and download for a student in their classes holds every chat with Sage, and the AI Review screen shows up to 8,000 characters of one. Both are logged. The 2026-07-20 decision says "no teacher transcript access". Found by RH1's security review and read in the code.
 12. From FS13: what to do with Sage goals already counted with no confirmation (a read-only count is written and has been run nowhere), whether a second confirm may replace the first confirmer, and whether a student may reword a goal after an instructor confirmed it.
@@ -67,5 +69,5 @@ One cleanup for Britt's terminal: `pkill -f "bridge.mjs 55433"` stops a leftover
 
 1. Nothing is running. Every wave 2 task not already built waits on Britt: SH1 and IH1 on the mocks, IH2b on the alert table, IH2c on a yes, FS11 and FS12 on the orientation lock's table, FS9 and SH4 on SH1.
 2. RH1 is draft pull request #322, starting from `c6048f7e`, so #317 merges first. Its first CI run passed the step "Run permission table RLS agreement test". Do not run Lookout on it again until #317 merges: two of its five runs are spent on fails with no finding. FS8 and FS13 sit on the wave 1 stack and stay local with it. When FS8 meets the orientation lock, the day-one benchmark's tap count returns to 14 and its note needs one edit.
-3. When Britt answers, push wave 1 in the order the plan gives, each with a merge commit, and let CI prove what the sandbox could not.
+3. Wave 1 without the orientation lock is merged (#325). FS10 and FS14 go up on a new branch from `main` once Britt answers the orientation lock questions; FS8 and FS13 need rebasing onto `main` before they go up.
 4. Older follow-ups: close #306 once #310 merges; reconcile #305's OW3 step with #315; rename `INSTRUCTOR_GOAL_REVIEW`.
