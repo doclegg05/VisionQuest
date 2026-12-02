@@ -30,7 +30,9 @@ const CORE_SHAPES = {
       teacher: same(S_MC),
       admin: same(A),
       coordinator: same([SELF, MY_REGION], S),
-      // managed_student_ids returns student accounts only, never staff ids.
+      // managed_student_ids gives a program coordinator every role=student account, and also
+      // anyone, staff included, enrolled in a class in any region (P35). EVERY_STUDENT models
+      // the first part; the probe seed enrolls no staff account in a class with a region.
       program_coordinator: same([SELF, EVERY_STUDENT], S),
       cdc: same(S),
     },

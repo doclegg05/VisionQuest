@@ -166,9 +166,9 @@ export const CORE_PROBES = {
       return rows.map((row): ProbeRow => {
         const staffOwner = staff.get(row.studentId);
         if (!staffOwner) return personRow(world, row.id, row.studentId === world.users.studentIn ? "studentIn" : "studentOut");
-        // A staff enrollment sits in the outside class and region.
+        // A staff enrollment sits in the class with no region and no instructor.
         const base = personRow(world, row.id, staffOwner);
-        return { ...base, resource: { shape: "person", type: "studentWork", subjectId: world.users[staffOwner], classIds: [world.classOut], regionIds: [world.regionOut] } };
+        return { ...base, resource: { shape: "person", type: "studentWork", subjectId: world.users[staffOwner], classIds: [world.classNone], regionIds: [] } };
       });
     },
     read: (tx, ids) => tx.studentClassEnrollment.findMany(byIds(ids)),

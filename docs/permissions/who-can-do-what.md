@@ -72,6 +72,7 @@ A program generates this page from the rules in the code, and a test fails if th
 - Program coordinators cannot see referrals waiting for a class, though your decision R16 says they should.
 - Coordinators can ask Sage which students in their region need attention most. Sage answers with names and counts of open alerts, never what the alerts say.
 - Anyone who holds the administrator key can turn any active instructor into an administrator by typing that instructor's email. The instructor's password is not needed, the instructor is signed out everywhere and is not told, and the record of who did it shows only an internet address.
+- If an intake form sent in by the outside form service carries a staff member's email, VisionQuest files it under that staff account and enrolls the staff member in a class as if they were a student. No screen shows this, but the database would then let that class's instructors, the region's coordinator and every program coordinator reach the staff member's records the way they reach a student's.
 
 ## Access that does not depend on a role
 

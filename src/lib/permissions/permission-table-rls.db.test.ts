@@ -84,9 +84,14 @@ async function seedAll(db: PrismaClient, suffix: string, seeded: Seeded): Promis
   return ctx;
 }
 
-/** Removes everything the seed made, as far as it got; foreign keys with Restrict go first. */
-async function cleanupAll(db: PrismaClient, suffix: string, userIds: string[]): Promise<void> {
+/**
+ * Removes everything the seed made, as far as it got; foreign keys with Restrict go first.
+ * Seeded accounts are found by their suffixed login id, so a seed that failed part way leaves nothing.
+ */
+async function cleanupAll(db: PrismaClient, suffix: string): Promise<void> {
   const title = probeTitle(suffix);
+  const accounts = await db.student.findMany({ where: { studentId: { endsWith: `-${suffix}` } }, select: { id: true } });
+  const userIds = accounts.map((account) => account.id);
   await db.connection.deleteMany({ where: { OR: [{ studentId: { in: userIds } }, { employer: { name: title } }] } });
   await db.jobLead.deleteMany({ where: { employerName: title } });
   await db.employer.deleteMany({ where: { name: title } });
@@ -193,7 +198,7 @@ if (!ENABLED) {
 
     after(async () => {
       try {
-        await cleanupAll(db, suffix, ctx ? Object.values(ctx.world.users) : []);
+        await cleanupAll(db, suffix);
       } finally {
         await db.$disconnect();
       }

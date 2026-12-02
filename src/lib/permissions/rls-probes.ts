@@ -47,6 +47,8 @@ export interface World {
   regionOut: string;
   classIn: string;
   classOut: string;
+  /** A class with no region and no instructor; only the staff enrollments sit here. */
+  classNone: string;
   users: Record<OwnerKey, string>;
 }
 
@@ -180,6 +182,7 @@ export async function seedWorld(db: PrismaClient, suffix: string): Promise<World
   const regionOut = (await db.region.create({ data: { name: `Out ${suffix}`, code: `OUT-${suffix}` } })).id;
   const classIn = (await db.spokesClass.create({ data: { name: `In ${suffix}`, code: `CIN-${suffix}`, regionId: regionIn } })).id;
   const classOut = (await db.spokesClass.create({ data: { name: `Out ${suffix}`, code: `COUT-${suffix}`, regionId: regionOut } })).id;
+  const classNone = (await db.spokesClass.create({ data: { name: `None ${suffix}`, code: `CNONE-${suffix}` } })).id;
   const make = async (owner: OwnerKey): Promise<string> =>
     (await db.student.create({
       data: { studentId: `${owner}-${suffix}`, displayName: PROBE_TEXT, role: OWNER_ROLE[owner], passwordHash: "x" },
@@ -206,13 +209,17 @@ export async function seedWorld(db: PrismaClient, suffix: string): Promise<World
     data: [
       { classId: classIn, studentId: users.studentIn, status: "active" },
       { classId: classOut, studentId: users.studentOut, status: "active" },
-      // Staff enrolled in the OUTSIDE class, so their own enrollment rows exercise the SELF
-      // grant without making them managed students of any actor (only teacherOut teaches it).
-      { classId: classOut, studentId: users.teacher, status: "active" },
-      { classId: classOut, studentId: users.coordinator, status: "active" },
+      // Staff enrollments exercise the SELF grant on enrollment rows. managed_student_ids
+      // returns anyone enrolled in a class the actor instructs or in a class whose region the
+      // actor coordinates (every region, for a program coordinator), whatever the enrolled
+      // account's role (finding P35). So these sit in a class with no region and no
+      // instructor, which no actor's managed set reaches; a program coordinator still reads
+      // the rows through instructor_class_ids, which covers every class.
+      { classId: classNone, studentId: users.teacher, status: "active" },
+      { classId: classNone, studentId: users.coordinator, status: "active" },
     ],
   });
-  return { regionIn, regionOut, classIn, classOut, users };
+  return { regionIn, regionOut, classIn, classOut, classNone, users };
 }
 
 /** Runs `fn` as `vq_app` with the RLS settings the app derives for `role`. */

@@ -10,7 +10,7 @@
 export const FINDING_IDS = [
   "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
   "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25", "P26",
-  "P27", "P28", "P29", "P30", "P31", "P32", "P33", "P34",
+  "P27", "P28", "P29", "P30", "P31", "P32", "P33", "P34", "P35",
 ] as const;
 export type FindingId = (typeof FINDING_IDS)[number];
 
@@ -343,5 +343,15 @@ export const FINDINGS: readonly Finding[] = [
     today:
       "Progress counts and region reports have no table of their own: routes build them from goals, orientation, alerts and classes. The database test cannot check them as a record type, so each role's access to them rests on the agreement tests and on reading the routes. The tables they are built from are probed.",
     plainWords: null,
+  },
+  {
+    id: "P35",
+    severity: "low",
+    file: "prisma/migrations/20261107120000_org_tree_managed_student_ids/migration.sql; src/lib/intake/provision.ts; src/app/api/intake/webhook/route.ts",
+    symbol: "managed_student_ids; provisionIntakeStudent (existing-account path)",
+    today:
+      "managed_student_ids returns anyone enrolled in a class the actor instructs, or in a class whose region the actor coordinates (every region, for a program coordinator), with no check on the enrolled account's role; its third branch adds every role=student account for a program coordinator. So a staff account enrolled in a class becomes a managed student of that class's instructors, of the region's coordinator and of every program coordinator, and the database lets them read (and the instructors write) that account's rows on the student-scoped tables: goals, case notes, appointments, connections, SPOKES rows and the rest. One route can enroll a staff account today: the intake webhook on its bearer-secret path (no session) matches an existing account by email, or by a SPOKES record's name and birth date, with no role filter, upserts a SPOKES record onto it and enrolls it in the class matched by county. The signed-in staff path refuses the match (staffCanManageStudent requires role student), the class roster route creates new student accounts only, reassign-class requires role student, and the seed and demo scripts enroll students only. Routes that list a class or a region filter on role student, so no screen shows the enrolled staff account.",
+    plainWords:
+      "If an intake form sent in by the outside form service carries a staff member's email, VisionQuest files it under that staff account and enrolls the staff member in a class as if they were a student. No screen shows this, but the database would then let that class's instructors, the region's coordinator and every program coordinator reach the staff member's records the way they reach a student's.",
   },
 ];
