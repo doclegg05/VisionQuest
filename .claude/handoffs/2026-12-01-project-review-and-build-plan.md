@@ -4,7 +4,7 @@ Britt asked for a whole-project review after a month's pause, then for a plan a 
 
 ## What was written
 
-- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 63 task rows in streams FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
+- `docs/plans/2026-12-01-review-findings-build-plan.md`: steps, decisions V1 to V8, owner steps OW1 to OW10, waves, and 63 task rows in streams (grown to 73 by 2026-12-02 as tasks were added) FS, SH, IH, RH, SG, DB, TS, DS, MON and PM. Status: approved by Britt 2026-12-01. Wave 0 started the same day.
 - `docs/plans/2026-12-01-review-findings-specs.md`: one section per larger task, with the research sources.
 - Five rows in `docs/decisions/engineering-log.md` for Britt's decisions.
 
@@ -44,10 +44,10 @@ Britt asked for the plan to be built by subagents on Opus 5.5, with the orchestr
 
 - PM2 is done (`951583f0`): the stale lines in `.claude/MEMORY.md`, the Sage rule and the product brief are corrected.
 - IH2a is done. Its table of every alert type, with a proposed level and wording, is in the specs file under IH2. It found that low mood and a crisis phrase share one alert type and one daily key, so a later low mood can overwrite a crisis alert. The IH2b spec now gives low mood its own type. It also added task IH2c, two guards for known false alarms.
-- Six tasks are built or building as draft pull requests against `main`: SG8 (#302), TS1 (#303), MON1 (#304), PM3 (#305), and DB1 and TS2 on top of TS1's branch. Each built one has had an independent review. The plan's Progress table has the state of each.
+- Where the tasks stand, with the plan's Progress table as the record: TS1, TS2 and MON1 are on `main` (#307 and #304 were merged from Britt's GitHub account on 2026-12-01, outside the orchestrating session, and TS1 rode in with #307; #303 is closed). SG8 (#302), PM3 (#305), the TS2 follow-up (#308) and the MON1 follow-up (#309) are built and reviewed and not merged. DB1 (#306) is done and red on purpose. DB2 (#310) is built and waits on CI and on its database and security reviews.
 - The PM3 security review found that owner step OW3, as first written, would have put the production admin database key into a secret on a public repository. OW3 is on hold, and task MON2 builds a monitor role that can read a health summary only. Task MON3 stops the nightly results merge from redeploying the site, and OW2's proof run waits on it.
 - For OW1: `main` holds no database migration newer than the build that is live, so a release changes no table. PR #300 added two start-up checks (`AI_LOCAL_ONLY/AI_CLOUD_INFERENCE` and `COHORT_DEMO_MODE+REAL_STUDENT_DATA` in `src/lib/boot-probes.ts`), and one of them refusing to start is the likeliest reason the deploy never went live. Not confirmed: nobody has read the Render Events page.
 
-Waiting on Britt: sign-off on the IH2a table and its three choices (the low-mood notice, the two guards, the good-news item), and OW1. Nothing merges until OW1 is answered, because a merge to `main` starts a Render deploy. Until then a task whose "After" task is reviewed and green starts from that task's branch.
+Waiting on Britt: who merged #307 and #304, sign-off on the IH2a table and its three choices (the low-mood notice, the two guards, the good-news item), and OW1. Lookout has failed #301 five times, so nothing more is pushed to the plan branch until Britt says so. Nothing merges until OW1 is answered, because a merge to `main` starts a Render deploy. Until then a task whose "After" task is reviewed and green starts from that task's branch.
 
-Next for the orchestrator: verify each builder's follow-up from its diff and CI run, record DB1's three results from CI, then start TS3 after DB1, and RH2, MON2 and MON3 after MON1's fixes. Wave 1 has a date on it: the cohort demo ends 2026-12-18.
+Next for the orchestrator: verify each builder's follow-up from its diff and CI run, record DB1's three results from CI, then start TS3 after DB2, and RH2, MON2 and MON3 from `main`, which now holds MON1. Wave 1 has a date on it: the cohort demo ends 2026-12-18.
