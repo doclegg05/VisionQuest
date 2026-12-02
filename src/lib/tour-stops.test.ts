@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { ROUTE_SEGMENTS } from "@/lib/route-segments.generated";
 import { STUDENT_NAV_ITEMS } from "@/lib/nav-items";
 import { PLAIN_LANGUAGE_IDEAL_GRADE, assessReadability } from "@/lib/sage/readability";
+import { TOUR_STOP_ICONS } from "./tour-stop-icons";
 import { TOUR_STOPS } from "./tour-stops";
 
 /**
@@ -54,9 +55,11 @@ describe("TOUR_STOPS", () => {
 
   it("gives every stop a drawn icon component, not an emoji", () => {
     for (const stop of TOUR_STOPS) {
-      assert.notEqual(typeof stop.icon, "string", `${stop.id} icon should be a component`);
-      assert.ok(stop.icon, `${stop.id} has no icon`);
+      const icon = TOUR_STOP_ICONS[stop.id];
+      assert.notEqual(typeof icon, "string", `${stop.id} icon should be a component`);
+      assert.ok(icon, `${stop.id} has no icon`);
     }
+    assert.deepEqual(Object.keys(TOUR_STOP_ICONS).sort(), TOUR_STOPS.map((stop) => stop.id).sort());
   });
 
   it("tells the student that Sage is a computer program, not a person, and can be wrong", () => {

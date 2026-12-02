@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, WarningCircle } from "@phosphor-icons/react";
+import { TOUR_STOP_ICONS } from "@/lib/tour-stop-icons";
 import { TOUR_STOPS, type TourStop } from "@/lib/tour-stops";
 import { type WelcomePath } from "@/lib/progression/welcome-routing";
 import { TOUR_AGAIN_RETURN } from "./tour-again";
@@ -273,7 +274,7 @@ interface TourStopBodyProps {
 function TourStopBody({ stop, index, count }: TourStopBodyProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
-  const StopIcon = stop.icon;
+  const StopIcon = TOUR_STOP_ICONS[stop.id];
 
   // Move focus to the new heading when the stop changes, so a screen reader
   // reads the new stop. Not on the first render: the page has just loaded.
