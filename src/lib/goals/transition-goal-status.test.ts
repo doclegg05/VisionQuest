@@ -27,6 +27,10 @@ mock.module("@/lib/goal-progression", {
 });
 mock.module("@/lib/progression/service", { namedExports: { updateProgression: mockUpdateProgression } });
 mock.module("@/lib/progression/engine", { namedExports: { recordBhagCompleted: mockRecordBhagCompleted } });
+const mockRecordGoalConfirmationMemory = mock.fn(async () => "stored") as any;
+mock.module("@/lib/sage/memory/operation-memory", {
+  namedExports: { recordGoalConfirmationMemory: mockRecordGoalConfirmationMemory },
+});
 
 let helper: typeof import("./transition-goal-status");
 
@@ -57,6 +61,9 @@ function resetAll() {
   mockEnsureGoalLevelProgression.mock.resetCalls();
   mockUpdateProgression.mock.resetCalls();
   mockRecordBhagCompleted.mock.resetCalls();
+  mockRecordGoalConfirmationMemory.mock.resetCalls();
+  mockRecordGoalConfirmationMemory.mock.mockImplementation(async () => "stored");
+  mockEnsureGoalLevelProgression.mock.mockImplementation(async () => 0);
   mockGoalUpdate.mock.mockImplementation(async ({ where, data }: any) => ({ ...goal(), id: where.id, ...data }));
 }
 
@@ -421,5 +428,149 @@ describe("FS13 B: staff moving a Sage-proposed goal into a counting status", () 
       request: { to: "active" },
     });
     assert.deepEqual(mockGoalUpdate.mock.calls[0].arguments[0].data, { status: "active" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FS13 review round: legacy statuses, the confirmation memory, BHAG XP.
+// ---------------------------------------------------------------------------
+
+describe("FS13: a stored status outside the lifecycle (legacy 'paused')", () => {
+  beforeEach(resetAll);
+
+  const pausedSageGoal = (overrides: Partial<Snapshot> = {}) =>
+    goal({ status: "paused", sourceMessageId: "msg-1", confirmedAt: null, ...overrides });
+
+  it("a student's move of a never-confirmed Sage goal into a counting status returns it to proposed", async () => {
+    for (const to of ["active", "in_progress", "blocked", "completed"] as const) {
+      resetAll();
+      const result = await helper.applyGoalTransition({
+        actor: STUDENT,
+        goal: pausedSageGoal({ level: "bhag" }),
+        request: { to },
+      });
+      assert.equal(result.ok, true, `paused -> ${to}`);
+      assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.status, "proposed", `paused -> ${to}`);
+      assert.equal(mockEnsureGoalLevelProgression.mock.callCount(), 0, "no goal-level XP");
+      assert.equal(mockUpdateProgression.mock.callCount(), 0, "no BHAG XP");
+    }
+  });
+
+  it("staff may repair it to active, and that confirms a never-confirmed Sage goal", () => {
+    assert.deepEqual(helper.decideGoalTransition(STAFF, pausedSageGoal(), { to: "active" }), {
+      ok: true,
+      change: { to: "active", confirms: true },
+    });
+    assert.deepEqual(helper.decideGoalTransition(STAFF, pausedSageGoal({ sourceMessageId: null }), { to: "active" }), {
+      ok: true,
+      change: { to: "active", confirms: false },
+    });
+  });
+
+  it("a student may repair their own goal to active", () => {
+    assert.deepEqual(
+      helper.decideGoalTransition(STUDENT, pausedSageGoal({ sourceMessageId: null }), { to: "active" }),
+      { ok: true, change: { to: "active", confirms: false } },
+    );
+  });
+});
+
+describe("FS13: the confirmation memory lives in the transition", () => {
+  beforeEach(resetAll);
+
+  const sageProposed = () => goal({ status: "proposed", sourceMessageId: "msg-1", confirmedAt: null });
+
+  it("a staff confirming move writes it once, with the goal's student and id", async () => {
+    await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { to: "active" } });
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
+    const params = mockRecordGoalConfirmationMemory.mock.calls[0].arguments[0];
+    assert.equal(params.studentId, "stu-1");
+    assert.equal(params.goalId, "goal-1");
+    assert.equal(params.level, "weekly");
+  });
+
+  it("an explicit staff confirm writes it", async () => {
+    await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true } });
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
+  });
+
+  it("a student confirming their own goal, or any non-confirming move, writes nothing", async () => {
+    await helper.applyGoalTransition({
+      actor: STUDENT,
+      goal: goal({ status: "proposed", sourceMessageId: null }),
+      request: { confirm: true },
+    });
+    await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { to: "abandoned" } });
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 0);
+  });
+
+  it("is written even when a progression side effect throws after the write", async () => {
+    mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
+      throw new Error("progression down");
+    });
+    await assert.rejects(
+      helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true } }),
+    );
+    assert.equal(mockGoalUpdate.mock.callCount(), 1);
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
+  });
+
+  it("runs the caller's confirmation hook before the side effects, and only for a staff confirmation", async () => {
+    const order: string[] = [];
+    mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
+      order.push("progression");
+      throw new Error("progression down");
+    });
+    const onStaffConfirmed = mock.fn(async () => {
+      order.push("hook");
+    });
+    await assert.rejects(
+      helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true }, onStaffConfirmed }),
+    );
+    assert.deepEqual(order, ["hook", "progression"]);
+    const hookGoal = (onStaffConfirmed.mock.calls[0].arguments as any[])[0];
+    assert.equal(hookGoal.id, "goal-1", "the hook gets the written goal");
+    assert.equal(hookGoal.status, "confirmed");
+
+    resetAll();
+    const notCalled = mock.fn(async () => undefined);
+    await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { to: "abandoned" }, onStaffConfirmed: notCalled });
+    assert.equal(notCalled.mock.callCount(), 0);
+  });
+
+  it("a failed memory write does not fail the request", async () => {
+    mockRecordGoalConfirmationMemory.mock.mockImplementation(async () => {
+      throw new Error("memory down");
+    });
+    const result = await helper.applyGoalTransition({ actor: STAFF, goal: sageProposed(), request: { confirm: true } });
+    assert.equal(result.ok, true);
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+});
+
+describe("FS13: BHAG XP is paid on the move into completed, not on any write", () => {
+  beforeEach(resetAll);
+
+  it("reviewing an already completed BHAG pays nothing", async () => {
+    const bhag = goal({ level: "bhag", status: "completed" });
+    mockGoalUpdate.mock.mockImplementation(async ({ data }: any) => ({ ...bhag, ...data }));
+
+    await helper.applyGoalTransition({
+      actor: STAFF,
+      goal: bhag,
+      request: {},
+      fields: { lastReviewedAt: new Date() },
+    });
+
+    assert.equal(mockGoalUpdate.mock.callCount(), 1);
+    assert.equal(mockUpdateProgression.mock.callCount(), 0);
+  });
+
+  it("asking for completed on an already completed BHAG pays nothing either", async () => {
+    const bhag = goal({ level: "bhag", status: "completed" });
+    mockGoalUpdate.mock.mockImplementation(async ({ data }: any) => ({ ...bhag, ...data }));
+    await helper.applyGoalTransition({ actor: STAFF, goal: bhag, request: { to: "completed" }, fields: { content: "New words" } });
+    assert.equal(mockGoalUpdate.mock.callCount(), 1);
+    assert.equal(mockUpdateProgression.mock.callCount(), 0);
   });
 });

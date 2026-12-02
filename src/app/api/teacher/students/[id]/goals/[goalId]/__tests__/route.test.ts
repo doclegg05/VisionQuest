@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
-import { mockRequest, mockTeacherSession } from "@/lib/test-helpers";
+import type { Session } from "@/lib/api-error";
+import { mockRequest, mockStudentSession, mockTeacherSession } from "@/lib/test-helpers";
 
 // ---------------------------------------------------------------------------
 // PATCH /api/teacher/students/[id]/goals/[goalId], the staff goal route.
@@ -15,11 +16,16 @@ import { mockRequest, mockTeacherSession } from "@/lib/test-helpers";
 // The calls the teacher screen sends today (GoalsPlanTab.tsx: `confirm`,
 // `reviewed`; GoalPathwayAssigner.tsx: `pathwayId`) are pinned below so the
 // route behaves exactly as before for them.
+//
+// The real withTeacherAuth runs: only the session it reads is faked, through
+// @/lib/auth, so its role check is exercised too.
 // ---------------------------------------------------------------------------
 
 const teacherSession = mockTeacherSession();
+let currentSession: Session | null = teacherSession;
 
 type UpdateArgs = { where: { id: string }; data: Record<string, unknown> };
+type GoalWhere = { id?: string; studentId?: string };
 
 const mockGoalFindFirst = mock.fn<(args: unknown) => Promise<unknown>>();
 const mockGoalUpdate = mock.fn<(args: UpdateArgs) => Promise<unknown>>();
@@ -31,42 +37,11 @@ const mockUpdateProgression = mock.fn<(...args: unknown[]) => Promise<void>>(asy
 const mockRecordGoalConfirmationMemory = mock.fn<(params: Record<string, unknown>) => Promise<string>>(
   async () => "stored",
 );
+const mockTryLogAuditEvent = mock.fn<(input: Record<string, unknown>) => Promise<{ audited: boolean }>>(
+  async () => ({ audited: true }),
+);
 
-function apiError(statusCode: number, message: string): Error & { statusCode: number } {
-  const err = new Error(message) as Error & { statusCode: number };
-  err.name = "ApiError";
-  err.statusCode = statusCode;
-  return err;
-}
-
-function toResponse(err: unknown): Response {
-  if (err && typeof err === "object" && "statusCode" in err) {
-    const statusCode = Number((err as { statusCode: number }).statusCode);
-    const message = err instanceof Error ? err.message : "Request failed";
-    return Response.json({ error: message }, { status: statusCode });
-  }
-  throw err;
-}
-
-// The auth wrapper is replaced by a passthrough that hands the handler a
-// teacher session and turns ApiErrors into responses, like withErrorHandler.
-mock.module("@/lib/api-error", {
-  namedExports: {
-    badRequest: (msg: string) => apiError(400, msg),
-    notFound: (msg = "Not found") => apiError(404, msg),
-    forbidden: (msg = "Forbidden") => apiError(403, msg),
-    withTeacherAuth:
-      <Args extends unknown[]>(handler: (sessionArg: typeof teacherSession, ...args: Args) => Promise<Response>) =>
-      async (...args: Args) => {
-        try {
-          return await handler(teacherSession, ...args);
-        } catch (err) {
-          return toResponse(err);
-        }
-      },
-  },
-});
-
+mock.module("@/lib/auth", { namedExports: { getSession: async () => currentSession } });
 mock.module("@/lib/db", {
   namedExports: {
     prisma: {
@@ -85,6 +60,7 @@ mock.module("@/lib/progression/engine", { namedExports: { recordBhagCompleted: (
 mock.module("@/lib/sage/memory/operation-memory", {
   namedExports: { recordGoalConfirmationMemory: mockRecordGoalConfirmationMemory },
 });
+mock.module("@/lib/audit", { namedExports: { tryLogAuditEvent: mockTryLogAuditEvent } });
 
 let route: typeof import("../route");
 
@@ -128,9 +104,15 @@ function selected(row: Record<string, unknown>, args: unknown): Record<string, u
   return Object.fromEntries(Object.keys(select).filter((key) => select[key]).map((key) => [key, row[key]]));
 }
 
+/** Like Prisma: a row matches only when every field in `where` matches. */
+function matches(row: Record<string, unknown>, args: unknown): boolean {
+  const where = ((args as { where?: GoalWhere }).where ?? {}) as Record<string, unknown>;
+  return Object.entries(where).every(([key, value]) => row[key] === value);
+}
+
 function useGoal(overrides: Record<string, unknown> = {}) {
   current = goalRow(overrides);
-  mockGoalFindFirst.mock.mockImplementation(async (args) => selected(current, args));
+  mockGoalFindFirst.mock.mockImplementation(async (args) => (matches(current, args) ? selected(current, args) : null));
 }
 
 beforeEach(() => {
@@ -143,9 +125,12 @@ beforeEach(() => {
     mockEnsureGoalLevelProgression,
     mockUpdateProgression,
     mockRecordGoalConfirmationMemory,
+    mockTryLogAuditEvent,
   ]) {
     fn.mock.resetCalls();
   }
+  currentSession = teacherSession;
+  mockEnsureGoalLevelProgression.mock.mockImplementation(async () => 0);
   useGoal();
   mockStudentFindFirst.mock.mockImplementation(async () => ({
     id: STUDENT_ID,
@@ -314,5 +299,122 @@ describe("what the teacher screen sends today stays the same", () => {
     assert.equal(res.status, 403);
     assert.equal(mockGoalFindFirst.mock.callCount(), 0);
     assert.equal(mockGoalUpdate.mock.callCount(), 0);
+  });
+});
+
+describe("legacy statuses and repair (FS13 review)", () => {
+  it("staff {status:'active'} repairs a stored 'paused' Sage goal and records the confirmation", async () => {
+    useGoal({ status: "paused" });
+    const res = await patch({ status: "active" });
+
+    assert.equal(res.status, 200);
+    const data = updateData();
+    assert.equal(data.status, "active");
+    assert.equal(data.confirmedBy, teacherSession.id);
+  });
+
+  it("staff {status:'active'} repairs a stored 'paused' goal the student wrote, with no confirmation", async () => {
+    useGoal({ status: "paused", sourceMessageId: null });
+    const res = await patch({ status: "active" });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(updateData(), { status: "active" });
+  });
+});
+
+describe("BHAG XP on the staff route (FS13 review)", () => {
+  it("completing a Big Vision pays the BHAG-completed XP once", async () => {
+    useGoal({ level: "bhag", status: "confirmed", confirmedAt: new Date() });
+    const res = await patch({ status: "completed" });
+
+    assert.equal(res.status, 200);
+    assert.equal(mockUpdateProgression.mock.callCount(), 1);
+    assert.equal(mockUpdateProgression.mock.calls[0].arguments[0], STUDENT_ID);
+  });
+
+  it("{reviewed:true} on a completed Big Vision pays nothing", async () => {
+    useGoal({ level: "bhag", status: "completed", confirmedAt: new Date() });
+    const res = await patch({ reviewed: true });
+
+    assert.equal(res.status, 200);
+    assert.equal(mockGoalUpdate.mock.callCount(), 1);
+    assert.equal(mockUpdateProgression.mock.callCount(), 0);
+  });
+});
+
+describe("scoping and the role check (FS13 review)", () => {
+  it("another student's goal id under a managed student returns 404 and writes nothing", async () => {
+    useGoal({ studentId: "stu-someone-else" });
+    const res = await patch({ confirm: true });
+
+    assert.equal(res.status, 404);
+    assert.equal((await res.json()).error, "Goal not found for this student.");
+    assert.equal(mockGoalUpdate.mock.callCount(), 0);
+    const where = (mockGoalFindFirst.mock.calls[0].arguments[0] as { where: GoalWhere }).where;
+    assert.deepEqual(where, { id: current.id, studentId: STUDENT_ID });
+  });
+
+  it("a student session is refused by the real withTeacherAuth", async () => {
+    currentSession = mockStudentSession();
+    const res = await patch({ confirm: true });
+
+    assert.equal(res.status, 403);
+    assert.equal(mockStudentFindFirst.mock.callCount(), 0);
+    assert.equal(mockGoalFindFirst.mock.callCount(), 0);
+    assert.equal(mockGoalUpdate.mock.callCount(), 0);
+  });
+
+  it("an unreadable body is still a 400 'Invalid JSON body.'", async () => {
+    const res = await route.PATCH(
+      new Request(`http://localhost/api/teacher/students/${STUDENT_ID}/goals/${current.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: "{not json",
+      }),
+      { params: Promise.resolve({ id: STUDENT_ID, goalId: current.id }) },
+    );
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "Invalid JSON body.");
+  });
+});
+
+describe("audit record for a staff confirmation (FS13 review)", () => {
+  for (const [label, body] of [
+    ["an explicit confirm", { confirm: true }],
+    ["a confirming move", { status: "active" }],
+  ] as const) {
+    it(`records ${label}: who, which student, which goal, no goal text`, async () => {
+      const res = await patch(body);
+
+      assert.equal(res.status, 200);
+      assert.equal(mockTryLogAuditEvent.mock.callCount(), 1);
+      const input = mockTryLogAuditEvent.mock.calls[0].arguments[0];
+      assert.equal(input.actorId, teacherSession.id);
+      assert.equal(input.actorRole, "teacher");
+      assert.equal(input.action, "teacher.goal.confirm");
+      assert.equal(input.targetType, "goal");
+      assert.equal(input.targetId, current.id);
+      assert.deepEqual(input.metadata, { studentId: STUDENT_ID, status: body.confirm ? "confirmed" : "active" });
+      assert.doesNotMatch(JSON.stringify(input), /OSHA-10/, "no goal text in the audit row");
+    });
+  }
+
+  it("records nothing for a review, a pathway change or a dismissal", async () => {
+    await patch({ reviewed: true });
+    await patch({ pathwayId: null });
+    await patch({ status: "abandoned" });
+    assert.equal(mockTryLogAuditEvent.mock.callCount(), 0);
+  });
+
+  it("a progression failure after the write still leaves the audit row and the memory", async () => {
+    mockEnsureGoalLevelProgression.mock.mockImplementation(async () => {
+      throw new Error("progression down");
+    });
+    const res = await patch({ confirm: true });
+
+    assert.equal(res.status, 500);
+    assert.equal(mockGoalUpdate.mock.callCount(), 1);
+    assert.equal(mockTryLogAuditEvent.mock.callCount(), 1);
+    assert.equal(mockRecordGoalConfirmationMemory.mock.callCount(), 1);
   });
 });

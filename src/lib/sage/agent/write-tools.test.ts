@@ -832,6 +832,91 @@ describe("update_goal_status — proposed-goal guard (F23 / VQ-R-005)", () => {
     assert.equal(params.goalId, "goal-1");
   });
 
+  it("a student moving a legacy 'paused' Sage goal to completed sends it back to the instructor (FS13)", async () => {
+    const paused = sageProposed({ status: "paused", confirmedAt: null });
+    mockGoalFindFirst.mock.mockImplementation(async () => paused);
+    mockGoalUpdate.mock.mockImplementation(async ({ where, data }: any) => ({ ...paused, id: where.id, ...data }));
+    const args = { goalId: "goal-1", status: "completed" };
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "stu-1", conversationId: "conv-1" },
+      new Date(),
+    );
+
+    const record = await executeAgentTool({
+      session: studentSession(),
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      confirmedToken: token,
+    });
+
+    assert.equal(record.result.status, "success");
+    assert.equal(mockGoalUpdate.mock.calls[0].arguments[0].data.status, "proposed");
+  });
+
+  it("an instructor's confirming move says so on the card and in the summary, and the data records it (FS13)", async () => {
+    mockGoalFindFirst.mock.mockImplementation(async () => sageProposed({ studentId: "stu-2", confirmedAt: null }));
+    const args = { goalId: "goal-1", status: "active" };
+    const teacher = { id: "teach-1", role: "teacher" } as any;
+
+    const card = await executeAgentTool({
+      session: teacher,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      targetStudentId: "stu-2",
+    });
+    assert.equal(card.result.summary, "Confirm this goal and mark it active?");
+    assert.equal((card.result as any).action.label, "Confirm and mark active");
+
+    const token = createConfirmationToken(
+      { toolName: "update_goal_status", args, sessionId: "teach-1", conversationId: "conv-1", targetStudentId: "stu-2" },
+      new Date(),
+    );
+    const record = await executeAgentTool({
+      session: teacher,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args,
+      targetStudentId: "stu-2",
+      confirmedToken: token,
+    });
+    assert.equal(record.result.summary, "Goal confirmed and marked active.");
+    assert.deepEqual(record.result.data, { goalId: "goal-1", status: "active", confirmed: true });
+  });
+
+  it("an instructor's move that confirms nothing keeps the plain wording", async () => {
+    mockGoalFindFirst.mock.mockImplementation(async () =>
+      sageProposed({ studentId: "stu-2", status: "active", confirmedAt: new Date("2026-11-20T10:00:00Z") }),
+    );
+    const card = await executeAgentTool({
+      session: { id: "teach-1", role: "teacher" } as any,
+      conversationId: "conv-1",
+      toolName: "update_goal_status",
+      args: { goalId: "goal-1", status: "completed" },
+      targetStudentId: "stu-2",
+    });
+    assert.match(card.result.summary, /^Mark the goal ".*" as completed\?$/);
+  });
+
+  it("the tool's name, description and parameters are unchanged", async () => {
+    const { WRITE_TOOLS } = await import("./write-tools");
+    const tool = WRITE_TOOLS.find((t) => t.name === "update_goal_status");
+    assert.ok(tool);
+    assert.equal(
+      tool.description,
+      "Update the status of one of the student's goals (active, paused, or completed). Requires user confirmation.",
+    );
+    assert.deepEqual(tool.parameters, {
+      type: "object",
+      properties: {
+        goalId: { type: "string", description: "The goal's id." },
+        status: { type: "string", enum: ["active", "paused", "completed"], description: "The new status." },
+      },
+      required: ["goalId", "status"],
+    });
+  });
+
   it("a student's revive writes no confirmation memory and earns no goal XP (FS13)", async () => {
     mockRecordGoalConfirmationMemory.mock.resetCalls();
     mockEnsureGoalLevelProgression.mock.resetCalls();

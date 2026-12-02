@@ -416,3 +416,38 @@ describe("PATCH /api/goals/[id] — reviving a dismissed Sage goal (FS13)", () =
     assert.equal(mockEnsureGoalLevelProgression.mock.callCount(), 0);
   });
 });
+
+describe("PATCH /api/goals/[id] — a legacy 'paused' Sage goal (FS13)", () => {
+  const pausedSageGoal = { ...sageProposedGoal, id: "goal-sage-paused", status: "paused", confirmedAt: null };
+
+  beforeEach(() => {
+    mockGoalFindFirst.mock.resetCalls();
+    mockGoalUpdate.mock.resetCalls();
+    mockEnsureGoalLevelProgression.mock.resetCalls();
+    mockUpdateProgression.mock.resetCalls();
+    mockGoalFindFirst.mock.mockImplementation(async () => pausedSageGoal);
+    mockGoalUpdate.mock.mockImplementation(async ({ data }) => ({ ...pausedSageGoal, ...data }));
+  });
+
+  for (const status of ["completed", "active"]) {
+    it(`a student's {status:"${status}"} sends it back to proposed, and it earns nothing`, async () => {
+      const res = await studentRoute.PATCH(patchRequest(pausedSageGoal, { status }), studentCtx(pausedSageGoal.id));
+
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).goal.status, "proposed");
+      assert.equal(mockEnsureGoalLevelProgression.mock.callCount(), 0);
+      assert.equal(mockUpdateProgression.mock.callCount(), 0);
+    });
+  }
+
+  it("a student's own legacy goal can be repaired to active", async () => {
+    const ownPaused = { ...pausedSageGoal, sourceMessageId: null };
+    mockGoalFindFirst.mock.mockImplementation(async () => ownPaused);
+    mockGoalUpdate.mock.mockImplementation(async ({ data }) => ({ ...ownPaused, ...data }));
+
+    const res = await studentRoute.PATCH(patchRequest(ownPaused, { status: "active" }), studentCtx(ownPaused.id));
+
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).goal.status, "active");
+  });
+});
