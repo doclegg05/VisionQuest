@@ -115,7 +115,16 @@ export const CORE_PROBES = {
     seed: ({ db, world, suffix }) =>
       seedPerOwner(world, (studentId, owner) =>
         db.wager.create({
-          data: { studentId, wagerType: "probe", targetType: "goal", targetId: `${owner}-${suffix}`, hypothesis: "x", predictedOutcome: "x", horizonAt: HORIZON },
+          data: {
+            studentId,
+            wagerType: "probe",
+            // Keep targetType alone on its line: closeout.audit-targets.test.ts reads every quoted word after it.
+            targetType: "goal",
+            targetId: `${owner}-${suffix}`,
+            hypothesis: "x",
+            predictedOutcome: "x",
+            horizonAt: HORIZON,
+          },
         }),
       ),
     read: (tx, ids) => tx.wager.findMany(byIds(ids)),
