@@ -24,7 +24,7 @@ import { isDemoLocalOnlyRequired } from "@/lib/ai/demo-local-only";
  * and collapsing them would silently drop real events.
  */
 
-import { prisma } from "@/lib/db";
+import { prisma, type AppTransactionClient } from "@/lib/db";
 import { embedTextsWithModel, toVectorLiteral } from "@/lib/ai/embeddings";
 import { TokenVault, type IdentityInput } from "@/lib/ai/deidentify";
 import { DEIDENTIFY_ALLOWLIST } from "@/lib/ai/deidentify-allowlist";
@@ -66,37 +66,25 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * Serializes concurrent writes for the same subject via a mutual-exclusion
- * lock only — `fn()` does NOT run inside the lock-holding transaction. The
- * advisory lock is acquired on `tx`, but `fn()` (the hash pre-check
- * `findMany`, the semantic-dup `$queryRaw`, `sageMemory.create`, and the
- * embedding `$executeRaw` UPDATE) runs against the outer module-level
- * `prisma` client on its own connection(s), committing independently of —
- * and typically before — the lock-holding transaction itself commits.
+ * Serializes concurrent writes for one subject, and makes them one
+ * transaction. The advisory lock is taken as the transaction's first
+ * statement and `fn` receives that same `tx`, so its reads and writes run on
+ * the lock-holding connection and commit or roll back together.
+ * `pg_advisory_xact_lock` is released at COMMIT or ROLLBACK, so a second
+ * caller for the same subject waits until the first one's writes are
+ * committed and visible to its own duplicate check.
  *
- * This is still correct for closing the semantic-dedupe race the lock was
- * built for: the dedupe-check-then-insert sequence in `fn()` is not
- * otherwise atomic (embedTexts is a network call sitting between the
- * SELECT and the INSERT), so two concurrent writers for the same subject
- * could both pass the semantic pre-check before either commits.
- * pg_advisory_xact_lock is transaction-scoped — it releases automatically
- * at commit/rollback — and this function's transaction does not commit
- * until `fn()` has resolved. So a second concurrent caller genuinely
- * blocks here until the first caller's entire `fn()` (including its own
- * writes) has finished, not merely until the first caller reaches some
- * midpoint.
- *
- * Tradeoff: each in-flight write now holds one pooled connection for the
- * lock's duration, on top of whatever connections `fn()`'s own queries and
- * the `embedTexts` network call consume from the same pool. This is a
- * connection-amplification cost worth watching if concurrent load
- * increases; not a concern at current alpha-stage, low-traffic volumes.
+ * Keep network calls out of `fn`: the lock and a pooled connection are held
+ * for as long as it runs. storeMemoryCandidates embeds before calling here.
  */
-export async function withSubjectLock<T>(subjectId: string, fn: () => Promise<T>): Promise<T> {
+export async function withSubjectLock<T>(
+  subjectId: string,
+  fn: (tx: AppTransactionClient) => Promise<T>,
+): Promise<T> {
   return prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${subjectId})::bigint)`;
-      return fn();
+      return fn(tx);
     },
     { timeout: 30_000 },
   );
@@ -164,9 +152,167 @@ async function pseudonymizeCandidates(
 }
 
 /**
+ * The client memory reads and writes go through: a durable job's
+ * transaction, the subject lock's transaction, or the app client for the
+ * unlocked pre-check.
+ */
+type MemoryDb = Prisma.TransactionClient | AppTransactionClient | typeof prisma;
+
+/** A candidate that passed the hash pre-check, with its embedding (null when lexical-only). */
+interface PreparedCandidate {
+  candidate: MemoryCandidate;
+  hash: string;
+  vector: number[] | null;
+}
+
+interface PreparedBatch {
+  items: PreparedCandidate[];
+  model: string | null;
+  deduped: number;
+}
+
+/** Candidates whose source hash is not stored yet and not repeated earlier in the batch. */
+async function hashFresh(db: MemoryDb, candidates: MemoryCandidate[]): Promise<{ fresh: MemoryCandidate[]; hashes: string[] }> {
+  if (candidates.length === 0) return { fresh: [], hashes: [] };
+  const { subjectType, subjectId } = candidates[0];
+  const hashes = candidates.map((candidate) => sourceHashFor(candidate));
+  const existing = await db.sageMemory.findMany({
+    where: { subjectType, subjectId, sourceHash: { in: hashes }, OR: [{ validTo: null }, { suppressedByStaff: true }] },
+    select: { sourceHash: true },
+  });
+  const seen = new Set(existing.map((row) => row.sourceHash));
+  const keep = candidates.map((_, i) => {
+    if (seen.has(hashes[i])) return false;
+    seen.add(hashes[i]);
+    return true;
+  });
+  return { fresh: candidates.filter((_, i) => keep[i]), hashes: hashes.filter((_, i) => keep[i]) };
+}
+
+/**
+ * The hash pre-check and the embedding call, both BEFORE the subject lock.
+ * On the inline path (no caller transaction) that also means before any
+ * transaction opens, so none stays open across the embedding's network call.
+ * On the durable path (src/lib/sage/memory/jobs.ts) the caller's admin
+ * transaction is already open and holds the job row, so the embedding call
+ * still runs inside it; only the subject lock comes after. The locked phase
+ * repeats the hash check, so a row a concurrent writer stored in between is
+ * still caught.
+ */
+async function prepareCandidates(
+  db: MemoryDb,
+  candidates: MemoryCandidate[],
+  usage: StoreMemoriesOptions["usage"],
+): Promise<PreparedBatch> {
+  const { fresh, hashes } = await hashFresh(db, candidates);
+  const deduped = candidates.length - fresh.length;
+  if (fresh.length === 0) return { items: [], model: null, deduped };
+  // What the embedding carries: a teacher's own memory is staff-entered;
+  // every other subject (student, class, program) is written from a
+  // student's chat and is a student record. Both are local-only
+  // sensitivities, so under ai_cloud_policy=local_only neither reaches a
+  // cloud embeddings API — declared here rather than inferred by the
+  // facade, so the write path cannot drift to "system" unnoticed.
+  const sensitivity = fresh[0].subjectType === "teacher" ? "staff_entered" : "student_record";
+  if (isDemoLocalOnlyRequired()) {
+    return { items: fresh.map((candidate, i) => ({ candidate, hash: hashes[i], vector: null })), model: null, deduped };
+  }
+  // Preserve the producing model even if configuration changes in flight.
+  const { vectors, model } = await embedTextsWithModel(
+    fresh.map((candidate) => candidate.content),
+    { taskType: "RETRIEVAL_DOCUMENT", usage: { ...usage, sensitivity } },
+  );
+  return { items: fresh.map((candidate, i) => ({ candidate, hash: hashes[i], vector: vectors[i] })), model, deduped };
+}
+
+/** Layer 2: a rephrasing of a fact already stored for this subject. */
+async function isStoredRephrasing(db: MemoryDb, item: PreparedCandidate, model: string | null): Promise<boolean> {
+  if (!item.vector) return false;
+  const { candidate } = item;
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "visionquest"."SageMemory"
+    WHERE "subjectType" = ${candidate.subjectType}
+      AND "subjectId" = ${candidate.subjectId}
+      AND ("validTo" IS NULL OR "suppressedByStaff" = true)
+      AND embedding IS NOT NULL
+      AND "embeddingModel" = ${model}
+      AND (embedding <=> ${toVectorLiteral(item.vector)}::vector(768)) <= ${getDupDistance()}
+    LIMIT 1
+  `;
+  return rows.length > 0;
+}
+
+/**
+ * Insert one candidate inside a savepoint, so a unique violation (a writer
+ * that raced past every check) rolls back only this row and leaves the
+ * transaction usable. Returns false when the index refused it as a duplicate.
+ */
+async function insertCandidate(db: MemoryDb, item: PreparedCandidate, model: string | null): Promise<boolean> {
+  const { candidate } = item;
+  await db.$executeRaw`SAVEPOINT memory_candidate`;
+  try {
+    const row = await db.sageMemory.create({
+      data: {
+        subjectType: candidate.subjectType,
+        subjectId: candidate.subjectId,
+        kind: candidate.kind,
+        content: candidate.content,
+        category: candidate.category,
+        confidence: candidate.confidence,
+        sourceType: candidate.sourceType,
+        sourceId: candidate.sourceId,
+        sourceHash: item.hash,
+      },
+      select: { id: true },
+    });
+    if (item.vector) await db.$executeRaw`
+      UPDATE "visionquest"."SageMemory"
+      SET embedding = ${toVectorLiteral(item.vector)}::vector(768),
+          "embeddingModel" = ${model}
+      WHERE id = ${row.id}
+    `;
+    await db.$executeRaw`RELEASE SAVEPOINT memory_candidate`;
+    return true;
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    await db.$executeRaw`ROLLBACK TO SAVEPOINT memory_candidate`;
+    await db.$executeRaw`RELEASE SAVEPOINT memory_candidate`;
+    return false; // raced with a concurrent write — index did its job
+  }
+}
+
+/** The locked phase: every statement on `db`, which holds the subject lock. */
+async function writePrepared(db: MemoryDb, batch: PreparedBatch, semanticDedupe: boolean): Promise<StoreMemoriesResult> {
+  const recheck = new Set((await hashFresh(db, batch.items.map((item) => item.candidate))).hashes);
+  let deduped = batch.deduped;
+  let stored = 0;
+  const insertedVectors: number[][] = [];
+  const dupDistance = getDupDistance();
+  for (const item of batch.items) {
+    const nearInBatch = item.vector !== null && insertedVectors.some((vector) => cosineDistance(vector, item.vector ?? []) <= dupDistance);
+    // Layer 3 (the same fact twice in one response) is checked in memory.
+    const duplicate = !recheck.has(item.hash) || (semanticDedupe && (nearInBatch || await isStoredRephrasing(db, item, batch.model)));
+    if (duplicate || !(await insertCandidate(db, item, batch.model))) {
+      deduped++;
+      continue;
+    }
+    if (item.vector) insertedVectors.push(item.vector);
+    stored++;
+  }
+  return { stored, deduped };
+}
+
+/**
  * Persist validated candidates for ONE subject. Every candidate must share
  * the same subjectType/subjectId — the advisory lock and the hash pre-check
  * are both scoped to that single subject.
+ *
+ * With `transaction` (the durable job path), everything runs on the
+ * caller's transaction, which is already open: the identity lookup and the
+ * embedding call happen inside it, and the subject lock is taken here before
+ * the writes. Without it (the inline path), the identity lookup, the hash
+ * pre-check and the embedding run first with no transaction open, and the
+ * writes then run on one lock-holding transaction (withSubjectLock).
  *
  * Throws only on unexpected DB failure; callers decide whether that is fatal
  * (it never is, in practice — memory is best-effort everywhere).
@@ -184,122 +330,15 @@ export async function storeMemoryCandidates(
 
   // De-identify BEFORE the lock, the hash, the embedding and the insert, so
   // the stored row, its source hash and its vector all describe the same
-  // text — and so a network hiccup on the identity lookup does not happen
-  // while a subject lock is held.
+  // text, and so a slow identity lookup never runs while the subject lock is
+  // held. (On the durable path the caller's transaction is open regardless.)
   const candidates = await pseudonymizeCandidates(rawCandidates, usage.studentId);
+  const batch = await prepareCandidates(transaction ?? prisma, candidates, usage);
+  if (batch.items.length === 0) return { stored: 0, deduped: batch.deduped };
 
-  const writer = transaction ?? prisma;
-  const write = async () => {
-    const hashes = candidates.map((candidate) => sourceHashFor(candidate));
-    const existing = await writer.sageMemory.findMany({
-      where: {
-        subjectType,
-        subjectId,
-        sourceHash: { in: hashes },
-        OR: [{ validTo: null }, { suppressedByStaff: true }],
-      },
-      select: { sourceHash: true },
-    });
-    const existingHashes = new Set(existing.map((row) => row.sourceHash));
-
-    const fresh = candidates.filter((_, i) => {
-      if (existingHashes.has(hashes[i])) return false;
-      existingHashes.add(hashes[i]);
-      return true;
-    });
-    let deduped = candidates.length - fresh.length;
-    if (fresh.length === 0) return { stored: 0, deduped };
-
-    // What the embedding carries: a teacher's own memory is staff-entered;
-    // every other subject (student, class, program) is written from a
-    // student's chat and is a student record. Both are local-only
-    // sensitivities, so under ai_cloud_policy=local_only neither reaches a
-    // cloud embeddings API — declared here rather than inferred by the
-    // facade, so the write path cannot drift to "system" unnoticed.
-    const sensitivity = subjectType === "teacher" ? "staff_entered" : "student_record";
-    const lexicalOnly = isDemoLocalOnlyRequired();
-    const { vectors, model: activeModel } = lexicalOnly ? { vectors: [] as number[][], model: null } : await embedTextsWithModel(
-      fresh.map((candidate) => candidate.content),
-      { taskType: "RETRIEVAL_DOCUMENT", usage: { ...usage, sensitivity } },
-    );
-    // Preserve the producing model even if configuration changes in flight.
-    const dupDistance = getDupDistance();
-
-    let stored = 0;
-    const insertedVectors: number[][] = [];
-    for (let i = 0; i < fresh.length; i++) {
-      const candidate = fresh[i];
-      const vectorLiteral = lexicalOnly ? null : toVectorLiteral(vectors[i]);
-
-      if (semanticDedupe && !lexicalOnly) {
-        // Layer 2: rephrased versions of facts already in the DB (the hash
-        // layer only catches near-verbatim restatements).
-        const semanticDup = await writer.$queryRaw<{ id: string }[]>`
-          SELECT id FROM "visionquest"."SageMemory"
-          WHERE "subjectType" = ${candidate.subjectType}
-            AND "subjectId" = ${candidate.subjectId}
-            AND ("validTo" IS NULL OR "suppressedByStaff" = true)
-            AND embedding IS NOT NULL
-            AND "embeddingModel" = ${activeModel}
-            AND (embedding <=> ${vectorLiteral}::vector(768)) <= ${dupDistance}
-          LIMIT 1
-        `;
-        if (semanticDup.length > 0) {
-          deduped++;
-          continue;
-        }
-
-        // Layer 3: near-duplicates within this same batch (the model
-        // sometimes emits the same fact twice in one response).
-        if (insertedVectors.some((vector) => cosineDistance(vector, vectors[i]) <= dupDistance)) {
-          deduped++;
-          continue;
-        }
-      }
-
-      if (transaction) await transaction.$executeRaw`SAVEPOINT memory_candidate`;
-      try {
-        const row = await writer.sageMemory.create({
-          data: {
-            subjectType: candidate.subjectType,
-            subjectId: candidate.subjectId,
-            kind: candidate.kind,
-            content: candidate.content,
-            category: candidate.category,
-            confidence: candidate.confidence,
-            sourceType: candidate.sourceType,
-            sourceId: candidate.sourceId,
-            sourceHash: sourceHashFor(candidate),
-          },
-          select: { id: true },
-        });
-        if (!lexicalOnly) await writer.$executeRaw`
-          UPDATE "visionquest"."SageMemory"
-          SET embedding = ${vectorLiteral}::vector(768),
-              "embeddingModel" = ${activeModel}
-          WHERE id = ${row.id}
-        `;
-        if (!lexicalOnly) insertedVectors.push(vectors[i]);
-        stored++;
-        if (transaction) await transaction.$executeRaw`RELEASE SAVEPOINT memory_candidate`;
-      } catch (error) {
-        if (isUniqueViolation(error)) {
-          if (transaction) {
-            await transaction.$executeRaw`ROLLBACK TO SAVEPOINT memory_candidate`;
-            await transaction.$executeRaw`RELEASE SAVEPOINT memory_candidate`;
-          }
-          deduped++; // raced with a concurrent write — index did its job
-        } else {
-          throw error;
-        }
-      }
-    }
-
-    return { stored, deduped };
-  };
   if (transaction) {
     await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${subjectId})::bigint)`;
-    return write();
+    return writePrepared(transaction, batch, semanticDedupe);
   }
-  return withSubjectLock(subjectId, write);
+  return withSubjectLock(subjectId, (tx) => writePrepared(tx, batch, semanticDedupe));
 }

@@ -14,19 +14,37 @@ const alertUpsert = mock.fn() as any;
 const alertUpdate = mock.fn() as any;
 const alertUpdateMany = mock.fn() as any;
 const transaction = mock.fn() as any;
+/** Raw statements on the transaction: the lock wait and the student's lock. */
+const executeRaw = mock.fn() as any;
 
 const tx = {
   studentAlert: { findMany: alertFindMany, upsert: alertUpsert, update: alertUpdate, updateMany: alertUpdateMany },
+  $executeRaw: executeRaw,
 };
 
 mock.module("@/lib/db", {
   namedExports: {
     prismaAdmin: {
       goal: { findMany: goalFindMany },
+      studentAlert: { findMany: alertFindMany },
       $transaction: transaction,
     },
   },
 });
+
+/** What Prisma throws when Postgres cancels a raw statement on lock_timeout (55P03). */
+function lockTimeoutError(): Error {
+  return Object.assign(new Error("Raw query failed. Code: `55P03`. Message: `canceling statement due to lock timeout`"), {
+    code: "P2010",
+    meta: { code: "55P03" },
+  });
+}
+
+/** The student a raw lock statement names, or undefined for the lock_timeout statement. */
+function lockedStudent(call: any): string | undefined {
+  const [strings, ...values] = call.arguments;
+  return strings.join("?").includes("pg_advisory_xact_lock") ? values[1] : undefined;
+}
 
 mock.module("@/lib/logger", {
   namedExports: {
@@ -78,18 +96,19 @@ describe("POST /api/internal/goal-stale-detection", () => {
       args.where.alertKey
         ? []
         : [
-            { id: "alert-fresh", sourceId: "goal-2" },
-            { id: "alert-stale", sourceId: "goal-1" },
+            { id: "alert-fresh", sourceId: "goal-2", studentId: "student-1" },
+            { id: "alert-stale", sourceId: "goal-1", studentId: "student-1" },
           ],
     );
     alertUpsert.mock.mockImplementation(async () => ({}));
     alertUpdate.mock.mockImplementation(async () => ({}));
     alertUpdateMany.mock.mockImplementation(async () => ({ count: 1 }));
     transaction.mock.mockImplementation(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
+    executeRaw.mock.mockImplementation(async () => 1);
   });
 
   afterEach(() => {
-    for (const fn of [goalFindMany, alertFindMany, alertUpsert, alertUpdate, alertUpdateMany, transaction]) {
+    for (const fn of [goalFindMany, alertFindMany, alertUpsert, alertUpdate, alertUpdateMany, transaction, executeRaw]) {
       fn.mock.resetCalls();
     }
     (process.env as Record<string, string | undefined>).NODE_ENV = ORIGINAL_NODE_ENV;
@@ -204,10 +223,39 @@ describe("POST /api/internal/goal-stale-detection", () => {
     assert.equal(update.resolvedAt, null);
   });
 
-  it("gives its transaction room for a program-wide run, past Prisma's 5 second default", async () => {
+  // Each student's alerts are written in that student's own transaction,
+  // under the student's alert-sync lock, so the run cannot deadlock with an
+  // alert sync for the same student (review findings DB2).
+  it("gives each student's transaction room past the lock wait and Prisma's 5 second default", async () => {
     await POST(request("Bearer test-cron-secret"));
 
     const options = transaction.mock.calls[0].arguments[1];
-    assert.ok(options?.timeout >= 60_000, `transaction timeout was ${options?.timeout}`);
+    assert.ok(options?.timeout >= 10_000, `transaction timeout was ${options?.timeout}`);
+  });
+
+  it("takes the student's alert-sync lock before writing that student's alerts", async () => {
+    await POST(request("Bearer test-cron-secret"));
+
+    assert.deepEqual(executeRaw.mock.calls.map(lockedStudent).filter(Boolean), ["student-1"]);
+    assert.equal(executeRaw.mock.calls[1].arguments[1], 3, "class 3, the alert-sync class");
+  });
+
+  it("skips and counts a student whose lock is busy, and still writes the others", async () => {
+    goalFindMany.mock.mockImplementation(async () => [
+      { id: "goal-1", studentId: "student-1", level: "weekly", status: "active", updatedAt: daysAgo(2), lastReviewedAt: daysAgo(10) },
+      { id: "goal-3", studentId: "student-2", level: "weekly", status: "active", updatedAt: daysAgo(2), lastReviewedAt: daysAgo(10) },
+    ]);
+    alertFindMany.mock.mockImplementation(async () => []);
+    executeRaw.mock.mockImplementation(async (...args: any[]) => {
+      if (lockedStudent({ arguments: args }) === "student-1") throw lockTimeoutError();
+      return 1;
+    });
+
+    const res = await POST(request("Bearer test-cron-secret"));
+
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.skippedStudents, 1);
+    assert.deepEqual(alertUpsert.mock.calls.map((call: any) => call.arguments[0].where.alertKey), ["goal_stale:goal-3"]);
   });
 });

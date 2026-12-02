@@ -434,8 +434,9 @@ export async function createTailoredApplication(
   ]);
   const version = Math.max(latestResume?.version ?? 0, latestLetter?.version ?? 0) + 1;
 
-  const [resumeVersion, savedCoverLetter] = await prisma.$transaction([
-    prisma.resumeVersion.create({
+  // One transaction (callback form): both rows or neither (review findings DB2).
+  const [resumeVersion, savedCoverLetter] = await prisma.$transaction(async (tx) => {
+    const savedResume = await tx.resumeVersion.create({
       data: {
         studentId,
         ...columns,
@@ -443,12 +444,13 @@ export async function createTailoredApplication(
         content: resume as unknown as Prisma.InputJsonValue,
       },
       select: { id: true },
-    }),
-    prisma.coverLetter.create({
+    });
+    const savedLetter = await tx.coverLetter.create({
       data: { studentId, ...columns, version, content: coverLetter },
       select: { id: true },
-    }),
-  ]);
+    });
+    return [savedResume, savedLetter] as const;
+  });
 
   return {
     resumeVersionId: resumeVersion.id,

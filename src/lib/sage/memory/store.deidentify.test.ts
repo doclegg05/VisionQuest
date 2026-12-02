@@ -28,7 +28,10 @@ mock.module("@/lib/db", {
       sageMemory: { findMany: async () => [], create: mockCreate },
       $executeRaw: async () => 1,
       $queryRaw: async () => [],
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ $executeRaw: async () => 1 }),
+      // A real transaction offers the same models as the client: the store
+      // writes on it while it holds the subject lock.
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({ sageMemory: { findMany: async () => [], create: mockCreate }, $executeRaw: async () => 1, $queryRaw: async () => [] }),
     },
   },
 });

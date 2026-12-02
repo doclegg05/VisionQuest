@@ -188,6 +188,21 @@ const hiddenLogCalls = [
   "CallExpression > MemberExpression.arguments[object.name='logger']",
 ].map((selector) => ({ selector, message: HIDDEN_LOG_CALL_MESSAGE }));
 
+// The app client's array form, prisma.$transaction([...]), sends each element
+// through the RLS wrapper in src/lib/db.ts, which gives it a batch of its own
+// on another pooled connection, so nothing rolls back together (review
+// findings DB1, DB2). The callback form is one real transaction with the RLS
+// context set once. db.ts calls the array form on the base client, named
+// `client`, which this does not match; prismaAdmin has no wrapper.
+// src/lib/error-log-guard.test.ts lints a probe of it at every block's path.
+const appArrayTransaction = [
+  {
+    selector: "CallExpression[callee.object.name='prisma'][callee.property.name='$transaction'][arguments.0.type='ArrayExpression']",
+    message:
+      "The array form of prisma.$transaction is not one transaction on the app client: each element commits on its own. Use the callback form, prisma.$transaction(async (tx) => ...), and run every statement on tx.",
+  },
+];
+
 const SRC_FILES = ["src/**/*.{ts,tsx,js,jsx,mjs,mts,cts,cjs}"];
 
 // Every block under src/ that sets no-restricted-syntax builds its list here.
@@ -197,7 +212,7 @@ const SRC_FILES = ["src/**/*.{ts,tsx,js,jsx,mjs,mts,cts,cjs}"];
 // way). src/lib/error-log-guard.test.ts lints a probe of each group at a path
 // owned by each block.
 function srcRestrictedSyntax(...extras) {
-  return ["error", ...restrictedSyntaxEverywhere, ...rawErrorTextInLogs, ...hiddenLogCalls, ...extras];
+  return ["error", ...restrictedSyntaxEverywhere, ...rawErrorTextInLogs, ...hiddenLogCalls, ...appArrayTransaction, ...extras];
 }
 
 const openRouterEvalOnly = {

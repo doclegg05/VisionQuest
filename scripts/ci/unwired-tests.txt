@@ -1,0 +1,8 @@
+# Test files that run in no GitHub workflow, each with the reason.
+# scripts/ci/check-unwired-tests.mjs fails CI on any tracked test file that
+# no workflow reaches and that is not listed here, and on any entry here that
+# a workflow does reach or that no longer exists.
+#
+# Format: path<TAB>reason. Add a file only when it needs something CI lacks.
+e2e/placement-bridge.spec.ts	Reads DATABASE_URL from .env.local and needs `npm run db:seed` data; on the Mac that file names production. Follow-up: port it to the env-first helper in e2e/helpers/db.ts.
+e2e/orientation-student-profile.spec.ts	Reads DATABASE_URL from .env.local and needs `npm run db:seed` data; on the Mac that file names production. Follow-up: port it to the env-first helper in e2e/helpers/db.ts.
