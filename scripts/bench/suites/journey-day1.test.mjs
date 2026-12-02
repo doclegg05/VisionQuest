@@ -89,16 +89,16 @@ function metric(result, id) {
 
 const GOOD_DAY1 = {
   completed: 1,
-  studentTaps: 11,
+  studentTaps: 14,
   totalSeconds: 42.5,
   stepCount: 8,
   stepsWithNextSignal: 8,
   steps: [
     { key: "sign_in", seconds: 4.1, nextSignal: true },
-    { key: "welcome", seconds: 1.2, nextSignal: true },
-    { key: "meet_sage", seconds: 0.9, nextSignal: true },
-    { key: "first_orientation_win", seconds: 2.0, nextSignal: true },
-    { key: "path_choice", seconds: 9.4, nextSignal: true },
+    { key: "tour", seconds: 9.4, nextSignal: true },
+    { key: "start_orientation", seconds: 2.0, nextSignal: true },
+    { key: "orientation_screen", seconds: 1.1, nextSignal: true },
+    { key: "open_sage", seconds: 3.4, nextSignal: true },
     { key: "first_sage_message", seconds: 5.0, nextSignal: true },
     { key: "dashboard_next_step", seconds: 6.2, nextSignal: true },
     { key: "first_goal", seconds: 8.3, nextSignal: true },
@@ -172,7 +172,7 @@ describe("journey-day1", () => {
     const result = await runDay1(ctxFor("journey-day1", GOOD_DAY1));
     assert.equal(metric(result, "completed").value, 1);
     assert.equal(metric(result, "steps_with_next_signal").value, 8);
-    assert.equal(metric(result, "student_taps").value, 11);
+    assert.equal(metric(result, "student_taps").value, 14);
     assert.equal(metric(result, "total_seconds").value, 42.5);
   });
 
@@ -212,7 +212,7 @@ describe("journey-day1", () => {
   it("reports the slowest steps so a regression names itself", async () => {
     const result = await runDay1(ctxFor("journey-day1", GOOD_DAY1));
     const slowest = metric(result, "total_seconds").details.slowestSteps;
-    assert.equal(slowest[0].key, "path_choice");
+    assert.equal(slowest[0].key, "tour");
     assert.equal(slowest.length, 3);
   });
 

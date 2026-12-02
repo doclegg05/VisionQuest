@@ -39,7 +39,7 @@ export default function MessageBubble({ role, content, isStreaming, failed, text
 
       <div
         className={[
-          "max-w-[min(42rem,82%)] text-[15px] leading-7",
+          "max-w-[min(42rem,82%)] text-[0.9375rem] leading-7",
           isUser
             ? "rounded-2xl rounded-br-md px-4 py-2.5 text-white shadow-sm"
             : "px-1 py-0.5 text-[var(--ink-strong)]",

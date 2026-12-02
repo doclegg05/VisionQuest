@@ -17,9 +17,9 @@
  *   - one "day-1" journey student: enrolled, but with NO goals,
  *     conversations, progression, or orientation progress, so /welcome
  *     renders (the dashboard redirects brand-new students there)
- *   - on an empty OrientationItem table (hermetic CI Postgres), marker
- *     quick-win-eligible items so the welcome flow's "first wins" step is
- *     deterministic; on a populated database the real items are used
+ *   - on an OrientationItem table with fewer than two items (hermetic CI
+ *     Postgres), two marker items for the established student's progress
+ *     pair; on a populated database the real items are used
  *
  * A `.ts` entry run via tsx (like scripts/seed-progression-edges.ts): a
  * `.mjs` entry importing named exports from `.ts` modules fails to link
@@ -58,23 +58,11 @@ loadEnvConfig(process.cwd(), true);
 const MARKER_ITEM_PREFIX = "E2E ";
 
 /**
- * Mirrors the quick-win filter in src/app/(student)/welcome/page.tsx —
- * labels containing one of these are quick-win candidates.
- */
-const QUICK_WIN_LABEL_FRAGMENTS = [
-  "rights and responsibilities",
-  "dress code",
-  "code of conduct",
-  "attendance",
-] as const;
-
-/**
- * Markers created only when the database lacks the coverage the specs need
- * (i.e. the hermetic CI Postgres). Labels are chosen against the REAL
- * eligibility predicates:
+ * Markers created only when the database has fewer than the two orientation
+ * items the established student's progress pair needs (i.e. the hermetic CI
+ * Postgres):
  *   - the first keyword-maps to the Ready-to-Work attendance-verification
- *     form (downloadable, unsigned) → quick-win eligible, and contains the
- *     "attendance" quick-win fragment;
+ *     form (downloadable, unsigned), and carries the completed row;
  *   - the second maps to no form → an instructor-led honor-system item,
  *     which is what the pending-verification fixture row belongs on.
  */
@@ -88,11 +76,6 @@ const MARKER_ITEMS = [
     description: "E2E fixture — instructor-led honor-system step.",
   },
 ] as const;
-
-function isQuickWinLabel(label: string): boolean {
-  const lower = label.toLowerCase();
-  return QUICK_WIN_LABEL_FRAGMENTS.some((fragment) => lower.includes(fragment));
-}
 
 async function main() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -111,9 +94,6 @@ async function main() {
   // src/lib/db.ts (a transitive import of auth.ts) initializes.
   const { hashPassword } = await import("../src/lib/auth");
   const { hashSecurityAnswers } = await import("../src/lib/security-question-auth");
-  const { isSignatureRequiredItem, isVerificationRequiredItem } = await import(
-    "../src/lib/orientation-step-resources"
-  );
 
   const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
   const clean = process.argv.includes("--clean");
@@ -296,28 +276,14 @@ async function main() {
     }
 
     // ── Orientation items ────────────────────────────────────────────────
-    // Quick-win eligible = label matches the welcome page's fragments AND is
-    // neither signature- nor verification-gated (same predicates the page
-    // uses). The journey spec needs >= 1 eligible item so the welcome flow's
-    // "first wins" step deterministically offers a quick win; it also needs
-    // >= 2 items total for the established student's progress pair. Note:
-    // on the canonical seed data exactly ONE item qualifies ("Review Ready
-    // to Work Attendance Verification") — the other three quick-win label
-    // families are all signature-gated since the P0-1 fix.
+    // The established student needs >= 2 items for their progress pair (one
+    // complete, one pending teacher verification).
     let items = await prisma.orientationItem.findMany({
       orderBy: { sortOrder: "asc" },
       select: { id: true, label: true },
     });
 
-    const eligible = (list: typeof items) =>
-      list.filter(
-        (item) =>
-          isQuickWinLabel(item.label) &&
-          !isSignatureRequiredItem(item.label) &&
-          !isVerificationRequiredItem(item.label),
-      );
-
-    if (eligible(items).length < 1 || items.length < 2) {
+    if (items.length < 2) {
       let sortOrder = 9001;
       for (const marker of MARKER_ITEMS) {
         const exists = items.some((item) => item.label === marker.label);
@@ -334,10 +300,9 @@ async function main() {
       });
     }
 
-    const quickWinItems = eligible(items);
-    if (quickWinItems.length < 1 || items.length < 2) {
+    if (items.length < 2) {
       throw new Error(
-        "Could not establish a quick-win-eligible orientation item plus a second item — the welcome-flow journey spec would be nondeterministic.",
+        "Could not establish two orientation items — the established student's progress pair needs both.",
       );
     }
 
@@ -395,8 +360,8 @@ async function main() {
     }
 
     // ── Journey student: reset to true day-1 state ───────────────────────
-    // /welcome renders only for students with zero goals, conversations, and
-    // progression; the quick-win step needs their orientation progress empty.
+    // The dashboard sends a student to the welcome tour only while they have
+    // no goals, conversations or orientation progress (shouldEnterWelcome).
     await resetStudentToDayOne(prisma, journeyStudent.id);
 
     // ── Login rate limits ────────────────────────────────────────────────
@@ -421,7 +386,7 @@ async function main() {
     console.log(`  student    ${E2E_STUDENT.login} (${student.id})`);
     console.log(`  journey    ${E2E_JOURNEY_STUDENT.login} (${journeyStudent.id})`);
     console.log(`  class      ${E2E_CLASS.code} (${spokesClass.id})`);
-    console.log(`  quick-win-eligible orientation items: ${quickWinItems.length}`);
+    console.log(`  orientation items: ${items.length}`);
     console.log(`  login rate-limit buckets cleared: ${rl.count}`);
   } finally {
     await prisma.$disconnect();

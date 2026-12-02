@@ -76,7 +76,7 @@ def main() -> int:
 
             log("reset-uat: log in with new password")
             page.get_by_label("Student ID").fill(student_id)
-            page.get_by_label("Password").fill(new_password)
+            page.get_by_label("Password", exact=True).fill(new_password)
             page.locator("form[aria-label='Sign in'] button[type='submit']").click()
             page.wait_for_url(f"{BASE_URL}/chat", wait_until="domcontentloaded")
             expect(page.get_by_text("Welcome to VisionQuest")).to_be_visible()

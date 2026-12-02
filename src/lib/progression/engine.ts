@@ -16,8 +16,8 @@ const STREAK_BONUS: Record<number, number> = {
 };
 
 export const ACHIEVEMENT_DEFS: Record<string, { label: string; desc: string }> = {
-  "xp:bhag_set":         { label: "Dream Defined",       desc: "Set your Big Hairy Audacious Goal" },
-  "xp:bhag_complete":    { label: "Dream Achieved",      desc: "Completed your Big Hairy Audacious Goal" },
+  "xp:bhag_set":         { label: "Dream Defined",       desc: "Set your Big Vision" },
+  "xp:bhag_complete":    { label: "Dream Achieved",      desc: "Reached your Big Vision" },
   "xp:monthly_set":      { label: "Monthly Mapper",      desc: "Set a monthly goal" },
   "xp:weekly_set":       { label: "Weekly Warrior",       desc: "Set a weekly goal" },
   "xp:daily_set":        { label: "Daily Driver",         desc: "Set a daily goal" },

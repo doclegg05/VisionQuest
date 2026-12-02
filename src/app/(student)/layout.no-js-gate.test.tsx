@@ -30,7 +30,7 @@ mock.module("next/navigation", {
 const prismaMock = {
   goal: { count: async () => 0 },
   progression: { findUnique: async () => null },
-  orientationProgress: { count: async () => 0 },
+  orientationProgress: { count: async () => 0, groupBy: async () => [] },
   securityQuestionAnswer: { findMany: async () => [{ questionKey: "stub" }] },
   // An acknowledged notice, so the Sage notice gate lets the page render.
   consentRecord: { findFirst: async () => ({ id: "ack" }) },

@@ -959,7 +959,8 @@ async function sendTurn({ session, body, userMessage, crisisSignal, crisisBlock,
           );
         }
 
-        sendEvent({ done: true, conversationId: conversation.id }, "done");
+        // The saved reply's id, so the chat can match a goal's sourceMessageId to it (FS4).
+        sendEvent({ done: true, conversationId: conversation.id, assistantMessageId: assistantMessage.id }, "done");
         closeStream();
       } catch (error) {
         // For the audit row below; the log lines carry the name and code only.

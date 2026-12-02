@@ -629,6 +629,9 @@ jobs:
           e2e/resume-print-csp.spec.ts
           e2e/ui-primitives.spec.ts
           e2e/vision-board-undo.spec.ts
+          e2e/orientation-ending.spec.ts
+          e2e/nav-shell-fit.spec.ts
+          e2e/chat-phone-first.spec.ts
           --reporter=line --timeout=120000
 
       # Cohort demo mode, switch ON. COHORT_DEMO_MODE is set on this step and

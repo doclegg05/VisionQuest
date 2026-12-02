@@ -160,7 +160,7 @@ test("verify → queue item → prefilled SPOKES save → provenance + resolved 
   // Teacher signs in from the landing page.
   await page.goto("/");
   await page.getByLabel(/username or email/i).fill(TEACHER_LOGIN);
-  await page.getByLabel(/password/i).fill(TEACHER_PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(TEACHER_PASSWORD);
   await page.getByRole("button", { name: /sign in to see what to do today/i }).click();
   await page.waitForURL(/teacher/, { timeout: 20_000 });
 

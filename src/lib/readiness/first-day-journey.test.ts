@@ -46,11 +46,13 @@ function e2eGateFiles(workflow: string): string[] {
 describe("first-day journey spec (T6)", () => {
   const spec = read(SPEC_PATH);
 
-  it("expects each gate's page in order, then chat, then a second sign-in straight to the dashboard", () => {
+  it("expects each gate's page in order, then the tour and orientation, then chat, then a second sign-in straight to the dashboard", () => {
     assert.deepEqual(urlExpectations(spec), [
       "/change-password",
       "/sage-notice",
       "/recovery-setup",
+      "/welcome",
+      "/orientation",
       "/dashboard",
       "/chat",
       "/",
