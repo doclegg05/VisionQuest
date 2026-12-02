@@ -36,7 +36,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/coordinator/grant-goals/route.ts",
     symbol: "GET, POST (and [id] PATCH, DELETE)",
     today:
-      "The grant-goal routes read and write GrantGoal through the RLS client, and GrantGoal's only policy is grant_goal_admin_only. A coordinator's GET returns an empty list and a create fails with a database permission error (500). Only admins can use grant goals.",
+      "The grant-goal routes read and write GrantGoal through the RLS client, and GrantGoal's only policy is grant_goal_admin_only. A coordinator's GET returns an empty list and a create fails with a database permission error (500). Only admins can use grant goals. This contradicts owner decision R3 (docs/PRODUCT_DECISIONS.md, 2026-11-06 entry), which keeps grant-goal editing with regional coordinators.",
     plainWords:
       "Regional coordinators cannot see or set grant targets. The screen exists, but the database refuses them, so only an administrator can use it.",
   },
