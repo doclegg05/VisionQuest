@@ -19,7 +19,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, it, mock } from "node:test";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type StudentAlert } from "@prisma/client";
 import type { AlertDescriptor } from "./advising-alerts";
 
 const SHOULD_RUN = process.env.DB_TRANSACTION_TEST_ENABLED === "true" && !!process.env.DATABASE_URL;
@@ -28,6 +28,19 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const LOGIN_ROLE = "vq_db2_alert_lock_test";
 const GOAL_COUNT = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long the Prisma-limit case holds the lock, and the Prisma limit it sets. */
+const PRISMA_CASE_HOLD_MS = 3_000;
+const PRISMA_CASE_LIMIT_MS = 1_000;
+/**
+ * Tolerances for that case. The rejection must come no earlier than 500 ms
+ * before the release: a loaded runner only delays it further, and anything
+ * near the 1,000 ms limit would mean Prisma had cancelled the statement. The
+ * waiter is looked for from 1,200 ms (past the limit) until 2,500 ms (before
+ * the release), so a slow start of the blocked statement cannot hide it.
+ */
+const PRISMA_CASE_EARLIEST_REJECT_MS = PRISMA_CASE_HOLD_MS - 500;
+const PRISMA_CASE_WAITER_FROM_MS = 1_200;
+const PRISMA_CASE_WAITER_UNTIL_MS = 2_500;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function isLocalDatabase(databaseUrl: string): boolean {
@@ -96,6 +109,21 @@ if (!SHOULD_RUN) {
         await sleep(25);
       }
       return false;
+    };
+    /** Every other student's goal_stale alert, whole, in a stable order. */
+    const otherStudentsStaleAlerts = (): Promise<StudentAlert[]> =>
+      outside().studentAlert.findMany({
+        where: { type: "goal_stale", studentId: { not: studentRowId } },
+        orderBy: { id: "asc" },
+      });
+    /** Delete other students' goal_stale alerts the run created, and put the rest back exactly. */
+    const restoreOtherStudentsStaleAlerts = async (before: StudentAlert[]): Promise<void> => {
+      await outside().studentAlert.deleteMany({
+        where: { type: "goal_stale", studentId: { not: studentRowId }, id: { notIn: before.map((row) => row.id) } },
+      });
+      for (const { id, ...fields } of before) {
+        await outside().studentAlert.update({ where: { id }, data: fields });
+      }
     };
     /** Holds the class-3 lock for `key` on the postgres role for `ms`. */
     const holdLock = (key: string, ms: number) => {
@@ -253,9 +281,9 @@ if (!SHOULD_RUN) {
       await holder.done;
     });
 
-    it("records what Prisma does when its own transaction limit passes during a blocked statement", async (t) => {
+    it("Prisma's own transaction limit does not cancel a blocked statement; the call fails only after the lock is released", async (t) => {
       const key = `db2-prisma-limit-${run}`;
-      const holder = holdLock(key, 3_000);
+      const holder = holdLock(key, PRISMA_CASE_HOLD_MS);
       await holder.held;
       const started = Date.now();
       const attempt = asStudent(() =>
@@ -263,7 +291,7 @@ if (!SHOULD_RUN) {
           async (tx) => {
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockClass}::int, hashtext(${key}))`;
           },
-          { timeout: 1_000 },
+          { timeout: PRISMA_CASE_LIMIT_MS },
         ),
       ).then(
         () => ({ outcome: "resolved", after: Date.now() - started, kind: "" }),
@@ -273,12 +301,24 @@ if (!SHOULD_RUN) {
           kind: error instanceof Error ? `${error.name}${"code" in error ? ` ${String(error.code)}` : ""}` : typeof error,
         }),
       );
-      await sleep(1_500);
-      const stillWaiting = await waiters();
+      // Past the Prisma limit and before the release, the statement must
+      // still be waiting in Postgres.
+      await sleep(PRISMA_CASE_WAITER_FROM_MS);
+      let waitingPastLimit = false;
+      while (!waitingPastLimit && Date.now() - started < PRISMA_CASE_WAITER_UNTIL_MS) {
+        waitingPastLimit = (await waiters()) > 0;
+        if (!waitingPastLimit) await sleep(50);
+      }
       const settled = await attempt;
       await holder.done;
       t.diagnostic(
-        `Prisma limit 1000 ms, lock held 3000 ms: call ${settled.outcome} after ${settled.after} ms (${settled.kind}); class-3 waiters at 1500 ms: ${stillWaiting}`,
+        `Prisma limit ${PRISMA_CASE_LIMIT_MS} ms, lock held ${PRISMA_CASE_HOLD_MS} ms: call ${settled.outcome} after ${settled.after} ms (${settled.kind}); waiter seen past the limit: ${waitingPastLimit}`,
+      );
+      assert.ok(waitingPastLimit, "no class-3 waiter after Prisma's limit had passed, so Prisma cancelled the statement");
+      assert.equal(settled.outcome, "rejected", "the transaction should fail once its limit has passed");
+      assert.ok(
+        settled.after >= PRISMA_CASE_EARLIEST_REJECT_MS,
+        `the call failed after ${settled.after} ms, before the lock was released at ${PRISMA_CASE_HOLD_MS} ms`,
       );
       const [ping] = await asStudent(async () => {
         const rows = await prisma.$queryRaw<Array<{ one: number }>>`SELECT 1 AS one`;
@@ -288,17 +328,38 @@ if (!SHOULD_RUN) {
     });
 
     it("a goal-stale detector run and a sync for the same student both complete, one waiting", async () => {
-      const keys = goalIds.map((id) => `goal_stale:${id}`);
-      let finished = 0;
-      const both = Promise.all([
-        sync(alerts("sync", "goal_stale", [...keys].reverse())).finally(() => (finished += 1)),
-        runGoalStaleDetection(new Date()).finally(() => (finished += 1)),
-      ]);
-      const waited = await sawWaiter(() => finished === 2);
-      const [, summary] = await both;
-      assert.ok(waited, "neither writer waited on the student's lock");
-      assert.equal(summary.skippedStudents, 0);
-      assert.equal(await alertCount(keys), keys.length);
+      // The detector scans every goal in the database, so it can write and
+      // resolve other students' goal_stale alerts left by earlier CI steps.
+      // Those rows are put back as they were afterwards.
+      const othersBefore = await otherStudentsStaleAlerts();
+      let caseError: unknown = null;
+      try {
+        const keys = goalIds.map((id) => `goal_stale:${id}`);
+        let finished = 0;
+        const both = Promise.all([
+          sync(alerts("sync", "goal_stale", [...keys].reverse())).finally(() => (finished += 1)),
+          runGoalStaleDetection(new Date()).finally(() => (finished += 1)),
+        ]);
+        const waited = await sawWaiter(() => finished === 2);
+        const [, summary] = await both;
+        assert.ok(waited, "neither writer waited on the student's lock");
+        assert.equal(summary.skippedStudents, 0);
+        assert.equal(await alertCount(keys), keys.length);
+      } catch (error) {
+        caseError = error;
+      }
+      // The restore has its own catch, so a failed restore cannot replace the
+      // case's own failure: when both fail, both are reported.
+      try {
+        await restoreOtherStudentsStaleAlerts(othersBefore);
+      } catch (restoreError) {
+        if (caseError) {
+          throw new AggregateError([caseError, restoreError], "The case failed, and restoring other students' alerts failed too.");
+        }
+        throw restoreError;
+      }
+      if (caseError) throw caseError;
+      assert.deepEqual(await otherStudentsStaleAlerts(), othersBefore, "another student's goal_stale alerts changed");
     });
   });
 }
