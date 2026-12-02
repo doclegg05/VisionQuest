@@ -1,7 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback, useReducer, useRef, useId } from "react";
-import { getOrientationStepDetail, studentStepDescription } from "@/lib/orientation-step-resources";
+import {
+  getOrientationStepDetail,
+  STEP_SENT_BACK_NOTE,
+  studentSentBackNote,
+  studentStepDescription,
+} from "@/lib/orientation-step-resources";
 import {
   buildFormDownloadUrl,
   hasDownloadableFormDocument,
@@ -38,6 +43,8 @@ interface WizardStep {
   isLastForItem: boolean;
   /** The instructor declined this item's earlier claim — student redoes it. */
   needsRedo?: boolean;
+  /** The line shown above a sent-back step (studentSentBackNote). */
+  sentBackNote?: string;
 }
 
 function classifyStep(form: SpokesForm): StepType {
@@ -97,6 +104,7 @@ function deriveSteps(items: OrientationItem[], locked: boolean): WizardStep[] {
         stepDescription: studentStepDescription(item.label, item.description, locked) || detail.note,
         isLastForItem: true,
         needsRedo,
+        sentBackNote: studentSentBackNote(item.label, locked),
       });
       continue;
     }
@@ -588,7 +596,7 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
           )}
           {step.needsRedo && (
             <p className="rounded-lg bg-warning-soft px-3 py-1.5 text-xs text-warning">
-              Your instructor asked you to redo this step.
+              {step.sentBackNote ?? STEP_SENT_BACK_NOTE}
             </p>
           )}
           <p className="mt-2 text-xs text-[var(--ink-faint)]">

@@ -355,6 +355,18 @@ function isSageProfileStep(itemLabel: string): boolean {
   return findByAlias(itemLabel)?.aliases.includes("set up your sage profile") ?? false;
 }
 
+/** What a student reads above a step an instructor sent back. */
+export const STEP_SENT_BACK_NOTE = "Your instructor asked you to redo this step.";
+
+/** The same, for the Sage profile step while locked: it cannot be redone until approval. */
+export const SAGE_PROFILE_LOCKED_SENT_BACK_NOTE =
+  "Your instructor sent this back. Ask them what they need. You can meet Sage after your orientation is approved.";
+
+/** The line above a sent-back step, given whether orientation is locked. */
+export function studentSentBackNote(itemLabel: string, locked: boolean): string {
+  return locked && isSageProfileStep(itemLabel) ? SAGE_PROFILE_LOCKED_SENT_BACK_NOTE : STEP_SENT_BACK_NOTE;
+}
+
 /** The description a student reads for an orientation step, given whether orientation is locked. */
 export function studentStepDescription(itemLabel: string, description: string | null, locked: boolean): string | null {
   const seeded = description === null || description.trim() === "" || description.trim() === SAGE_PROFILE_SEEDED_DESCRIPTION;
