@@ -191,7 +191,7 @@ catches it.
 ### 5. Run the health check
 
 ```bash
-CRON_CHECK_DATABASE_URL='<postgres-role connection string>' npm run cron:health
+CRON_CHECK_DATABASE_URL='<vq_cron_monitor connection string>' npm run cron:health
 ```
 
 Exit 0: all twelve expected jobs (including the later `connect-nudges` job,
@@ -199,13 +199,13 @@ the two stall detectors, `alert-sync` and `job-board-scrape`) are present, activ
 `net._http_response` row in the last 6 hours is a 200. Exit 1: problems,
 listed one per line. Exit 2: the check did not run (no connection string, or
 the queries failed). If `net._http_response` is absent or not readable the
-report says so and that alone does not fail the check. Same role
-requirement as step 2: pg_cron shows `cron.job` rows only to the role that
-scheduled them.
+report says so and that alone does not fail the check. Since MON2 the check
+reads only `monitoring.cron_health()`, so it needs the monitor role's key, not
+the postgres role's; see "Monitor role, 2026-12" below.
 
 `.github/workflows/cron-health.yml` runs the same check nightly and on
-demand. It needs the `CRON_CHECK_DATABASE_URL` repository secret, which is
-a merge condition for the repair PR, not an option; without it the workflow
+demand. It needs the `CRON_CHECK_DATABASE_URL` secret of the `cron-health`
+environment (a repository secret until MON2); without it the workflow
 emits an error annotation and a step summary saying the check did not run,
 then exits 2. Before the September 23 release this branch exited 0; those
 green workflow runs are not evidence of scheduled-layer health.
@@ -343,6 +343,97 @@ run.
 
 Prerequisites are the same as for the stall detectors: `pg_cron` and
 `pg_net` enabled and the Vault `CRON_SECRET` row matching Render's.
+
+## Monitor role, 2026-12
+
+Task MON2 of `docs/plans/2026-12-01-review-findings-build-plan.md`; owner step
+OW3 there. Migration `20261201120000_cron_health_monitor_role`.
+
+The nightly check used to need the postgres role's connection string, because
+pg_cron shows a job's rows only to the role that scheduled it and
+`visionquest."BackgroundJob"` has an admin-only policy. That role skips
+row-level security and can change every student record, and this repository
+is public, so the key was never stored and the check never ran.
+
+The migration adds `monitoring.cron_health()`. It runs with the rights of its
+owner, `postgres`, takes no input, and returns only a summary: each job's name,
+schedule, active flag and latest run (state, start time, and a message only
+when it is a row count or a fixed pg_cron phrase; any other text arrives as
+"error, text withheld" or "text withheld"), HTTP outcome counts from
+`net._http_response` for the last six hours, and `BackgroundJob` counts by
+status with the oldest pending time. It also adds the role `vq_cron_monitor`,
+with no login and no password. Its only grants are USAGE on `monitoring` and
+EXECUTE on that function.
+
+A failed job's full `return_message` is no longer in the nightly report. Read
+it in the SQL Editor as postgres:
+`SELECT status, return_message, start_time FROM cron.job_run_details WHERE jobid = (SELECT jobid FROM cron.job WHERE jobname = '<job>') ORDER BY start_time DESC LIMIT 5;`
+
+### Owner steps, after the migration is live
+
+Do these in order. Never paste the admin connection string anywhere in them.
+
+1. Create the `cron-health` environment and limit it to `main`, before the
+   first run after merge (a run that names a missing environment creates it
+   with no branch limit):
+
+   ```bash
+   gh api -X PUT repos/doclegg05/VisionQuest/environments/cron-health -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/doclegg05/VisionQuest/environments/cron-health/deployment-branch-policies -f name=main -f type=branch
+   gh api repos/doclegg05/VisionQuest/environments/cron-health/deployment-branch-policies --jq '.branch_policies[].name'
+   ```
+
+   The last command prints `main` and nothing else.
+
+2. Confirm the migration created the role and the function, in the Supabase
+   SQL Editor:
+
+   ```sql
+   SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname = 'vq_cron_monitor';
+   SELECT section, name FROM monitoring.cron_health();
+   ```
+
+   The first returns one row with `rolcanlogin` false. The second returns one
+   `cron_job` row per job, `http` rows and `queue` rows.
+
+3. Give the role a login, a password, a connection limit, a statement timeout
+   and a read-only default. Make the password in a password manager and put
+   it in place of the placeholder. Delete the snippet from the SQL Editor's
+   history afterwards, because the editor keeps what was run.
+
+   ```sql
+   ALTER ROLE vq_cron_monitor WITH LOGIN PASSWORD '<new password from your password manager>' CONNECTION LIMIT 2;
+   ALTER ROLE vq_cron_monitor SET statement_timeout = '15s';
+   ALTER ROLE vq_cron_monitor SET idle_in_transaction_session_timeout = '30s';
+   ALTER ROLE vq_cron_monitor SET default_transaction_read_only = on;
+   SELECT rolcanlogin, rolconnlimit, rolconfig FROM pg_roles WHERE rolname = 'vq_cron_monitor';
+   ```
+
+   The last line shows `true`, `2`, and the three settings.
+
+4. Build the connection string from the Supabase dashboard's Connect panel,
+   Session pooler (GitHub runners have no IPv6, so not the direct
+   connection). Replace the user with `vq_cron_monitor.<project ref>` and the
+   password with the one from step 3. Then store it, pasting at the prompt:
+
+   ```bash
+   gh secret set CRON_CHECK_DATABASE_URL --env cron-health --repo doclegg05/VisionQuest
+   ```
+
+5. Run the check and read its result:
+
+   ```bash
+   gh workflow run "Cron Health" --repo doclegg05/VisionQuest --ref main
+   gh run list --workflow "Cron Health" --repo doclegg05/VisionQuest --limit 1 --json conclusion --jq '.[0].conclusion'
+   ```
+
+   `success` means every job is healthy. `failure` with a report means the
+   check ran and found problems, which is the check working. A report that
+   says `permission denied for function cron_health` means step 3 or 4 used
+   the wrong role.
+
+To withdraw the key: `ALTER ROLE vq_cron_monitor NOLOGIN;` then
+`gh secret delete CRON_CHECK_DATABASE_URL --env cron-health --repo doclegg05/VisionQuest`.
 
 ## Prerequisites
 

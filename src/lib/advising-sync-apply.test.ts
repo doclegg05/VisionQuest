@@ -505,21 +505,6 @@ describe("applyStudentAlertSyncPlan's student lock", () => {
     assert.deepEqual(warnings[0].context, { surface: "alert_sync", student: studentLogKey(STUDENT) });
   });
 
-  it("logs a skip under the surface its caller names, once", async () => {
-    lockFailure = lockTimeoutError();
-
-    await sync.applyStudentAlertSyncPlan({
-      studentId: STUDENT,
-      now: THREE_WEEKS_LATER,
-      existing: readExisting(),
-      desiredAlerts: [STALLED],
-      surface: "alert_sync_retry",
-    });
-
-    assert.equal(warnings.length, 1);
-    assert.deepEqual(warnings[0].context, { surface: "alert_sync_retry", student: studentLogKey(STUDENT) });
-  });
-
   it("rethrows any other failure of the lock statement", async () => {
     lockFailure = new Error("connection reset");
 

@@ -90,7 +90,7 @@ Status legend:
 |---|---|
 | Host | Render.com free tier |
 | Service manifest | `/render.yaml` |
-| Web service | `buildCommand: npm ci && npx prisma generate && npm run build` / `startCommand: npm run prisma:migrate:deploy; node .next/standalone/server.js` / `healthCheckPath: /api/health` |
+| Web service | `buildCommand: npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build` / `startCommand: npm run prisma:migrate:deploy; node .next/standalone/server.js` / `healthCheckPath: /api/health` |
 | Cron jobs | Three declared in `/render.yaml`: `visionquest-appointment-reminders` (hourly), `visionquest-job-processor` (every 10 min), `visionquest-daily-coaching` (daily 13:00 UTC). Entry points at `/scripts/run-*.mjs`. **Free-tier cron execution is unverified** — flagged in `CLAUDE.md` known issues |
 | Cron auth | Shared `CRON_SECRET` passed as `Authorization: Bearer <secret>`. Validated by `isAuthorizedInternalRequest()` in `/src/lib/csrf.ts` for paths under `/api/internal/` |
 | Docker | `/Dockerfile` provided (node:20-alpine multi-stage) but Render uses native Node runtime, not Docker |
