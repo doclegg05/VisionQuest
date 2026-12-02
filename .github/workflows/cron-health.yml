@@ -24,18 +24,26 @@ permissions:
 
 jobs:
   cron-health:
+    # The key's job: only main may hold it, no install script runs beside it,
+    # and the checkout keeps no Git token on disk.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: cron-health
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
 
+      # --ignore-scripts skips the package's own postinstall (prisma generate)
+      # and @prisma/engines' engine download, so generate here: the CLI
+      # fetches the engines it needs and writes the client.
       - name: Generate Prisma Client
         run: npx prisma generate
 

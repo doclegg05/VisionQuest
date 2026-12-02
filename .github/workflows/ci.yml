@@ -293,7 +293,7 @@ jobs:
         # student, pg_cron or pg_net table can be read or written, and no
         # other role can be taken. Builds pg_cron and pg_net stand-ins, which
         # this database lacks, and drops them afterwards.
-        run: node scripts/ci/check-db-suite.mjs --min 24 -- npm run test:cronmonitor
+        run: node scripts/ci/check-db-suite.mjs --min 28 -- npm run test:cronmonitor
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"

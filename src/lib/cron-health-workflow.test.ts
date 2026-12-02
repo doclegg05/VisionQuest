@@ -44,3 +44,12 @@ test("the step summary prints the check's own output and never the connection st
   assert.doesNotMatch(cronHealthJob, /echo[^\n]*\$CRON_CHECK_DATABASE_URL/);
   assert.doesNotMatch(cronHealthJob, /\b(host|hostname|PGHOST|PGDATABASE)\b/i);
 });
+
+// Review of PR #312: the job holding the key runs no install script, keeps no
+// Git token on disk, and runs only for `main`.
+test("the health check installs without scripts, keeps no checkout token, and runs only on main", () => {
+  assert.match(cronHealthJob, /\n {4}if: github\.ref == 'refs\/heads\/main'\n/);
+  assert.match(cronHealthJob, /- run: npm ci --ignore-scripts\n/);
+  assert.match(cronHealthJob, /uses: actions\/checkout@\S+ # v4\.3\.1\n {8}with:\n {10}persist-credentials: false\n/);
+  assert.match(cronHealthJob, /run: npx prisma generate/);
+});
