@@ -33,17 +33,18 @@ export async function POST(req: Request) {
   const now = new Date();
 
   try {
-    const { scanned, newAlerts } = await runGoalStaleDetection(now);
+    const { scanned, newAlerts, skippedStudents } = await runGoalStaleDetection(now);
 
     logger.info("Stale goal detection complete", {
       scanned,
       newAlerts,
+      skippedStudents,
       durationMs: Date.now() - start,
     });
 
     return NextResponse.json({
       success: true,
-      data: { scanned, newAlerts, timestamp: now.toISOString() },
+      data: { scanned, newAlerts, skippedStudents, timestamp: now.toISOString() },
     });
   } catch (error: unknown) {
     logger.error("Stale goal detection failed", { error: errorForLog(error) });

@@ -48,7 +48,10 @@ try {
   sql(`ALTER ROLE vq_app LOGIN; CREATE TABLE public.dashboard_rls_verification_marker (token text); INSERT INTO public.dashboard_rls_verification_marker VALUES ('${marker}'); GRANT SELECT ON public.dashboard_rls_verification_marker TO vq_app;`);
   writeFileSync(join(dir, 'marker'), marker);
   const url = user => `postgresql://${user}@localhost:${port}/dashboard_rls_disposable?host=${encodeURIComponent(dir)}&schema=visionquest&connection_limit=3`;
-  run(process.execPath, ['--import', 'tsx', '--test', '--experimental-test-module-mocks', 'src/lib/dashboard/tasks.db.test.ts'], {
+  // --tap: CI's check-db-suite.mjs reads the TAP summary. NODE_OPTIONS is not
+  // forwarded to the child, so the reporter has to be asked for here.
+  const reporter = process.argv.includes('--tap') ? ['--test-reporter=tap'] : [];
+  run(process.execPath, ['--import', 'tsx', '--test', ...reporter, '--experimental-test-module-mocks', 'src/lib/dashboard/tasks.db.test.ts'], {
     env: { ...env, NODE_ENV: 'test', DATABASE_URL: url('vq_app'), DIRECT_URL: url('vq_app'), ADMIN_DATABASE_URL: url('postgres'), RLS_CONTEXT_INJECTION: 'true', DISABLE_RLS_CONTEXT_WARN: 'true', DASHBOARD_RLS_DB_TEST: marker, DASHBOARD_RLS_CLUSTER: dir },
     stdio: 'inherit',
   });

@@ -201,12 +201,14 @@ describe("formatCronHealthReport", () => {
         ],
         oldestPendingCreatedAt: new Date("2026-03-27T14:02:00Z"),
       },
-      connection: { host: "db.example.supabase.co", database: "postgres", role: "postgres" },
+      connection: { role: "vq_cron_monitor" },
       generatedAt: "2026-09-02T12:00:00.000Z",
     });
     const text = lines.join("\n");
     assert.match(text, /cron-health-check 2026-09-02T12:00:00.000Z/);
-    assert.match(text, /db\.example\.supabase\.co\/postgres role=postgres/);
+    // MON2: the header names the role and never a host or database, because
+    // Actions logs on this repository are public.
+    assert.match(text, /^cron-health-check 2026-09-02T12:00:00.000Z role=vq_cron_monitor$/m);
     assert.match(text, /appointment-reminders\s+present active schedule="0 \* \* \* \*" last=succeeded 2026-09-02T10:00:00.000Z/);
     assert.match(text, /BackgroundJob: pending=153 completed=4210/);
     assert.match(text, /oldest pending createdAt=2026-03-27T14:02:00.000Z/);
@@ -219,7 +221,7 @@ describe("formatCronHealthReport", () => {
     const lines = formatCronHealthReport({
       evaluation,
       backgroundJobs: { countsByStatus: [], oldestPendingCreatedAt: null },
-      connection: { host: "localhost", database: "x", role: "postgres" },
+      connection: { role: "postgres" },
       generatedAt: "2026-09-02T12:00:00.000Z",
     });
     const text = lines.join("\n");
@@ -308,7 +310,7 @@ describe("evaluateCronHealth: net._http_response", () => {
 describe("formatCronHealthReport: net._http_response line", () => {
   const base = {
     backgroundJobs: { countsByStatus: [], oldestPendingCreatedAt: null },
-    connection: { host: "localhost", database: "x", role: "postgres" },
+    connection: { role: "postgres" },
     generatedAt: "2026-09-02T12:00:00.000Z",
   };
 
