@@ -48,7 +48,13 @@ beforeEach(() => {
   }
   mockCampaignStepCreate.mock.mockImplementation(async () => ({ id: "step-1" }));
   mockCareerCampaignUpdate.mock.mockImplementation(async () => ({ id: "campaign-1" }));
-  mockTransaction.mock.mockImplementation(async (writes: Array<Promise<unknown>>) => Promise.all(writes));
+  // One callback transaction; its `tx` offers the two models it writes.
+  mockTransaction.mock.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) =>
+    work({
+      campaignStep: { create: (args: unknown) => mockCampaignStepCreate(args) },
+      careerCampaign: { update: (args: unknown) => mockCareerCampaignUpdate(args) },
+    }),
+  );
 });
 
 function makeRecommendation(overrides: Partial<JobRecommendation> = {}): JobRecommendation {

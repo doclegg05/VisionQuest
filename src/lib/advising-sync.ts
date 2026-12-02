@@ -9,6 +9,9 @@ import { parseState } from "./progression/engine";
 import { toGoalResourceLinkView } from "./goal-resource-links";
 import { buildPlacementAlertDescriptors } from "./placement-bridge";
 import { buildStudentStatusSignals } from "./student-status";
+import { isLockTimeout, takeAlertSyncLock } from "./alert-sync-lock";
+import { studentLogKey } from "./log-keys";
+import { logger } from "./logger";
 import type { loadStudentAlertSyncContext } from "./advising-sync-context";
 
 type StudentAlertSyncContext = Awaited<ReturnType<typeof loadStudentAlertSyncContext>>;
@@ -319,6 +322,48 @@ async function writeSyncAlert(
   }
 }
 
+/** Whether a sync wrote its plan or was skipped because the student's lock stayed busy. */
+export interface AlertSyncResult {
+  skipped: boolean;
+}
+
+type SyncPlanWrite = {
+  studentId: string;
+  now: Date;
+  existingByKey: Map<string, StudentAlertSyncContext["existing"][number]>;
+  unreadKeys: string[];
+  desiredAlerts: AlertDescriptor[];
+  staleNonDismissedIds: string[];
+};
+
+/** The sync's writes, all on `tx`, after the student's lock. */
+async function writeSyncPlan(tx: SyncAlertWriter & Parameters<typeof takeAlertSyncLock>[0], plan: SyncPlanWrite): Promise<void> {
+  const { studentId, now, existingByKey, unreadKeys, desiredAlerts, staleNonDismissedIds } = plan;
+  // The whole sync is one transaction, so every StudentAlert row it writes
+  // stays locked until commit. The student's lock, taken first with a bounded
+  // wait, makes a second writer for this student wait instead of deadlocking
+  // (src/lib/alert-sync-lock.ts).
+  await takeAlertSyncLock(tx, studentId);
+  const resolvedKeys = await findResolvedKeys(tx, studentId, unreadKeys);
+  for (const alert of desiredAlerts) {
+    const prev = existingByKey.get(alert.alertKey);
+    await writeSyncAlert(tx, studentId, prev, resolvedKeys.has(alert.alertKey), alert, now);
+  }
+  if (staleNonDismissedIds.length > 0) {
+    await tx.studentAlert.updateMany({
+      // Only rows still open or snoozed: a dismiss that landed after the read stays a dismiss.
+      where: { id: { in: staleNonDismissedIds }, status: { in: ["open", "snoozed"] } },
+      data: { status: "resolved", resolvedAt: now },
+    });
+  }
+}
+
+/**
+ * Write a sync plan in one transaction. If another writer holds the
+ * student's lock past ALERT_SYNC_LOCK_TIMEOUT_MS, the sync is skipped: it
+ * writes nothing and returns `{ skipped: true }` rather than failing the
+ * request, since the next sync or the daily sweep repeats it.
+ */
 export async function applyStudentAlertSyncPlan({
   studentId,
   now,
@@ -329,32 +374,25 @@ export async function applyStudentAlertSyncPlan({
   now: Date;
   existing: StudentAlertSyncContext["existing"];
   desiredAlerts: AlertDescriptor[];
-}) {
+}): Promise<AlertSyncResult> {
   const desiredKeys = new Set(desiredAlerts.map((alert) => alert.alertKey));
   const existingByKey = new Map(existing.map((alert) => [alert.alertKey, alert]));
-
   const unreadKeys = desiredAlerts.map((alert) => alert.alertKey).filter((key) => !existingByKey.has(key));
+  const staleNonDismissedIds = existing
+    .filter((alert) => !desiredKeys.has(alert.alertKey) && alert.status !== "dismissed")
+    .map((alert) => alert.id);
+  if (desiredAlerts.length === 0 && staleNonDismissedIds.length === 0) return { skipped: false };
 
-  await prisma.$transaction(async (tx) => {
-    const resolvedKeys = await findResolvedKeys(tx, studentId, unreadKeys);
-    for (const alert of desiredAlerts) {
-      const prev = existingByKey.get(alert.alertKey);
-      await writeSyncAlert(tx, studentId, prev, resolvedKeys.has(alert.alertKey), alert, now);
-    }
-
-    const staleNonDismissedIds = existing
-      .filter((alert) => !desiredKeys.has(alert.alertKey) && alert.status !== "dismissed")
-      .map((alert) => alert.id);
-
-    if (staleNonDismissedIds.length > 0) {
-      await tx.studentAlert.updateMany({
-        // Only rows still open or snoozed: a dismiss that landed after the read stays a dismiss.
-        where: { id: { in: staleNonDismissedIds }, status: { in: ["open", "snoozed"] } },
-        data: {
-          status: "resolved",
-          resolvedAt: now,
-        },
-      });
-    }
-  });
+  const plan = { studentId, now, existingByKey, unreadKeys, desiredAlerts, staleNonDismissedIds };
+  try {
+    await prisma.$transaction((tx) => writeSyncPlan(tx, plan));
+  } catch (error) {
+    if (!isLockTimeout(error)) throw error;
+    logger.warn("alert sync skipped: the student's alert-sync lock stayed busy", {
+      surface: "alert_sync",
+      student: studentLogKey(studentId),
+    });
+    return { skipped: true };
+  }
+  return { skipped: false };
 }

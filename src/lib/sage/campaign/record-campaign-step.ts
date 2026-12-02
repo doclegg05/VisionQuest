@@ -18,20 +18,24 @@ export async function recordCampaignStep(
   campaignId: string,
   advance: AdvanceCampaignResult,
 ): Promise<RecordCampaignStepResult> {
-  const [step] = await prisma.$transaction([
-    prisma.campaignStep.create({
+  // The callback form: one transaction. The array form sends each write
+  // through the RLS wrapper as its own batch, so it never rolled back
+  // together (review findings DB2).
+  const step = await prisma.$transaction(async (tx) => {
+    const created = await tx.campaignStep.create({
       data: {
         campaignId,
         stage: advance.stepToLog.stage,
         proposedActions: advance.stepToLog.proposedActions as unknown as Prisma.InputJsonValue,
       },
       select: { id: true },
-    }),
-    prisma.careerCampaign.update({
+    });
+    await tx.careerCampaign.update({
       where: { id: campaignId },
       data: { currentStage: advance.nextStage },
-    }),
-  ]);
+    });
+    return created;
+  });
 
   return { stepId: step.id };
 }

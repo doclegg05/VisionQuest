@@ -157,7 +157,13 @@ beforeEach(() => {
   mockCoverLetterFindFirst.mock.mockImplementation(async () => null);
   mockResumeVersionCreate.mock.mockImplementation(async () => ({ id: "resume-version-1" }));
   mockCoverLetterCreate.mock.mockImplementation(async () => ({ id: "cover-letter-1" }));
-  mockTransaction.mock.mockImplementation(async (writes: Array<Promise<unknown>>) => Promise.all(writes));
+  // One callback transaction; its `tx` offers the two models it writes.
+  mockTransaction.mock.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) =>
+    work({
+      resumeVersion: { create: (args: unknown) => mockResumeVersionCreate(args) },
+      coverLetter: { create: (args: unknown) => mockCoverLetterCreate(args) },
+    }),
+  );
   mockGenerateStructuredResponse.mock.mockImplementation(async () => JSON.stringify(GROUNDED_PLAN));
   mockResolveAiProvider.mock.mockImplementation(async () => ({
     name: "mock-provider",
