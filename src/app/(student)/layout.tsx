@@ -77,7 +77,8 @@ export default async function StudentLayout({
     <DemoAccountProvider value={session.demoAccount ?? null}>
       <OrientationLockProvider locked={orientationLocked}>
       <NotificationProvider>
-        {orientationLocked && <OrientationUnlockWatcher />}
+        {/* Always mounted, so it can say when the app opens in place (FS10). */}
+        <OrientationUnlockWatcher locked={orientationLocked} />
         <div className="app-frame min-h-screen">
           <NavBar studentName={session.displayName} role={session.role} navPhase={navPhase} orientationComplete={progState.orientationComplete || false} orientationLocked={orientationLocked} />
           <ProgressionProvider>

@@ -75,11 +75,11 @@ mock.module("@/components/ui/NavBar", {
 });
 // FS10: the unlock watcher is a client component with its own tests
 // (unlock-check.test.ts); here it only records that the layout rendered it.
-let watcherRenders = 0;
+let watcherProps: Array<{ locked: boolean }> = [];
 mock.module("@/components/orientation/OrientationUnlockWatcher", {
   exports: {
-    OrientationUnlockWatcher: () => {
-      watcherRenders += 1;
+    OrientationUnlockWatcher: (props: { locked: boolean }) => {
+      watcherProps.push(props);
       return null;
     },
   },
@@ -318,12 +318,10 @@ describe("student layout tells the menu whether orientation is locked", () => {
     assert.equal(await lockedFlagFor(true), false);
   });
 
-  it("watches for the approval only while locked", async () => {
-    watcherRenders = 0;
+  it("mounts the unlock watcher for every student, told whether orientation is locked", async () => {
+    watcherProps = [];
     await lockedFlagFor(false);
-    assert.equal(watcherRenders, 1);
-    watcherRenders = 0;
     await lockedFlagFor(true);
-    assert.equal(watcherRenders, 0);
+    assert.deepEqual(watcherProps, [{ locked: true }, { locked: false }]);
   });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createUnlockCheck, readSessionApproved } from "./unlock-check";
+import { createUnlockCheck, readSessionApproved, unlockAnnouncement } from "./unlock-check";
 
 function harness(answers: Array<boolean | Error>) {
   let refreshes = 0;
@@ -17,14 +17,14 @@ function harness(answers: Array<boolean | Error>) {
   return { check, refreshes: () => refreshes };
 }
 
-describe("FS10: the page frame opens once the student is approved", () => {
-  it("refreshes once when a focus read finds the student approved, and never again", async () => {
+describe("FS10: the page frame opens when the student is approved", () => {
+  it("refreshes on every focus read that finds the student approved, so an early refresh is not the last chance", async () => {
     const h = harness([false, true, true]);
     await h.check.check();
     assert.equal(h.refreshes(), 0);
     await h.check.check();
     await h.check.check();
-    assert.equal(h.refreshes(), 1);
+    assert.equal(h.refreshes(), 2, "the watcher unmounts once the layout opens, so this cannot loop");
   });
 
   it("waits for the next focus when the read fails", async () => {
@@ -42,6 +42,14 @@ describe("FS10: the page frame opens once the student is approved", () => {
     h.check.sawNotifications(["orientation_approved", "task"]);
     h.check.sawNotifications(["orientation_approved"]);
     assert.equal(h.refreshes(), 1);
+  });
+});
+
+describe("unlockAnnouncement", () => {
+  it("announces the approval only when this page saw the student go from locked to open", () => {
+    assert.equal(unlockAnnouncement(true, false), "Your instructor approved your orientation. The rest of VisionQuest is open.");
+    assert.equal(unlockAnnouncement(true, true), null);
+    assert.equal(unlockAnnouncement(false, false), null, "an approved student opening a page hears nothing");
   });
 });
 
