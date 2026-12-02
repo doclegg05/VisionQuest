@@ -9,7 +9,7 @@ import { REASONS } from "./reasons";
 import { RECORD_SHAPE, RECORD_TABLES, SHAPES, UNCLASSIFIED_MODELS } from "./records";
 import { reachesBeyondSelf, renderWhoCanDoWhat, renderWhyEachRole, summaryCell } from "./render-doc";
 import { Prisma } from "@prisma/client";
-import { disagreementKey, disagreements, parseSnapshot, shapeFor } from "./rls-compare";
+import { checkSnapshot, disagreements, parseSnapshot, shapeFor } from "./rls-compare";
 import { RLS_SHAPES, type RlsShapeName } from "./rls-model";
 import { RLS_TABLES } from "./rls-tables";
 import { policySignature, readFinalPolicies, readRlsEnabledTables } from "./rls-policy-text";
@@ -109,20 +109,11 @@ describe("RLS model", () => {
   it("pins every place the database and the routes disagree (rls-disagreements.json)", () => {
     const file = path.join(ROOT, "src", "lib", "permissions", "rls-disagreements.json");
     const snapshot = parseSnapshot(JSON.parse(readFileSync(file, "utf8")));
-    const pinned = new Map(snapshot.map((entry) => [disagreementKey(entry), entry]));
-    const current = disagreements();
-    const changed = current
-      .filter((entry) => {
-        const old = pinned.get(disagreementKey(entry));
-        return !old || old.route !== entry.route || old.database !== entry.database;
-      })
-      .map((entry) => `${disagreementKey(entry)} route=${entry.route} database=${entry.database}`);
-    assert.deepEqual(changed, [], "new or changed: regenerate with scripts/permissions/write-rls-disagreements.ts and name findings");
-    const currentKeys = new Set(current.map(disagreementKey));
-    const gone = snapshot.filter((entry) => !currentKeys.has(disagreementKey(entry))).map(disagreementKey);
-    assert.deepEqual(gone, [], "pinned disagreements that no longer exist");
-    const bare = snapshot.filter((entry) => entry.findings.length === 0).map(disagreementKey);
-    assert.deepEqual(bare, [], "disagreements with no finding");
+    assert.deepEqual(
+      checkSnapshot(snapshot, disagreements()),
+      [],
+      "run scripts/permissions/write-rls-disagreements.ts to see the problems; a changed entry must be edited by hand after review",
+    );
   });
 
   it("names a shape for each record type's tables where the table answers by record type", () => {
@@ -157,8 +148,23 @@ describe("the admin client list", () => {
       .filter((file) => readFileSync(file, "utf8").includes("prismaAdmin"))
       .map((file) => path.relative(src, file).split(path.sep).join("/"));
     const listed = new Set([...ADMIN_CLIENT_GROUPS.flatMap((group) => group.files), ...ADMIN_CLIENT_NOT_CALL_SITES]);
-    assert.deepEqual(using.filter((file) => !listed.has(file)).sort(), [], "unlisted admin-client files");
-    assert.deepEqual([...listed].filter((file) => !using.includes(file)).sort(), [], "listed files that no longer use it");
+    const unlisted = using.filter((file) => !listed.has(file)).sort();
+    assert.deepEqual(
+      unlisted,
+      [],
+      `These files under src/ use prismaAdmin, which skips row-level security, but are not declared: ${unlisted.join(", ")}. ` +
+        "To fix: open src/lib/permissions/limits.ts and add each path, relative to src/ (for example \"lib/my-feature.ts\"), " +
+        "to the `files` list of the ADMIN_CLIENT_GROUPS entry that describes what the file does, or add a new entry with a " +
+        "plain-words `what` and `limits` line. If the file only mentions prismaAdmin in a comment or a test helper, add it to " +
+        "ADMIN_CLIENT_NOT_CALL_SITES instead. Then regenerate the owner's page: node --import tsx scripts/permissions/write-who-can-do-what.ts",
+    );
+    const stale = [...listed].filter((file) => !using.includes(file)).sort();
+    assert.deepEqual(
+      stale,
+      [],
+      `These files are declared in ADMIN_CLIENT_GROUPS (src/lib/permissions/limits.ts) but no longer use prismaAdmin: ${stale.join(", ")}. ` +
+        "Remove them from that list and regenerate the owner's page.",
+    );
   });
 });
 
@@ -205,6 +211,12 @@ describe("generated pages", () => {
         assert.equal(new RegExp(`\\b${type}\\b`).test(page), false, type);
       }
       assert.equal(/program_coordinator|my-classes|my-region|`/.test(page), false);
+      // No file of this module may be named on the owner's pages (rls-model, rls-tables, ...). Single-word
+      // names such as "limits" or "table" are ordinary English and are left out.
+      const moduleNames = readdirSync(path.join(ROOT, "src", "lib", "permissions"))
+        .map((file) => file.replace(/\..*$/, ""))
+        .filter((name) => name.includes("-"));
+      for (const name of moduleNames) assert.equal(page.includes(name), false, name);
     });
   }
 

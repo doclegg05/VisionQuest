@@ -7,7 +7,7 @@
  * say so, tries updates, inserts (createMany) and deletes. The database must
  * answer what the model says. table.test.ts separately pins every place the
  * model and the permission table disagree (rls-disagreements.json). Probes and
- * their unique-key notes: rls-probe-tables.ts.
+ * their unique-key notes: rls-probe-tables.ts and rls-probe-relations.ts.
  *
  * Opt-in: set PERMISSION_TABLE_RLS_TEST=true and point DATABASE_URL at a
  * migrated Postgres on a loopback host whose database name ends in _ci or
@@ -23,7 +23,8 @@ import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { rlsRoleFor } from "../rls-headers";
 import { RLS_SHAPES, type RlsShapeName } from "./rls-model";
-import { buildProbes, probeTitle, type Extras, type InsertVariant, type Probe } from "./rls-probe-tables";
+import { PROBES } from "./rls-probe-relations";
+import { probeTitle, type InsertVariant, type Probe, type ProbeContext } from "./rls-probe-types";
 import {
   ACTOR_KEY,
   actorFor,
@@ -36,9 +37,8 @@ import {
   seedWorld,
   type OwnerKey,
   type ProbeRow,
-  type World,
 } from "./rls-probes";
-import { ROLES } from "./vocabulary";
+import { ROLES, type Role } from "./vocabulary";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const ENABLED = process.env.PERMISSION_TABLE_RLS_TEST === "true" && !!DATABASE_URL;
@@ -66,8 +66,102 @@ async function attempt(run: () => Promise<{ count: number }>): Promise<Outcome> 
   }
 }
 
-function rowFor(probe: Probe, world: World, owner: OwnerKey, variant: InsertVariant): ProbeRow {
-  return probe.rowFor ? probe.rowFor(world, owner, variant) : personRow(world, "new", owner);
+function rowFor(probe: Probe, ctx: ProbeContext, owner: OwnerKey, variant: InsertVariant): ProbeRow {
+  return probe.rowFor ? probe.rowFor(ctx, owner, variant) : personRow(ctx.world, "new", owner);
+}
+
+/** The rows each shape seeded, filled by `seedAll`. */
+type Seeded = Map<RlsShapeName, ProbeRow[]>;
+
+async function seedAll(db: PrismaClient, suffix: string, seeded: Seeded): Promise<ProbeContext> {
+  const world = await seedWorld(db, suffix);
+  const employer = await db.employer.create({ data: { name: probeTitle(suffix), nameKey: `probe-connect-${suffix}`, county: "x", city: "x" } });
+  const insertLead = await db.jobLead.create({
+    data: { employerId: employer.id, employerName: probeTitle(suffix), title: `insert ${suffix}`, location: "x", source: "probe" },
+  });
+  const ctx: ProbeContext = { db, world, suffix, extras: { jobLeadInsert: insertLead.id, employerId: employer.id, advisorId: world.users.teacherOut } };
+  for (const name of SHAPE_NAMES) seeded.set(name, await PROBES[name].seed(ctx));
+  return ctx;
+}
+
+/** Removes everything the seed made, as far as it got; foreign keys with Restrict go first. */
+async function cleanupAll(db: PrismaClient, suffix: string, userIds: string[]): Promise<void> {
+  const title = probeTitle(suffix);
+  await db.connection.deleteMany({ where: { OR: [{ studentId: { in: userIds } }, { employer: { name: title } }] } });
+  await db.jobLead.deleteMany({ where: { employerName: title } });
+  await db.employer.deleteMany({ where: { name: title } });
+  await db.spokesChecklistProgress.deleteMany({ where: { template: { label: title } } });
+  await db.spokesRecord.deleteMany({ where: { lastName: suffix } });
+  await db.spokesChecklistTemplate.deleteMany({ where: { label: title } });
+  await db.sageOperation.deleteMany({ where: { id: { endsWith: suffix } } });
+  await db.sageMemory.deleteMany({ where: { subjectId: { in: userIds } } });
+  await db.orientationItem.deleteMany({ where: { label: title } });
+  await db.careerEvent.deleteMany({ where: { title } });
+  await db.formTemplate.deleteMany({ where: { title } });
+  await db.programDocument.deleteMany({ where: { title } });
+  await db.grantGoal.deleteMany({ where: { region: { code: { endsWith: suffix } } } });
+  await db.spokesClass.deleteMany({ where: { code: { endsWith: suffix } } });
+  await db.student.deleteMany({ where: { id: { in: userIds } } });
+  await db.region.deleteMany({ where: { code: { endsWith: suffix } } });
+}
+
+async function readCase(ctx: ProbeContext, role: Role, name: RlsShapeName, rows: ProbeRow[]): Promise<void> {
+  const actor = actorFor(ctx.world, role);
+  assert.ok(rows.length > 0, "no fixture rows");
+  const seen = await asRole(ctx.db, rlsRoleFor(role), actor.id, (tx) => PROBES[name].read(tx, rows.map((row) => row.id)));
+  const expected = rows.filter((row) => rlsAllows(rulesFor(name, role).read, actor, row)).map((row) => row.id);
+  assert.deepEqual(seen.map((row) => row.id).sort(), expected.sort());
+}
+
+async function updateCase(ctx: ProbeContext, role: Role, name: RlsShapeName, rows: ProbeRow[]): Promise<void> {
+  const actor = actorFor(ctx.world, role);
+  const rules = rulesFor(name, role);
+  const { update, resetAfterUpdate } = PROBES[name];
+  assert.ok(update, `${name} has no update probe`);
+  try {
+    for (const row of rows) {
+      const outcome = await attempt(() => asRole(ctx.db, rlsRoleFor(role), actor.id, (tx) => update(tx, row.id)));
+      const using = rlsAllows(rules.updateUsing, actor, row);
+      const check = rlsAllows(rules.updateCheck, actor, row);
+      const expected: Outcome = !using ? "skipped" : check ? "done" : "refused";
+      assert.equal(outcome, expected, `row ${row.id} (${row.subjectRole || "no person"})`);
+    }
+  } finally {
+    await resetAfterUpdate?.(ctx, rows);
+  }
+}
+
+function subjectsFor(role: Role): OwnerKey[] {
+  return [...new Set<OwnerKey>(["studentIn", "studentOut", ACTOR_KEY[role]])];
+}
+
+async function insertCase(ctx: ProbeContext, role: Role, name: RlsShapeName): Promise<void> {
+  const actor = actorFor(ctx.world, role);
+  const probe = PROBES[name];
+  const insert = probe.insert;
+  assert.ok(insert, `${name} has no insert probe`);
+  for (const variant of probe.insertVariants ?? (["plain"] as const)) {
+    for (const owner of subjectsFor(role)) {
+      const subjectId = ctx.world.users[owner];
+      const outcome = await attempt(() => asRole(ctx.db, rlsRoleFor(role), actor.id, (tx) => insert(tx, ctx, subjectId, actor.id, variant)));
+      if (outcome === "done") await probe.cleanInsert?.(ctx, subjectId);
+      const allowed = rlsAllows(rulesFor(name, role).create, actor, rowFor(probe, ctx, owner, variant));
+      assert.equal(outcome, allowed ? "done" : "refused", `${variant} about ${owner}`);
+    }
+  }
+}
+
+async function deleteCase(ctx: ProbeContext, role: Role, name: RlsShapeName): Promise<void> {
+  const actor = actorFor(ctx.world, role);
+  const probe = PROBES[name];
+  const { seedOne, remove } = probe;
+  assert.ok(seedOne && remove, `${name} has no delete probe`);
+  for (const owner of subjectsFor(role)) {
+    const fresh = await seedOne(ctx, ctx.world.users[owner]);
+    const outcome = await attempt(() => asRole(ctx.db, rlsRoleFor(role), actor.id, (tx) => remove(tx, fresh.id)));
+    const allowed = rlsAllows(rulesFor(name, role).delete, actor, rowFor(probe, ctx, owner, "plain"));
+    assert.equal(outcome, allowed ? "done" : "skipped", `about ${owner}`);
+  }
 }
 
 if (!ENABLED) {
@@ -86,54 +180,20 @@ if (!ENABLED) {
   describe("permission table vs RLS (integration)", () => {
     const db = new PrismaClient();
     const suffix = `permtable-${Date.now()}`;
-    let world: World | undefined;
-    let extras: Extras | undefined;
-    const rows = new Map<RlsShapeName, ProbeRow[]>();
-    const probes = buildProbes(() => {
-      if (!extras) throw new Error("extras were not seeded");
-      return extras;
-    });
-
-    const ready = (): World => {
-      if (!world) throw new Error("fixtures were not seeded");
-      return world;
+    const seeded: Seeded = new Map();
+    let ctx: ProbeContext | undefined;
+    const ready = (): ProbeContext => {
+      if (!ctx) throw new Error("fixtures were not seeded");
+      return ctx;
     };
 
     before(async () => {
-      world = await seedWorld(db, suffix);
-      const employer = await db.employer.create({
-        data: { name: probeTitle(suffix), nameKey: `probe-connect-${suffix}`, county: "x", city: "x" },
-      });
-      const insertLead = await db.jobLead.create({
-        data: { employerId: employer.id, employerName: probeTitle(suffix), title: `insert ${suffix}`, location: "x", source: "probe" },
-      });
-      extras = { jobLeadInsert: insertLead.id, employerId: employer.id, advisorId: world.users.teacherOut };
-      for (const name of SHAPE_NAMES) rows.set(name, await probes[name].seed(db, world, suffix));
+      ctx = await seedAll(db, suffix, seeded);
     });
 
     after(async () => {
       try {
-        const title = probeTitle(suffix);
-        const userIds = world ? Object.values(world.users) : [];
-        // Restrict foreign keys first: connections hold job leads, employers and proposers.
-        await db.connection.deleteMany({ where: { OR: [{ studentId: { in: userIds } }, { employer: { name: title } }] } });
-        await db.jobLead.deleteMany({ where: { employerName: title } });
-        await db.employer.deleteMany({ where: { name: title } });
-        await db.spokesChecklistProgress.deleteMany({ where: { template: { label: title } } });
-        await db.spokesRecord.deleteMany({ where: { lastName: suffix } });
-        await db.spokesChecklistTemplate.deleteMany({ where: { label: title } });
-        await db.sageOperation.deleteMany({ where: { id: { endsWith: suffix } } });
-        await db.sageMemory.deleteMany({ where: { subjectId: { in: userIds } } });
-        await db.orientationItem.deleteMany({ where: { label: title } });
-        await db.careerEvent.deleteMany({ where: { title } });
-        await db.formTemplate.deleteMany({ where: { title } });
-        await db.programDocument.deleteMany({ where: { title } });
-        if (world) {
-          await db.grantGoal.deleteMany({ where: { regionId: { in: [world.regionIn, world.regionOut] } } });
-          await db.spokesClass.deleteMany({ where: { id: { in: [world.classIn, world.classOut] } } });
-          await db.student.deleteMany({ where: { id: { in: userIds } } });
-          await db.region.deleteMany({ where: { id: { in: [world.regionIn, world.regionOut] } } });
-        }
+        await cleanupAll(db, suffix, ctx ? Object.values(ctx.world.users) : []);
       } finally {
         await db.$disconnect();
       }
@@ -144,69 +204,17 @@ if (!ENABLED) {
     });
 
     for (const role of ROLES) {
-      const rlsRole = rlsRoleFor(role);
-
       for (const name of SHAPE_NAMES) {
-        it(`${role} reads ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
-          const actor = actorFor(ready(), role);
-          const probeRows = rows.get(name) ?? [];
-          assert.ok(probeRows.length > 0, "no fixture rows");
-          const seen = await asRole(db, rlsRole, actor.id, (tx) => probes[name].read(tx, probeRows.map((row) => row.id)));
-          const expected = probeRows.filter((row) => rlsAllows(rulesFor(name, role).read, actor, row)).map((row) => row.id);
-          assert.deepEqual(seen.map((row) => row.id).sort(), expected.sort());
-        });
+        it(`${role} reads ${RLS_SHAPES[name].probe} (${name}) as the model says`, () => readCase(ready(), role, name, seeded.get(name) ?? []));
       }
-
       for (const name of UPDATE_SHAPES) {
-        it(`${role} updates ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
-          const actor = actorFor(ready(), role);
-          const rules = rulesFor(name, role);
-          const update = probes[name].update;
-          assert.ok(update, `${name} has no update probe`);
-          for (const row of rows.get(name) ?? []) {
-            const outcome = await attempt(() => asRole(db, rlsRole, actor.id, (tx) => update(tx, row.id)));
-            const using = rlsAllows(rules.updateUsing, actor, row);
-            const check = rlsAllows(rules.updateCheck, actor, row);
-            const expected: Outcome = !using ? "skipped" : check ? "done" : "refused";
-            assert.equal(outcome, expected, `row ${row.id} (${row.subjectRole || "no person"})`);
-          }
-        });
+        it(`${role} updates ${RLS_SHAPES[name].probe} (${name}) as the model says`, () => updateCase(ready(), role, name, seeded.get(name) ?? []));
       }
-
-      const subjects: OwnerKey[] = [...new Set<OwnerKey>(["studentIn", "studentOut", ACTOR_KEY[role]])];
-
       for (const name of INSERT_SHAPES) {
-        it(`${role} inserts into ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
-          const w = ready();
-          const actor = actorFor(w, role);
-          const probe = probes[name];
-          const insert = probe.insert;
-          assert.ok(insert, `${name} has no insert probe`);
-          for (const variant of probe.insertVariants ?? (["plain"] as const)) {
-            for (const owner of subjects) {
-              const outcome = await attempt(() => asRole(db, rlsRole, actor.id, (tx) => insert(tx, w.users[owner], actor.id, variant)));
-              if (outcome === "done") await probe.cleanInsert?.(db, w.users[owner]);
-              const allowed = rlsAllows(rulesFor(name, role).create, actor, rowFor(probe, w, owner, variant));
-              assert.equal(outcome, allowed ? "done" : "refused", `${variant} about ${owner}`);
-            }
-          }
-        });
+        it(`${role} inserts into ${RLS_SHAPES[name].probe} (${name}) as the model says`, () => insertCase(ready(), role, name));
       }
-
       for (const name of DELETE_SHAPES) {
-        it(`${role} deletes from ${RLS_SHAPES[name].probe} (${name}) as the model says`, async () => {
-          const w = ready();
-          const actor = actorFor(w, role);
-          const probe = probes[name];
-          const { seedOne, remove } = probe;
-          assert.ok(seedOne && remove, `${name} has no delete probe`);
-          for (const owner of subjects) {
-            const fresh = await seedOne(db, w.users[owner], w.users.admin);
-            const outcome = await attempt(() => asRole(db, rlsRole, actor.id, (tx) => remove(tx, fresh.id)));
-            const allowed = rlsAllows(rulesFor(name, role).delete, actor, rowFor(probe, w, owner, "plain"));
-            assert.equal(outcome, allowed ? "done" : "skipped", `about ${owner}`);
-          }
-        });
+        it(`${role} deletes from ${RLS_SHAPES[name].probe} (${name}) as the model says`, () => deleteCase(ready(), role, name));
       }
     }
   });

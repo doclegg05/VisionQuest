@@ -149,7 +149,8 @@ export function isLoopbackTestDatabase(databaseUrl: string): boolean {
   } catch {
     return false;
   }
-  if (url.searchParams.has("host") || url.searchParams.has("hostaddr")) return false;
+  const params = [...url.searchParams.keys()].map((name) => name.toLowerCase());
+  if (params.includes("host") || params.includes("hostaddr")) return false;
   const database = url.pathname.replace(/^\//, "");
   return LOOPBACK_HOSTS.includes(url.hostname) && /(_ci|_local)$/i.test(database);
 }

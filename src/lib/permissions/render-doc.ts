@@ -166,6 +166,8 @@ function coverageSection(): string[] {
     `- ${COVERAGE.database} It covers ${share(shares.database, shares.total)} pairs. ${notProbed} of the database tables behind this table are not probed by it.`,
     `- ${COVERAGE.reading} That leaves ${share(shares.readingOnly, shares.total)} pairs resting on reading alone.`,
     "",
+    `Together, ${share(shares.either, shares.total)} pairs rest on at least one test, ${shares.both} of them on both.`,
+    "",
   ];
 }
 

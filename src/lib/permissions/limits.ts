@@ -16,6 +16,7 @@ export const TABLE_LIMITS: readonly string[] = [
   "A job lead tied to one class can be changed only by that class's instructors. The database enforces this, not the routes.",
   "The form-answers spreadsheet is administrators only, even though instructors can download signed form packets for their classes.",
   "Downloading a student's archive needs a fresh log entry first. If the log entry cannot be written, the download is refused.",
+  "The intake-packet download includes only students whose accounts are active.",
 ];
 
 export interface NonRoleAccess {
@@ -48,8 +49,10 @@ export const NON_ROLE_ACCESS: readonly NonRoleAccess[] = [
   },
   {
     what: "Making a staff account with the shared staff key",
-    exposes: "Anyone who holds the instructor key can create an instructor account; with the administrator key, an administrator account.",
-    guard: "Two secret keys, and a limit of 5 wrong keys per 15 minutes across everyone.",
+    exposes:
+      "Anyone who holds the instructor key can create an instructor account. Anyone who holds the administrator key can create an administrator account, or turn any active instructor into an administrator by giving that instructor's email, with no password.",
+    guard:
+      "Two secret keys, and three limits per 15 minutes: 5 tries from one internet address; 20 tries in total from everyone, right or wrong; and 5 uses of any one key, correct uses included.",
   },
   {
     what: "The public intake form",
@@ -188,8 +191,8 @@ export const ADMIN_CLIENT_NOT_CALL_SITES: readonly string[] = [
 /** How each part of the table is proven, in words; render-doc.ts adds the numbers from coverage.ts. */
 export const COVERAGE = {
   agreement:
-    "Agreement tests run the same checks those routes call, with a fake database, and compare each answer with the table for every role. They run the real archive download, the real signed-packet download, the real case-note change and removal, and the real staff-invite code.",
+    "Agreement tests run the same checks those routes call, with a fake database, and compare each answer with the table for every role. They run the real archive and packet downloads with storage, logging and the packet lookup faked, the real case-note change and removal, and the real staff-invite code.",
   database:
-    "The database test checks the database's own rules against a written model of them, rls-model, table by table. It runs only in CI, on a test database.",
+    "The database test checks the database's own rules against a written model of them kept in the code, table by table. It runs only in CI, on a test database. A separate test compares that model with this table and names a reason for every place they differ.",
   reading: "Every other cell was set by reading the routes.",
 } as const;

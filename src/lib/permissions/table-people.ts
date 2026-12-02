@@ -25,9 +25,8 @@ export const PEOPLE_TABLE = {
     student: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
     teacher: { read: S_MC, create: MC, update: S_MC, delete: NONE, approve: NONE, export: MC },
     admin: { read: S_A, create: A, update: S_A, delete: NONE, approve: NONE, export: A },
-    // Intake packets downloaded through /export-packets carry the student's name and email (P23).
-    coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: MR },
-    program_coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: A },
+    coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
+    program_coordinator: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
     cdc: { read: S, create: NONE, update: S, delete: NONE, approve: NONE, export: NONE },
   },
 
@@ -85,13 +84,31 @@ export const PEOPLE_TABLE = {
   /**
    * Orientation forms, signatures, structured form answers, assignments,
    * consents. /api/forms/*, /api/student/forms/* (student), /api/teacher/forms/*,
-   * /api/settings/consent (own). Coordinators download signed packets through
-   * /api/teacher/classes/export-packets (listManagedStudentIds, admin client).
+   * /api/settings/consent (own). The intake packets, which coordinators can
+   * download, are their own record type below.
    */
   formsAndSignatures: {
     student: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
     teacher: { read: MC, create: MC, update: MC, delete: MC, approve: MC, export: MC },
     admin: { read: A, create: A, update: A, delete: A, approve: A, export: A },
+    coordinator: NOTHING,
+    program_coordinator: NOTHING,
+    cdc: NOTHING,
+  },
+
+  /**
+   * The intake packet: the orientation-intake and student-intake submissions
+   * and their signed PDF. /api/teacher/classes/export-packets admits teacher,
+   * both coordinator roles and admin by its own role list, scopes by
+   * listManagedStudentIds (active accounts only, a limit), and reads each
+   * newest packet through the admin client (src/lib/teacher/cohort-packets.ts;
+   * finding P23). It gives the PDF and the first and last name, nothing else.
+   * A student opens their own through /api/forms; staff through files/download.
+   */
+  intakePacket: {
+    student: { read: S, create: NONE, update: NONE, delete: NONE, approve: NONE, export: NONE },
+    teacher: { read: MC, create: NONE, update: NONE, delete: NONE, approve: NONE, export: MC },
+    admin: { read: A, create: NONE, update: NONE, delete: NONE, approve: NONE, export: A },
     coordinator: { read: NONE, create: NONE, update: NONE, delete: NONE, approve: NONE, export: MR },
     program_coordinator: { read: NONE, create: NONE, update: NONE, delete: NONE, approve: NONE, export: A },
     cdc: NOTHING,
@@ -107,10 +124,8 @@ export const PEOPLE_TABLE = {
     student: NOTHING,
     teacher: { read: MC, create: MC, update: MC, delete: MC, approve: NONE, export: MC },
     admin: { read: A, create: A, update: A, delete: A, approve: NONE, export: A },
-    // The intake packets from /export-packets carry date of birth, home address,
-    // emergency contact and TANF status (src/lib/intake/pdf-stamped-packet.ts; P23).
-    coordinator: { read: NONE, create: NONE, update: NONE, delete: NONE, approve: NONE, export: MR },
-    program_coordinator: { read: NONE, create: NONE, update: NONE, delete: NONE, approve: NONE, export: A },
+    coordinator: NOTHING,
+    program_coordinator: NOTHING,
     cdc: NOTHING,
   },
 
@@ -152,9 +167,8 @@ export const PEOPLE_TABLE = {
     student: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
     teacher: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: MC },
     admin: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: A },
-    // The intake packets carry the student's phone and email (P23).
-    coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: MR },
-    program_coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: A },
+    coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
+    program_coordinator: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
     cdc: { read: S, create: S, update: S, delete: NONE, approve: NONE, export: NONE },
   },
 
@@ -184,6 +198,7 @@ export const PEOPLE_TABLE = {
   | "progressCounts"
   | "studentFiles"
   | "formsAndSignatures"
+  | "intakePacket"
   | "spokesRecord"
   | "jobSearch"
   | "connections"

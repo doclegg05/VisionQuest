@@ -28,6 +28,7 @@ Rows where a person reaches only their own account's records are left out.
 | Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | My classes, read only | An instructor sees goal progress in one place, the second instructor job in the product guide. |
 | A student's uploaded files | My classes and their own; changes: Their own only; download: My classes | Instructors complete orientation and file work without hunting, the first instructor job in the product guide. |
 | A student's forms, signatures and consents | My classes | Instructors complete orientation and file work without hunting, the first instructor job in the product guide. |
+| A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status | My classes, read only | Instructors complete orientation and file work without hunting, the first instructor job in the product guide. |
 | A student's SPOKES record: referral, background, checklists, job follow-up | My classes | No reason found |
 | A student's resume, cover letters, job applications and saved jobs | My classes and their own; changes: Their own only; download: My classes | No reason found |
 | A student's introductions to employers | My classes | No reason found |
@@ -54,11 +55,8 @@ Rows where a person reaches only their own account's records are left out.
 
 | Records | Access | Reason |
 | --- | --- | --- |
-| A student's account: name, email, active or not | Their own only; download: My region | No reason found |
 | Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | My region, read only | Coordinators need a dashboard of student results for their region; drilling down to individual students is optional (2026-11-06 decision). |
-| A student's forms, signatures and consents | None to see; download: My region | No reason found |
-| A student's SPOKES record: referral, background, checklists, job follow-up | None to see; download: My region | No reason found |
-| Phone number, text and email settings, and in-app notices | Their own only; download: My region | No reason found |
+| A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status | None to see; download: My region | No reason found. It goes against decision R10, which keeps coordinators away from alert text and upload summaries because they can carry sensitive content (finding P23 on the other page). |
 | Open appointment times | All, read only | No reason found |
 | Classes and who is in them | My region, read only | Regional coordinators see their region (2026-11-06 decision). |
 | Which coordinators and instructors belong to which region | None to see; changes: My region | Instructors belong to regional coordinators, in an organization tree (2026-11-06 decision). |
@@ -72,11 +70,8 @@ Rows where a person reaches only their own account's records are left out.
 
 | Records | Access | Reason |
 | --- | --- | --- |
-| A student's account: name, email, active or not | Their own only; download: All | No reason found |
 | Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | All, read only | Program coordinators see the whole state (2026-11-06 decision). |
-| A student's forms, signatures and consents | None to see; download: All | No reason found |
-| A student's SPOKES record: referral, background, checklists, job follow-up | None to see; download: All | No reason found |
-| Phone number, text and email settings, and in-app notices | Their own only; download: All | No reason found |
+| A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status | None to see; download: All | No reason found. It goes against decision R10, which keeps coordinators away from alert text and upload summaries because they can carry sensitive content. |
 | Open appointment times | All, read only | No reason found |
 | Classes and who is in them | All, read only | Program coordinators see the whole state (2026-11-06 decision). |
 | Which coordinators and instructors belong to which region | All | Program coordinators get every coordinator permission except editing grant goals (decision R3). |
@@ -96,6 +91,7 @@ Rows where a person reaches only their own account's records are left out.
 | Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts | All, read only | No reason found |
 | A student's uploaded files | All; changes: Their own only; download: All | No reason found |
 | A student's forms, signatures and consents | All | No reason found |
+| A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status | All, read only | No reason found |
 | A student's SPOKES record: referral, background, checklists, job follow-up | All | Only administrators create referrals that are not yet linked to a student (decision R16). |
 | A student's resume, cover letters, job applications and saved jobs | All; changes: Their own only; download: All | No reason found |
 | A student's introductions to employers | All | No reason found |

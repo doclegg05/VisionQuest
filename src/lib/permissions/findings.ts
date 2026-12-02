@@ -9,7 +9,7 @@
  */
 export const FINDING_IDS = [
   "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
-  "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25",
+  "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25", "P26",
 ] as const;
 export type FindingId = (typeof FINDING_IDS)[number];
 
@@ -43,7 +43,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/app/api/teacher/classes/export-packets/route.ts; src/lib/teacher/cohort-packets.ts; src/lib/intake/pdf-stamped-packet.ts",
     symbol: "export-packets GET; listCohortPacketStudents",
     today:
-      "The route admits teacher, coordinator, program_coordinator and admin by its own role list, scopes by listManagedStudentIds, and reads each student's newest intake packet through the admin client on purpose (RLS hides FileUpload from tree readers). The packets are the orientation-intake and student-intake PDFs: date of birth, home address, phone, email, emergency contact and phone, and TANF status. So a regional coordinator downloads these in bulk for every active student in their region, and a program coordinator for the state. This sits against decision R10 (coordinators do not read alert text or upload summaries, because they can carry sensitive content). The owner accepted this export for the demo and single-site pilot on 2026-10-26 (docs/decisions/engineering-log.md), a decision about its in-memory size and missing rate limit, not about who receives it.",
+      "The route admits teacher, coordinator, program_coordinator and admin by its own role list, scopes by listManagedStudentIds, and reads each student's newest intake packet through the admin client on purpose (RLS hides FileUpload from tree readers). The packets are the orientation-intake and student-intake PDFs: date of birth, home address, phone, email, emergency contact and phone, and TANF status. So a regional coordinator downloads these in bulk for every active student in their region, and a program coordinator for the state. The route gives the PDF and the first and last name used for the file name, nothing else: the table records it as its own record type, the intake packet. This sits against decision R10 (coordinators do not read alert text or upload summaries, because they can carry sensitive content). The owner accepted this export for the demo and single-site pilot on 2026-10-26 (docs/decisions/engineering-log.md), a decision about its in-memory size and missing rate limit, not about who receives it.",
     plainWords:
       "Regional and program coordinators can download the intake packets of every active student they oversee. Each packet carries the student's date of birth, home address, phone, email, emergency contact and TANF status. This sits against your decision R10, and your 2026-10-26 acceptance of this download covered its size, not who gets it.",
   },
@@ -85,7 +85,7 @@ export const FINDINGS: readonly Finding[] = [
     today:
       "isStaffRole is teacher or admin, so every withTeacherAuth route refuses both coordinator roles. Coordinators get, by student name, goal and orientation counts through the class drilldown, and the signed form packets of their region's students through export-packets (admin client, scoped by listManagedStudentIds). Row-level security maps coordinators to the teacher role and would let them read their region's goals, student rows, case notes, form submissions, SPOKES records, job-search records, notification settings (phone numbers) and model-call logs, and every consent record (P19).",
     plainWords:
-      "Regional and program coordinators cannot open a student's record. They see each student's name with goal and orientation counts for their region, and they can download their region's signed forms.",
+      "Regional and program coordinators cannot open a student's record in the app. They see each student's name with goal, orientation and alert counts for their region, and they can download the intake packets described above.",
   },
   {
     id: "P6",
@@ -260,5 +260,15 @@ export const FINDINGS: readonly Finding[] = [
     today:
       "A record type groups tables a person thinks of together, but the database answers table by table. Where a route writes one table of a group (a Sage note, a dismissed panel) the database may refuse the same action on another table of the group (the Sage action ledger has no delete policy). The database also adds conditions the table does not model: a student inserts a connection only as proposed, and changes it only before hired. Each such entry is pinned in rls-disagreements.json.",
     plainWords: null,
+  },
+  {
+    id: "P26",
+    severity: "medium",
+    file: "src/app/api/auth/register-teacher/route.ts; src/lib/promote-staff-account.ts",
+    symbol: "POST (promotable branch), promoteTeacherToAdmin",
+    today:
+      "The administrator key does two things: it creates an administrator account, and, when the email names an active instructor who has not been offboarded, it promotes that instructor to administrator with no password check (the promotable branch). The route limits tries to 5 per IP, 20 in total across everyone, and 5 uses of any one key value, each per 15 minutes, correct uses included.",
+    plainWords:
+      "Anyone who holds the administrator key can turn any active instructor into an administrator by typing that instructor's email. No password is asked for.",
   },
 ];

@@ -4,12 +4,18 @@
  *
  * `disagreements()` lists each (record type, shape, role, action) where the
  * two answers differ. The committed snapshot, rls-disagreements.json, pins
- * both answers for each entry and names the findings behind it. table.test.ts
- * requires the snapshot to equal the computed list exactly, so a changed cell
- * fails even where an explanation already exists, and a new difference fails
- * until someone names its finding. Regenerate the list with
- * scripts/permissions/write-rls-disagreements.ts, which keeps existing
- * findings and leaves new entries with none.
+ * both answers for every entry. Two kinds of entry are explained by rule
+ * (`ruleFinding`): the database adds only the actor's own rows (P21), or the
+ * database is wider than the route for the teacher role on its own and its
+ * classes' rows, or for admin on all rows (P22). Every other entry names its
+ * findings by hand; the file therefore holds exactly what needs judgement.
+ *
+ * `checkSnapshot` is what table.test.ts runs: a new, changed or vanished
+ * entry, or an entry with neither a rule nor a hand finding, is a problem. A
+ * changed cell fails even where an explanation already exists.
+ * scripts/permissions/write-rls-disagreements.ts checks by default; with
+ * --write it adds new entries but refuses to touch a changed or vanished one,
+ * which someone must edit by hand after review.
  */
 import { FINDING_IDS, type FindingId } from "./findings";
 import { RECORD_TABLES, type ClassifiedModel } from "./records";
@@ -29,7 +35,8 @@ export interface Disagreement {
   readonly database: string;
 }
 
-export interface ExplainedDisagreement extends Disagreement {
+/** A pinned entry. `findings` is empty when a rule explains the entry. */
+export interface PinnedDisagreement extends Disagreement {
   readonly findings: readonly FindingId[];
 }
 
@@ -98,9 +105,9 @@ function isDbAction(value: unknown): value is DbAction {
 }
 
 /** Parses the committed snapshot (untyped JSON) into explained entries, or throws naming the bad entry. */
-export function parseSnapshot(raw: unknown): ExplainedDisagreement[] {
+export function parseSnapshot(raw: unknown): PinnedDisagreement[] {
   if (!Array.isArray(raw)) throw new Error("rls-disagreements.json must hold an array");
-  return raw.map((item: unknown, index): ExplainedDisagreement => {
+  return raw.map((item: unknown, index): PinnedDisagreement => {
     if (typeof item !== "object" || item === null) throw new Error(`entry ${index} is not an object`);
     const entry = new Map(Object.entries(item));
     const recordType = entry.get("recordType");
@@ -110,15 +117,85 @@ export function parseSnapshot(raw: unknown): ExplainedDisagreement[] {
     const route = entry.get("route");
     const database = entry.get("database");
     const findings = entry.get("findings");
+    const listed: unknown[] = findings === undefined ? [] : Array.isArray(findings) ? findings : [null];
     if (
       typeof recordType !== "string" || !isRecordType(recordType) ||
       !isShapeName(shape) || typeof role !== "string" || !isRole(role) || !isDbAction(action) ||
-      typeof route !== "string" || typeof database !== "string" || !Array.isArray(findings)
+      typeof route !== "string" || typeof database !== "string"
     ) {
       throw new Error(`entry ${index} is malformed`);
     }
-    const ids = findings.filter(isFindingId);
-    if (ids.length !== findings.length) throw new Error(`entry ${index} names an unknown finding`);
+    const ids = listed.filter(isFindingId);
+    if (ids.length !== listed.length) throw new Error(`entry ${index} names an unknown finding`);
     return { recordType, shape, role, action, route, database, findings: ids };
   });
+}
+
+/** Grant kinds of a described cell, with "all" covering every other kind. */
+function kindsOf(described: string): string[] {
+  const kinds = described.split(",").filter((kind) => kind !== "none");
+  return kinds.includes("all") ? ["all"] : kinds;
+}
+
+/**
+ * The finding a rule assigns, or null when the entry needs judgement:
+ *   P21  the database adds exactly the actor's own rows, and the route allows
+ *        nothing the database refuses;
+ *   P22  the route allows nothing the database refuses, and the database adds
+ *        only the teacher role's own or its classes' rows (teacher), or all
+ *        rows (admin).
+ */
+export function ruleFinding(entry: Disagreement): FindingId | null {
+  const route = kindsOf(entry.route);
+  const database = kindsOf(entry.database);
+  const routeOnly = route.filter((kind) => !database.includes(kind) && !database.includes("all"));
+  const databaseOnly = database.filter((kind) => !route.includes(kind) && !route.includes("all"));
+  if (routeOnly.length > 0 || databaseOnly.length === 0) return null;
+  if (databaseOnly.length === 1 && databaseOnly[0] === "self") return "P21";
+  if (entry.role === "admin" && databaseOnly.join() === "all") return "P22";
+  if (entry.role === "teacher" && databaseOnly.every((kind) => kind === "self" || kind === "my-classes")) return "P22";
+  return null;
+}
+
+/** Problems between the pinned snapshot and the current disagreements; empty when they agree. */
+export function checkSnapshot(pinned: readonly PinnedDisagreement[], current: readonly Disagreement[]): string[] {
+  const byKey = new Map(pinned.map((entry) => [disagreementKey(entry), entry]));
+  const currentKeys = new Set(current.map(disagreementKey));
+  const problems: string[] = [];
+  for (const entry of current) {
+    const old = byKey.get(disagreementKey(entry));
+    const pin = `${disagreementKey(entry)} route=${entry.route} database=${entry.database}`;
+    if (!old) problems.push(`new: ${pin}`);
+    else if (old.route !== entry.route || old.database !== entry.database) {
+      problems.push(`changed: ${pin} (pinned route=${old.route} database=${old.database})`);
+    } else if (old.findings.length === 0 && !ruleFinding(entry)) problems.push(`unexplained: ${pin}`);
+  }
+  for (const entry of pinned) {
+    if (!currentKeys.has(disagreementKey(entry))) problems.push(`gone: ${disagreementKey(entry)}`);
+  }
+  return problems;
+}
+
+/**
+ * What --write may do: add new entries (with no findings, so a rule or a
+ * person must explain them) and keep unchanged ones. A changed or vanished
+ * entry is refused, never rewritten, so a regression cannot be pinned over.
+ */
+export function mergeForWrite(
+  pinned: readonly PinnedDisagreement[],
+  current: readonly Disagreement[],
+): { readonly next: PinnedDisagreement[]; readonly refused: string[] } {
+  const byKey = new Map(pinned.map((entry) => [disagreementKey(entry), entry]));
+  const currentKeys = new Set(current.map(disagreementKey));
+  const refused = [
+    ...current
+      .filter((entry) => {
+        const old = byKey.get(disagreementKey(entry));
+        return old !== undefined && (old.route !== entry.route || old.database !== entry.database);
+      })
+      .map((entry) => `changed: ${disagreementKey(entry)}`),
+    ...pinned.filter((entry) => !currentKeys.has(disagreementKey(entry))).map((entry) => `gone: ${disagreementKey(entry)}`),
+  ];
+  const next = current.map((entry) => ({ ...entry, findings: byKey.get(disagreementKey(entry))?.findings ?? [] }));
+  return { next, refused };
 }

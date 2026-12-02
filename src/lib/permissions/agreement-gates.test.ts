@@ -16,7 +16,6 @@ import {
 } from "./agreement-fixtures";
 import type { Resource } from "./policy";
 import { CASE_NOTE_ROUTE, INVITES, REGION_SCOPED, WRAPPER_GATES } from "./coverage";
-import type { TypeOfShape } from "./records";
 import { INVITED_ROLES, type Action, type InvitedRole } from "./vocabulary";
 
 /**
@@ -56,29 +55,35 @@ before(async () => {
   notes = await import("@/app/api/teacher/students/[id]/notes/route");
 });
 
+const sessions = Object.values(SESSIONS);
+
+/** Every combination of the lists, flat, so each case list is one loop deep. */
+function product<A, B>(as: readonly A[], bs: readonly B[]): Array<[A, B]> {
+  return as.flatMap((a) => bs.map((b): [A, B] => [a, b]));
+}
+
+const NOTE_METHOD: Record<"update" | "delete", "PATCH" | "DELETE"> = { update: "PATCH", delete: "DELETE" };
+const noteActions = CASE_NOTE_ROUTE.flatMap((cells) => cells.actions).filter(
+  (action): action is "update" | "delete" => action === "update" || action === "delete",
+);
+
+async function caseNoteCase(session: Session, note: (typeof NOTES)[number], action: "update" | "delete"): Promise<void> {
+  const [noteId, studentId, authorId] = note;
+  const method = NOTE_METHOD[action];
+  const handler = method === "PATCH" ? notes.PATCH : notes.DELETE;
+  const req = new Request(`http://localhost/api/teacher/students/${studentId}/notes`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ noteId, body: "edited" }),
+  });
+  const status = await statusAs(session, () => handler(req, { params: Promise.resolve({ id: studentId }) }));
+  const resource: Resource = { shape: "authored-person", type: "caseNotes", subjectId: studentId, authorId, ...studentFacts(studentId) };
+  assert.equal(policy.can(actorFacts(session), action, resource), status === 200, `route answered ${status}`);
+}
+
 describe("the case-note route agrees with can() (author AND manages the student)", () => {
-  for (const session of Object.values(SESSIONS)) {
-    for (const [noteId, studentId, authorId] of NOTES) {
-      for (const [method, action] of CASE_NOTE_ROUTE.flatMap((cells) => cells.actions).map((name) => [name === "update" ? "PATCH" : "DELETE", name] as const)) {
-        it(`${session.role} ${session.id} ${method} ${noteId}`, async () => {
-          const handler = method === "PATCH" ? notes.PATCH : notes.DELETE;
-          const req = new Request(`http://localhost/api/teacher/students/${studentId}/notes`, {
-            method,
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ noteId, body: "edited" }),
-          });
-          const status = await statusAs(session, () => handler(req, { params: Promise.resolve({ id: studentId }) }));
-          const resource: Resource = {
-            shape: "authored-person",
-            type: "caseNotes",
-            subjectId: studentId,
-            authorId,
-            ...studentFacts(studentId),
-          };
-          assert.equal(policy.can(actorFacts(session), action, resource), status === 200, `route answered ${status}`);
-        });
-      }
-    }
+  for (const [session, [note, action]] of product(sessions, product(NOTES, noteActions))) {
+    it(`${session.role} ${session.id} ${NOTE_METHOD[action]} ${note[0]}`, () => caseNoteCase(session, note, action));
   }
 });
 
@@ -97,24 +102,23 @@ const REGION_PERMISSION: Partial<Record<string, `coordinator.${string}`>> = {
   "grantGoals|update": "coordinator.grant.edit",
 };
 
+const regionCells = REGION_SCOPED.flatMap(({ recordType, actions }) => actions.map((action) => ({ recordType, action })));
+
+async function regionCase(session: Session, cell: (typeof regionCells)[number], regionId: string): Promise<void> {
+  const permission = REGION_PERMISSION[`${cell.recordType}|${cell.action}`];
+  assert.ok(permission, `no permission named for ${cell.recordType} ${cell.action}`);
+  const gate = (await statusAs(session, () => regionHandler(permission, regionId)(request()))) === 200;
+  // GrantGoal is admin-only under RLS (adminOnly shape, checked in the database test),
+  // so a coordinator who passes the gate still gets nothing (finding P2).
+  const grant = cell.recordType === "grantGoals";
+  const expected = grant ? gate && session.role === "admin" : gate;
+  const resource: Resource = { shape: "region", type: grant ? "grantGoals" : "regionReports", regionId };
+  assert.equal(policy.can(actorFacts(session), cell.action, resource), expected);
+}
+
 describe("withCoordinatorAuth + coordinatorHasRegion agree with can()", () => {
-  for (const { recordType, actions } of REGION_SCOPED) {
-    for (const action of actions) {
-      const permission = REGION_PERMISSION[`${recordType}|${action}`];
-      for (const session of Object.values(SESSIONS)) {
-        for (const regionId of [R1, R2]) {
-          it(`${session.role} ${session.id}: ${recordType} ${action} in ${regionId}`, async () => {
-            assert.ok(permission, `no permission named for ${recordType} ${action}`);
-            const gate = (await statusAs(session, () => regionHandler(permission, regionId)(request()))) === 200;
-            // GrantGoal is admin-only under RLS (adminOnly shape, checked in the database test),
-            // so a coordinator who passes the gate still gets nothing (finding P2).
-            const expected = recordType === "grantGoals" ? gate && session.role === "admin" : gate;
-            const resource: Resource = { shape: "region", type: recordType === "grantGoals" ? "grantGoals" : "regionReports", regionId };
-            assert.equal(policy.can(actorFacts(session), action, resource), expected);
-          });
-        }
-      }
-    }
+  for (const [session, [cell, regionId]] of product(sessions, product(regionCells, [R1, R2]))) {
+    it(`${session.role} ${session.id}: ${cell.recordType} ${cell.action} in ${regionId}`, () => regionCase(session, cell, regionId));
   }
 });
 
@@ -135,21 +139,19 @@ async function inviteAnswer(session: Session, action: Action, role: InvitedRole,
   }
 }
 
+const inviteActions = INVITES.flatMap((cells) => cells.actions);
+const inviteTargets = product(INVITED_ROLES, [R1, R2, null]);
+
+async function inviteCase(session: Session, action: Action, invitedRole: InvitedRole, regionId: string | null): Promise<void> {
+  const answer = await inviteAnswer(session, action, invitedRole, regionId);
+  const resource: Resource = { shape: "invite", type: "staffInvites", inviterId: "someone-else", regionId, invitedRole };
+  assert.equal(policy.can(actorFacts(session), action, resource), answer);
+}
+
 describe("staff invites: the real create and revoke code agrees with can()", () => {
-  for (const { actions } of INVITES) {
-    for (const action of actions) {
-      for (const session of Object.values(SESSIONS)) {
-        for (const invitedRole of INVITED_ROLES) {
-          for (const regionId of [R1, R2, null]) {
-            it(`${session.role} ${session.id} ${action}: a ${invitedRole} in ${regionId ?? "no region"}`, async () => {
-              const answer = await inviteAnswer(session, action, invitedRole, regionId);
-              const resource: Resource = { shape: "invite", type: "staffInvites", inviterId: "someone-else", regionId, invitedRole };
-              assert.equal(policy.can(actorFacts(session), action, resource), answer);
-            });
-          }
-        }
-      }
-    }
+  for (const [session, [action, [invitedRole, regionId]]] of product(sessions, product(inviteActions, inviteTargets))) {
+    it(`${session.role} ${session.id} ${action}: a ${invitedRole} in ${regionId ?? "no region"}`, () =>
+      inviteCase(session, action, invitedRole, regionId));
   }
 });
 
@@ -161,20 +163,22 @@ const WRAPPER_FOR: Partial<Record<string, "admin" | "teacher">> = {
   programSetup: "teacher",
 };
 
-describe("wrapper role gates agree with the table", () => {
-  const ok = async (_session: Session, _req: Request) => new Response("ok");
-  const program = (type: TypeOfShape<"program">): Resource => ({ shape: "program", type, creatorId: null, published: true });
+const ok = async (_session: Session, _req: Request) => new Response("ok");
 
-  for (const { recordType, actions } of WRAPPER_GATES) {
-    for (const session of Object.values(SESSIONS)) {
-      it(`${session.role} ${session.id}: ${recordType} ${actions.join(", ")}`, async () => {
-        const wrapper = WRAPPER_FOR[recordType] === "admin" ? api.withAdminAuth(ok) : api.withTeacherAuth(ok);
-        assert.ok(WRAPPER_FOR[recordType], `no wrapper named for ${recordType}`);
-        const admitted = (await statusAs(session, () => wrapper(request()))) === 200;
-        assert.ok(recordType === "aiSettings" || recordType === "auditLog" || recordType === "employers" || recordType === "programSetup");
-        for (const action of actions) assert.equal(policy.can(actorFacts(session), action, program(recordType)), admitted, action);
-      });
-    }
+async function wrapperCase(session: Session, cells: (typeof WRAPPER_GATES)[number]): Promise<void> {
+  const which = WRAPPER_FOR[cells.recordType];
+  assert.ok(which, `no wrapper named for ${cells.recordType}`);
+  const wrapper = which === "admin" ? api.withAdminAuth(ok) : api.withTeacherAuth(ok);
+  const admitted = (await statusAs(session, () => wrapper(request()))) === 200;
+  const type = cells.recordType;
+  assert.ok(type === "aiSettings" || type === "auditLog" || type === "employers" || type === "programSetup", type);
+  const resource: Resource = { shape: "program", type, creatorId: null, published: true };
+  for (const action of cells.actions) assert.equal(policy.can(actorFacts(session), action, resource), admitted, action);
+}
+
+describe("wrapper role gates agree with the table", () => {
+  for (const [session, cells] of product(sessions, WRAPPER_GATES)) {
+    it(`${session.role} ${session.id}: ${cells.recordType} ${cells.actions.join(", ")}`, () => wrapperCase(session, cells));
   }
 
   it("refuses a request with no session at every wrapper", async () => {

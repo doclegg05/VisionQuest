@@ -216,6 +216,10 @@ export const PROGRAM_TABLE = {
    * payload holds the recipient's email address or phone, the subject and the
    * message text (src/lib/notification-channel-delivery.ts). Only the server
    * reads it; RLS is admin-only and no route serves it.
+   *
+   * These cells say who may READ a queued message. They do not gate code that
+   * enqueues one: sending a notification is the job of the feature that sends
+   * it, and nothing should ever block a send on this record type.
    */
   messageQueue: {
     student: NOTHING,

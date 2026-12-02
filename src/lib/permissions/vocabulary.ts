@@ -33,6 +33,7 @@ export const RECORD_TYPES = [
   "progressCounts",
   "studentFiles",
   "formsAndSignatures",
+  "intakePacket",
   "spokesRecord",
   "jobSearch",
   "connections",

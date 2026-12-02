@@ -171,16 +171,16 @@ export const RLS_SHAPES = {
       cdc: { read: S, create: S, updateUsing: NONE, updateCheck: NONE, delete: NONE },
     },
   },
-  /** Enrollment rows: own, classes the teacher role reaches (regions for coordinators), or admin. */
+  /** Enrollment rows: own (for every role), classes the teacher role reaches (regions for coordinators), or admin. */
   enrollment: {
     probe: "StudentClassEnrollment",
     writes: "none",
     rules: {
       student: same(S),
-      teacher: same(MC),
+      teacher: same(S_MC),
       admin: same(A),
-      coordinator: same(MR, NONE),
-      program_coordinator: same(A, NONE),
+      coordinator: same([SELF, MY_REGION], S),
+      program_coordinator: same(A, S),
       cdc: same(S),
     },
   },
@@ -218,7 +218,8 @@ export const RLS_SHAPES = {
       student: NO_ACCESS,
       teacher: readOnly(S),
       admin: same(A),
-      coordinator: readOnly(MR),
+      // region_instructor_teacher_read_own applies to the teacher RLS role, which coordinators hold.
+      coordinator: readOnly([SELF, MY_REGION]),
       program_coordinator: readOnly(A),
       cdc: NO_ACCESS,
     },
@@ -337,7 +338,8 @@ export const RLS_SHAPES = {
     writes: "create-update",
     rules: {
       student: { read: S, create: [SELF_IF_PROPOSED], updateUsing: [SELF_BEFORE_HIRED], updateCheck: S, delete: NONE },
-      teacher: { read: MC, create: MC, updateUsing: MC, updateCheck: MC, delete: NONE },
+      // connection_read's owner clause applies to every role; insert and update have none for non-students.
+      teacher: { read: S_MC, create: MC, updateUsing: MC, updateCheck: MC, delete: NONE },
       admin: { read: A, create: A, updateUsing: A, updateCheck: A, delete: NONE },
       // The teacher branch reaches managed students; the tree-reader policies allow only own rows; together, none.
       coordinator: { read: [SELF, MY_REGION], create: NONE, updateUsing: NONE, updateCheck: NONE, delete: NONE },

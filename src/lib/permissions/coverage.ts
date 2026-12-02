@@ -24,6 +24,7 @@ export const STUDENT_SCOPED: readonly CheckedCells<TypeOfShape<"person">>[] = [
   { recordType: "studentAccount", actions: ["read", "update"] },
   { recordType: "studentFiles", actions: ["read"] },
   { recordType: "formsAndSignatures", actions: ["read", "create", "update", "delete", "approve"] },
+  { recordType: "intakePacket", actions: ["read"] },
   { recordType: "spokesRecord", actions: ["read", "create", "update", "delete"] },
   { recordType: "jobSearch", actions: ["read"] },
   { recordType: "appointments", actions: ["read", "create", "update"] },
@@ -42,6 +43,7 @@ export const STUDENT_DOWNLOADS: readonly CheckedCells<TypeOfShape<"person"> | "c
   { recordType: "studentAccount", actions: ["export"] },
   { recordType: "studentFiles", actions: ["export"] },
   { recordType: "formsAndSignatures", actions: ["export"] },
+  { recordType: "intakePacket", actions: ["export"] },
   { recordType: "spokesRecord", actions: ["export"] },
   { recordType: "jobSearch", actions: ["export"] },
   { recordType: "connections", actions: ["export"] },
@@ -118,8 +120,8 @@ export interface CoverageShares {
   readonly agreement: number;
   readonly database: number;
   readonly either: number;
+  readonly both: number;
   readonly readingOnly: number;
-  readonly agreementCases: number;
 }
 
 export function coverageShares(): CoverageShares {
@@ -132,7 +134,7 @@ export function coverageShares(): CoverageShares {
     agreement: all.filter((key) => agreement.has(key)).length,
     database: all.filter((key) => database.has(key)).length,
     either,
+    both: all.filter((key) => agreement.has(key) && database.has(key)).length,
     readingOnly: all.length - either,
-    agreementCases: AGREEMENT_LISTS.length,
   };
 }

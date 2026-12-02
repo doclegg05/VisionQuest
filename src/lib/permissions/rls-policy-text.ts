@@ -49,7 +49,8 @@ export function policySignature(policies: PolicyMap, table: string): string {
   return [...(policies.get(table) ?? [])].sort().join("\n");
 }
 
-const RLS_SWITCH = /ALTER TABLE (?:IF EXISTS )?(?:ONLY )?"visionquest"\."(\w+)" (ENABLE|DISABLE) ROW LEVEL SECURITY/g;
+/** `"visionquest"."T"`, `visionquest."T"` or `visionquest.T`, case-insensitive keywords. */
+const RLS_SWITCH = /ALTER TABLE (?:IF EXISTS )?(?:ONLY )?"?visionquest"?\."?(\w+)"? (ENABLE|DISABLE) ROW LEVEL SECURITY/gi;
 
 /** Tables whose row-level security the migrations leave switched on. */
 export function readRlsEnabledTables(root: string): ReadonlySet<string> {
@@ -63,7 +64,7 @@ export function readRlsEnabledTables(root: string): ReadonlySet<string> {
     for (const match of sql.matchAll(RLS_SWITCH)) {
       const table = match[1];
       if (!table) continue;
-      if (match[2] === "ENABLE") enabled.add(table);
+      if (match[2]?.toUpperCase() === "ENABLE") enabled.add(table);
       else enabled.delete(table);
     }
   }

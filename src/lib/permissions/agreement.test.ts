@@ -88,8 +88,8 @@ describe("withTeacherAuth + assertStaffCanManageStudent agree with can()", () =>
   }
 });
 
-/** Record types the intake packets carry (src/lib/intake/pdf-stamped-packet.ts); the rest only the archive carries. */
-const PACKET_TYPES = new Set(["formsAndSignatures", "spokesRecord", "contactSettings", "studentAccount"]);
+/** The record type the packet route hands over; every other download comes only from the archive. */
+const PACKET_TYPES = new Set(["intakePacket"]);
 
 describe("downloads: the archive route and the packet route, run for real, agree with can()", () => {
   for (const session of Object.values(SESSIONS)) {

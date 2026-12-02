@@ -32,6 +32,7 @@ export const RECORD_SHAPE = {
   progressCounts: "person",
   studentFiles: "person",
   formsAndSignatures: "person",
+  intakePacket: "person",
   spokesRecord: "person",
   jobSearch: "person",
   connections: "person",
@@ -85,6 +86,8 @@ export const RECORD_TABLES = {
   progressCounts: [],
   studentFiles: ["FileUpload"],
   formsAndSignatures: ["FormSubmission", "FormResponse", "FormAssignment", "ConsentRecord"],
+  // The orientation-intake and student-intake submissions and their signed PDF files.
+  intakePacket: ["FormSubmission", "FileUpload"],
   spokesRecord: ["SpokesRecord", "SpokesChecklistProgress", "SpokesModuleProgress", "SpokesEmploymentFollowUp"],
   jobSearch: [
     "ResumeData", "ResumeVersion", "CoverLetter", "StudentWorkProfile", "Application",

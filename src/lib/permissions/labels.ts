@@ -34,6 +34,8 @@ export const RECORD_LABELS: { readonly [T in RecordType]: string } = {
     "Each student's progress counts by name: goals set, goals met, orientation done, and how many open alerts",
   studentFiles: "A student's uploaded files",
   formsAndSignatures: "A student's forms, signatures and consents",
+  intakePacket:
+    "A student's signed intake packet: date of birth, home address, phone, email, emergency contact and TANF status",
   spokesRecord: "A student's SPOKES record: referral, background, checklists, job follow-up",
   jobSearch: "A student's resume, cover letters, job applications and saved jobs",
   connections: "A student's introductions to employers",
