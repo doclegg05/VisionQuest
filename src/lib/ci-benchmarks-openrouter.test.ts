@@ -120,3 +120,66 @@ describe("Benchmark suite configs: which model each scheduled suite needs", () =
     assert.deepEqual(suitesRequiring("gemini", scheduled), ["sage-latency"]);
   });
 });
+
+/**
+ * MON3: Render deploys `main` on every commit, and the nightly results merge
+ * from commit-results is a commit on `main`. Render skips an auto-deploy when
+ * the commit message carries one of its skip phrases
+ * (https://render.com/docs/deploys#skipping-an-auto-deploy). `[skip ci]` is
+ * GitHub's phrase and Render does not list it. The merge is a squash, so the
+ * merge commit's message is the `commit_title` passed to pulls.merge.
+ */
+const RENDER_SKIP = /\[(?:skip (?:render|deploy|cd)|(?:render|deploy|cd) skip)\]/gi;
+const HAS_RENDER_SKIP = new RegExp(RENDER_SKIP.source, "i");
+const RAW_WORKFLOW = readFileSync(path.resolve(".github/workflows/benchmarks.yml"), "utf8");
+const commitResultsJob = WORKFLOW.slice(WORKFLOW.indexOf("\n  commit-results:\n"), WORKFLOW.indexOf("\n  monitor:\n"));
+
+/** The string a `commit_title:` argument resolves to: a literal, or a `const` declared in the same job. */
+function resolveCommitTitle(job: string): string {
+  const arg = job.match(/\n\s*commit_title: ([^,\n]+),?\n/)?.[1]?.trim() ?? "";
+  const literal = arg.match(/^"([^"]*)"$/)?.[1];
+  if (literal !== undefined) return literal;
+  return job.match(new RegExp(`const ${arg} = "([^"]*)";`))?.[1] ?? "";
+}
+
+describe("Benchmarks workflow: the nightly results merge does not redeploy Render (MON3)", () => {
+  it("squash-merges, so commit_title becomes the merge commit's first line", () => {
+    assert.match(commitResultsJob, /merge_method: "squash",/);
+    assert.equal((commitResultsJob.match(/pulls\.merge\(/g) ?? []).length, 1, "one merge call");
+  });
+
+  it("puts one Render skip phrase in the merge commit title, beside [skip ci]", () => {
+    const commitTitle = resolveCommitTitle(commitResultsJob);
+    assert.ok(commitTitle.startsWith("chore(bench): nightly benchmark results"), `commit_title resolved to "${commitTitle}"`);
+    assert.deepEqual(commitTitle.match(RENDER_SKIP), ["[skip render]"]);
+    assert.ok(commitTitle.includes("[skip ci]"), "keep [skip ci] so the merge does not start the CI workflow");
+  });
+
+  it("uses a Render skip phrase nowhere else in any workflow, so no other merge skips a deploy", () => {
+    const dir = path.resolve(".github/workflows");
+    const hits = readdirSync(dir)
+      .filter((name) => /\.ya?ml$/.test(name))
+      .flatMap((name) =>
+        readFileSync(path.join(dir, name), "utf8")
+          .split("\n")
+          .filter((line) => HAS_RENDER_SKIP.test(line))
+          .map((line) => `${name}: ${line.trim()}`)
+      );
+    assert.equal(hits.length, 1, `expected one line, got:\n${hits.join("\n")}`);
+    assert.match(hits[0], /^benchmarks\.yml: const mergeTitle = "/);
+    assert.doesNotMatch(RAW_WORKFLOW.split("const mergeTitle")[0], HAS_RENDER_SKIP, "not in the branch commit or the PR title");
+  });
+});
+
+describe("render.yaml: the build filter ignores only the nightly results (MON3)", () => {
+  const RENDER_YAML = readFileSync(path.resolve("render.yaml"), "utf8");
+
+  it("declares one buildFilter whose only entry ignores reports/benchmarks/latest/**", () => {
+    const blocks = RENDER_YAML.split("\n").filter((line) => /^\s*buildFilter:\s*$/.test(line));
+    assert.equal(blocks.length, 1, "one buildFilter");
+    const filter = RENDER_YAML.slice(RENDER_YAML.indexOf("buildFilter:")).split("\n").slice(1);
+    const body = filter.slice(0, filter.findIndex((line) => /^ {4}[a-zA-Z]/.test(line)));
+    const entries = body.map((line) => line.replace(/#.*$/, "").trim()).filter(Boolean);
+    assert.deepEqual(entries, ["ignoredPaths:", '- "reports/benchmarks/latest/**"']);
+  });
+});

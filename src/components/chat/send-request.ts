@@ -33,17 +33,6 @@ export function startOptimisticGreeting({ opener, deriveStage, isCurrent, show }
   });
 }
 
-/** How many goals the student has now, so goal polling can spot a new one. 0 on any failure. */
-export function fetchGoalCount(): Promise<number> {
-  return apiFetch("/api/goals")
-    .then(async (res) => {
-      if (!res.ok) return 0;
-      const data = await res.json();
-      return Array.isArray(data.goals) ? data.goals.length : 0;
-    })
-    .catch(() => 0);
-}
-
 interface ChatRequest {
   text: string;
   conversationId: string | null;

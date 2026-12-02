@@ -17,6 +17,8 @@ export function computeNavPhase(state: NavProgressionState): NavPhase {
 export interface NavItem {
   href: string;
   label: string;
+  /** A one-word name for the phone tab bar when `label` has more than one word (see phoneTabLabel). */
+  phoneLabel?: string;
   icon: Icon;
   phase: NavPhase;
 }

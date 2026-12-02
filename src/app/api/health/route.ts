@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prismaAdmin as prisma } from "@/lib/db";
+import { deployedShortCommit } from "@/lib/deployed-commit";
 import { getMissingRequiredTables } from "@/lib/health";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
@@ -9,6 +10,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const start = Date.now();
+  // The deployed short commit (RENDER_GIT_COMMIT), or null. The uptime check
+  // compares it with main; it is a public hash and nothing else is added here.
+  const commit = deployedShortCommit();
 
   try {
     // Verify database connectivity and signup-critical tables.
@@ -19,6 +23,7 @@ export async function GET() {
       return NextResponse.json(
         {
           status: "unhealthy",
+          commit,
           uptime: process.uptime(),
           db: "connected",
           schema: "missing_tables",
@@ -35,6 +40,7 @@ export async function GET() {
     return NextResponse.json(
       {
         status: "healthy",
+        commit,
         sage,
         uptime: process.uptime(),
         db: "connected",
@@ -49,6 +55,7 @@ export async function GET() {
     return NextResponse.json(
       {
         status: "unhealthy",
+        commit,
         uptime: process.uptime(),
         db: "disconnected",
         latency_ms: Date.now() - start,

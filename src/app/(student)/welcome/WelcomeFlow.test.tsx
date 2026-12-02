@@ -1,54 +1,49 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import {
-  isSignatureRequiredItem,
-  isVerificationRequiredItem,
-} from "@/lib/orientation-step-resources";
-import { WELCOME_PATHS } from "@/lib/progression/welcome-routing";
+import { TOUR_STOPS } from "@/lib/tour-stops";
+import { TOUR_AGAIN_RETURN } from "./tour-again";
 import WelcomeFlow, {
-  PathChoiceCard,
-  QuickWinCard,
-  QuickWinsNav,
-  SCORE_ADVANCE_DELAY_MS,
-  ScoreCard,
-  ScoreSlot,
-  createAutoAdvance,
-  WELCOME_PATH_CHOICES,
-  computeOrientationCompletionPercent,
-  postQuickWinCompletion,
+  TOUR_COMPLETION_PATH,
+  TOUR_DESTINATION,
+  TourControls,
+  TourHeader,
+  TourStopPanel,
+  createTourEnd,
+  createTourFinisher,
   postWelcomeCompletion,
+  tourReducer,
+  type TourEndSource,
+  type TourMode,
+  type TourState,
+  type TourStatus,
 } from "./WelcomeFlow";
 
 /**
- * WelcomeFlow calls useRouter() to leave the flow once the completion fact is
- * saved, and next/navigation's hook throws outside an app-router context.
- * Wrapping the render supplies one — the calls are recorded so a test can
- * assert where a path choice sent the student.
+ * The welcome tour (FS2). No DOM library is installed, so, as elsewhere in
+ * this repo, the screen is rendered to a string and the behaviour lives in
+ * pure functions (the reducer and the finisher) that are tested directly.
+ * TourHeader and TourControls use no hooks, so they are also called as plain
+ * functions and their real buttons' onClick handlers fired.
  */
-function withAppRouter(node: React.ReactNode) {
-  const calls: { method: string; arg?: string }[] = [];
+
+function withAppRouter(node: ReactNode) {
   const router = {
-    push: (href: string) => calls.push({ method: "push", arg: href }),
-    replace: (href: string) => calls.push({ method: "replace", arg: href }),
-    refresh: () => calls.push({ method: "refresh" }),
+    push: () => {},
+    replace: () => {},
+    refresh: () => {},
     back: () => {},
     forward: () => {},
     prefetch: () => {},
   };
-  return {
-    calls,
-    element: (
-      <AppRouterContext.Provider value={router as unknown as AppRouterInstance}>
-        {node}
-      </AppRouterContext.Provider>
-    ),
-  };
+  return (
+    <AppRouterContext.Provider value={router as unknown as AppRouterInstance}>
+      {node}
+    </AppRouterContext.Provider>
+  );
 }
 
 function fetchStub(
@@ -62,230 +57,605 @@ function fetchStub(
   return Object.assign(stub as typeof fetch, { calls });
 }
 
-// ---------------------------------------------------------------------------
-// 1. Silent fail -> visible, dignified failure
-// ---------------------------------------------------------------------------
+const noop = () => {};
 
-describe("postQuickWinCompletion", () => {
-  it("posts itemId + completed:true to /api/orientation and returns true on a 2xx response", async () => {
-    const fetchFn = fetchStub(() =>
-      Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })),
-    );
+interface PanelOptions {
+  status?: TourStatus;
+  mode?: TourMode;
+  source?: TourEndSource | null;
+}
 
-    const saved = await postQuickWinCompletion("item-1", fetchFn);
+function renderPanel(index: number, { status = "idle", mode = "first", source = null }: PanelOptions = {}): string {
+  return renderToString(
+    <TourStopPanel
+      stops={TOUR_STOPS}
+      index={index}
+      status={status}
+      source={source}
+      mode={mode}
+      onNext={noop}
+      onBack={noop}
+      onFinish={noop}
+    />,
+  );
+}
 
-    assert.equal(saved, true);
-    assert.equal(fetchFn.calls.length, 1);
-    assert.equal(fetchFn.calls[0].input, "/api/orientation");
-    assert.equal(fetchFn.calls[0].init?.method, "POST");
-    assert.deepEqual(JSON.parse(String(fetchFn.calls[0].init?.body)), {
-      itemId: "item-1",
-      completed: true,
+/** Every <button …>label</button> in rendered markup, as [attributes, text]. */
+function buttons(html: string): { attrs: string; text: string }[] {
+  return [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map((match) => ({
+    attrs: match[1] ?? "",
+    text: (match[2] ?? "").replace(/<[^>]+>/g, "").trim(),
+  }));
+}
+
+function buttonNamed(html: string, name: string) {
+  return buttons(html).find((button) => button.text === name);
+}
+
+/** Every element in a React tree, depth first. */
+function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement(node)) return [];
+  const element = node as ReactElement<Record<string, unknown>>;
+  return [element, ...elements(element.props.children as ReactNode)];
+}
+
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (isValidElement(node)) return textOf((node.props as { children?: ReactNode }).children);
+  return "";
+}
+
+/** The button in a hook-free component's output whose text is `label`. */
+function buttonElement(tree: ReactNode, label: string) {
+  const found = elements(tree).find((element) => element.type === "button" && textOf(element).trim() === label);
+  assert.ok(found, `no button labelled "${label}"`);
+  return found as ReactElement<{ onClick: () => void }>;
+}
+
+const LAST = TOUR_STOPS.length - 1;
+const COUNT = TOUR_STOPS.length;
+
+describe("the tour on screen", () => {
+  it("opens on the first stop, orientation, with its count", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
+
+    assert.ok(html.includes(TOUR_STOPS[0].heading), "the first stop's heading is shown");
+    assert.ok(html.includes(`>Step 1 of ${COUNT}<`), "the visible count reads Step 1 of N");
+    assert.ok(buttonNamed(html, "Next"), "Next is offered");
+    assert.ok(buttonNamed(html, "Skip the tour"), "Skip the tour is offered");
+    assert.equal(buttonNamed(html, "Back"), undefined, "there is nothing to go back to");
+    assert.equal(buttonNamed(html, "Start orientation"), undefined);
+  });
+
+  it("says on every stop of a first run where to find the tour again", () => {
+    for (let index = 0; index < COUNT; index += 1) {
+      assert.ok(renderPanel(index).includes("You can see this tour again on the Help page."), `stop ${index + 1}`);
+    }
+  });
+
+  it("leaves the Help line out of a replay, which the student just opened from Help", () => {
+    for (let index = 0; index < COUNT; index += 1) {
+      assert.ok(!renderPanel(index, { mode: "again" }).includes("on the Help page"), `stop ${index + 1}`);
+    }
+  });
+
+  it("hides the visible count from screen readers, since the heading carries it", () => {
+    assert.match(renderPanel(0), new RegExp(`<p aria-hidden="true"[^>]*>Step 1 of ${COUNT}</p>`));
+  });
+
+  it("greets the student by name", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
+    assert.ok(html.includes("Ana"));
+  });
+
+  it("shows each stop's heading, both sentences and an icon, in order", () => {
+    TOUR_STOPS.forEach((stop, index) => {
+      const html = renderPanel(index);
+      assert.ok(html.includes(stop.heading), `stop ${index + 1} heading`);
+      assert.ok(html.includes(stop.body.replace(/'/g, "&#x27;")), `stop ${index + 1} body`);
+      assert.ok(html.includes("<svg"), `stop ${index + 1} icon`);
+      assert.ok(html.includes(`>Step ${index + 1} of ${COUNT}<`), `stop ${index + 1} count`);
+      assert.equal(html.match(/<h1\b/g)?.length, 1, `stop ${index + 1} has one heading`);
     });
   });
 
-  it("returns false (never throws) on a non-2xx response — this is the silent-fail bug being fixed", async () => {
-    const fetchFn = fetchStub(() =>
-      Promise.resolve(new Response(JSON.stringify({ error: "nope" }), { status: 500 })),
-    );
-
-    const saved = await postQuickWinCompletion("item-1", fetchFn);
-
-    assert.equal(saved, false);
+  it("puts the step count inside the heading for screen readers, since focus moves there", () => {
+    const html = renderPanel(2);
+    const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
+    assert.match(heading, /<span class="sr-only">Step 3 of 6: <\/span>/);
+    assert.ok(heading.includes(TOUR_STOPS[2].heading));
   });
 
-  it("returns false (never throws) when fetch rejects outright — network failure", async () => {
-    const fetchFn = fetchStub(() => Promise.reject(new Error("network down")));
+  it("offers Back from the second stop on", () => {
+    assert.ok(buttonNamed(renderPanel(1), "Back"));
+    assert.ok(buttonNamed(renderPanel(LAST), "Back"));
+  });
 
-    const saved = await postQuickWinCompletion("item-1", fetchFn);
+  it("ends on one button, Start orientation, with no Next and no Skip", () => {
+    const html = renderPanel(LAST);
+    assert.ok(buttonNamed(html, "Start orientation"));
+    assert.equal(buttonNamed(html, "Next"), undefined);
+    assert.equal(buttonNamed(html, "Skip the tour"), undefined);
+  });
 
-    assert.equal(saved, false);
+  it("shows no alert while nothing has failed", () => {
+    assert.doesNotMatch(renderPanel(0), /role="alert"/);
+    assert.doesNotMatch(renderPanel(LAST), /role="alert"/);
+  });
+
+  it("gives every button a 44px touch target", () => {
+    for (const index of [0, 1, LAST]) {
+      for (const button of buttons(renderPanel(index))) {
+        assert.match(button.attrs, /min-h-11/, `"${button.text}" on stop ${index + 1} is under 44px`);
+      }
+    }
+  });
+
+  it("uses no emoji", () => {
+    for (let index = 0; index < COUNT; index += 1) {
+      assert.doesNotMatch(renderPanel(index), /\p{Extended_Pictographic}/u);
+    }
   });
 });
 
-describe("QuickWinCard failure-path markup", () => {
-  const item = { id: "item-1", label: "Review this", description: "A quick read." };
-
-  it("shows a plain-language retry notice when the save failed — nothing disappears silently", () => {
-    const html = renderToString(
-      <QuickWinCard item={item} done={false} saving={false} hasError onComplete={() => {}} />,
-    );
-
+describe("a failed save names the control that started it", () => {
+  it("after Skip the tour, the alert says to tap Skip the tour again", () => {
+    const html = renderPanel(1, { status: "failed", source: "leave" });
     assert.match(html, /role="alert"/);
-    assert.ok(
-      /didn.{0,6}t save/i.test(html) && /try again/i.test(html),
-      `expected a plain-language retry notice, got: ${html}`,
-    );
-    assert.ok(html.includes("Try again"), "retry button should relabel itself");
+    assert.ok(html.includes("That did not save. Check your internet, then tap &#x27;Skip the tour&#x27; again."));
+    const skip = buttonNamed(html, "Skip the tour");
+    assert.ok(skip, "Skip is offered again");
+    assert.doesNotMatch(skip.attrs, /\sdisabled=""/);
+    assert.doesNotMatch(skip.attrs, /aria-disabled="true"/);
   });
 
-  it("renders no error notice on a normal, un-failed item", () => {
-    const html = renderToString(
-      <QuickWinCard item={item} done={false} saving={false} hasError={false} onComplete={() => {}} />,
-    );
-
-    assert.ok(!/role="alert"/.test(html));
-    assert.ok(html.includes("I&#x27;ve read this") || html.includes("I've read this"));
-  });
-
-  it("still renders the item's real label and description, not a blank row", () => {
-    const html = renderToString(
-      <QuickWinCard item={item} done={false} saving={false} hasError={false} onComplete={() => {}} />,
-    );
-
-    assert.ok(html.includes("Review this"));
-    assert.ok(html.includes("A quick read."));
-  });
-
-  it("a completed item shows no error notice even if an error id lingers", () => {
-    const html = renderToString(
-      <QuickWinCard item={item} done saving={false} hasError onComplete={() => {}} />,
-    );
-
-    assert.ok(!/role="alert"/.test(html), "a done item must not show a stale retry notice");
-  });
-
-  it("gives the completion button a real 44px touch target — it was ~28px tall before", () => {
-    const html = renderToString(
-      <QuickWinCard item={item} done={false} saving={false} hasError={false} onComplete={() => {}} />,
-    );
-
-    const buttonMatch = html.match(/<button[^>]*>/);
-    assert.ok(buttonMatch, "expected a <button> tag");
-    assert.ok(buttonMatch![0].includes("min-h-11"), buttonMatch![0]);
+  it("after Start orientation, the alert says to tap Start orientation again", () => {
+    const html = renderPanel(LAST, { status: "failed", source: "finish" });
+    assert.ok(html.includes("That did not save. Check your internet, then tap &#x27;Start orientation&#x27; again."));
+    const start = buttonNamed(html, "Start orientation");
+    assert.ok(start, "the student can try again");
+    assert.doesNotMatch(start.attrs, /\sdisabled=""/);
+    assert.doesNotMatch(start.attrs, /aria-disabled="true"/);
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. Real denominator — no hardcoded "/ 24"
-// ---------------------------------------------------------------------------
-
-describe("computeOrientationCompletionPercent", () => {
-  it("computes from the real total passed in, not a hardcoded 24", () => {
-    // Same numerator (1 win), two different real totals -> two different
-    // percentages. A hardcoded "/24" would return the same number for both.
-    assert.equal(computeOrientationCompletionPercent(24, 0, 1), Math.round((1 / 24) * 100));
-    assert.equal(computeOrientationCompletionPercent(30, 0, 1), Math.round((1 / 30) * 100));
-    assert.notEqual(
-      computeOrientationCompletionPercent(24, 0, 1),
-      computeOrientationCompletionPercent(30, 0, 1),
-    );
+describe("while the save is in flight", () => {
+  it("Skip the tour itself reads Saving... and keeps focus, and Next waits", () => {
+    const html = renderPanel(0, { status: "saving", source: "leave" });
+    const skip = buttonNamed(html, "Saving...");
+    assert.ok(skip, "the control that started the save says so");
+    // aria-disabled, not disabled: a disabled button drops keyboard focus to
+    // the page body, so after a failure a keyboard user would start again
+    // from the top.
+    assert.match(skip.attrs, /aria-disabled="true"/);
+    assert.doesNotMatch(skip.attrs, /\sdisabled=""/);
+    assert.match(skip.attrs, /aria-busy="true"/);
+    assert.match(buttonNamed(html, "Next")?.attrs ?? "", /\sdisabled=""/);
   });
 
-  it("counts orientation items already completed before this flow, plus wins from this flow", () => {
-    assert.equal(computeOrientationCompletionPercent(24, 5, 3), Math.round((8 / 24) * 100));
+  it("the closing button reads Saving... and keeps focus", () => {
+    const html = renderPanel(LAST, { status: "saving", source: "finish" });
+    const start = buttonNamed(html, "Saving...");
+    assert.ok(start);
+    assert.match(start.attrs, /aria-disabled="true"/);
+    assert.doesNotMatch(start.attrs, /\sdisabled=""/);
+    assert.match(start.attrs, /aria-busy="true"/);
   });
 
-  it("returns null (never a fabricated percentage) when the real total is unavailable", () => {
-    assert.equal(computeOrientationCompletionPercent(0, 0, 1), null);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 3. Quick-wins step: verify the review's claim, prove the decision
-// ---------------------------------------------------------------------------
-
-describe("quick-win eligibility — verifying the review's 'always empty' claim", () => {
-  // Mirrors welcome/page.tsx's exact filter against the real production
-  // catalog. The review claimed every quick-win candidate is filtered out
-  // because all four target labels map to signature-required forms. That is
-  // false for the shipped catalog: "Review Ready to Work Attendance
-  // Verification" contains "attendance" but maps to the rtw-attendance form,
-  // which requires neither a signature nor instructor verification (see
-  // src/lib/orientation-step-resources.test.ts, which pins this exact
-  // survivor against the full seed catalog).
-  const REAL_SURVIVOR_LABEL = "Review Ready to Work Attendance Verification";
-
-  it("the real 'Ready to Work' orientation item is NOT filtered out — the step is not always empty", () => {
-    assert.equal(isSignatureRequiredItem(REAL_SURVIVOR_LABEL), false);
-    assert.equal(isVerificationRequiredItem(REAL_SURVIVOR_LABEL), false);
-  });
-
-  it("when that item survives the filter, WelcomeFlow renders it with real content instead of an empty step", () => {
-    const html = renderToString(
-      withAppRouter(
-        <WelcomeFlow
-          studentName="Jordan"
-          quickWinItems={[
-            {
-              id: "seed-orient-22",
-              label: REAL_SURVIVOR_LABEL,
-              description: "Attendance verification form for Ready to Work certification",
-            },
-          ]}
-          totalOrientationItems={24}
-        />,
-      ).element,
-    );
-
-    // Step 0 (Welcome) is the initial render; the quick-win list itself only
-    // becomes visible after advancing, but the data driving it must be real,
-    // not empty — prove the component was handed (and will render) genuine
-    // content rather than a structurally-guaranteed-empty list.
-    assert.ok(html.length > 0);
-    const cardHtml = renderToString(
-      <QuickWinCard
-        item={{
-          id: "seed-orient-22",
-          label: REAL_SURVIVOR_LABEL,
-          description: "Attendance verification form for Ready to Work certification",
-        }}
-        done={false}
-        saving={false}
-        hasError={false}
-        onComplete={() => {}}
-      />,
-    );
-    assert.ok(cardHtml.includes(REAL_SURVIVOR_LABEL));
-    assert.ok(cardHtml.includes("Attendance verification form for Ready to Work certification"));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 4. Path choice: leaving the flow is recorded, so no door loops back
-// ---------------------------------------------------------------------------
-
-describe("WELCOME_PATH_CHOICES", () => {
-  it("offers exactly the path vocabulary the API accepts — no unrecordable door", () => {
-    assert.deepEqual(
-      WELCOME_PATH_CHOICES.map((choice) => choice.path),
-      [...WELCOME_PATHS],
-    );
-  });
-
-  it("keeps the dashboard door, the one that loops without a recorded completion", () => {
-    const dashboard = WELCOME_PATH_CHOICES.find((choice) => choice.path === "dashboard");
-    assert.ok(dashboard, "path choice 3 must exist");
-    assert.equal(dashboard.href, "/dashboard");
-  });
-
-  it("gives every door a distinct destination", () => {
-    const hrefs = WELCOME_PATH_CHOICES.map((choice) => choice.href);
-    assert.equal(new Set(hrefs).size, hrefs.length);
-    for (const href of hrefs) assert.match(href, /^\/[a-z-]+$/);
-  });
-
-  it("no title carries a leading ordinal — the heading already asks for ONE choice", () => {
-    for (const choice of WELCOME_PATH_CHOICES) {
-      assert.doesNotMatch(choice.title, /^\d+\./, `"${choice.title}" still has a numbered prefix`);
+  it("a replay's ways out are never disabled, since a replay saves nothing", () => {
+    for (const html of [renderPanel(0, { mode: "again" }), renderPanel(LAST, { mode: "again" })]) {
+      for (const name of ["Close the tour", "Done"]) {
+        const button = buttonNamed(html, name);
+        if (!button) continue;
+        assert.doesNotMatch(button.attrs, /\sdisabled=""|aria-disabled="true"/);
+      }
     }
   });
 
-  it("does not bake 'Recommended' into the title text — it renders as a separate chip", () => {
-    for (const choice of WELCOME_PATH_CHOICES) {
-      assert.doesNotMatch(choice.title, /recommended/i, `"${choice.title}" still says Recommended`);
+  it("once saved, the control that started it reads Opening orientation...", () => {
+    assert.ok(buttonNamed(renderPanel(LAST, { status: "saved", source: "finish" }), "Opening orientation..."));
+    const fromSkip = renderPanel(1, { status: "saved", source: "leave" });
+    assert.ok(buttonNamed(fromSkip, "Opening orientation..."));
+    assert.equal(buttonNamed(fromSkip, "Saving..."), undefined);
+  });
+
+  it("keeps the main button at full colour, so Saving... stays readable", () => {
+    for (const html of [renderPanel(LAST, { status: "saving", source: "finish" }), renderPanel(0)]) {
+      for (const button of buttons(html).filter((b) => b.attrs.includes("primary-button"))) {
+        assert.doesNotMatch(button.attrs, /opacity/, `"${button.text}" fades while busy`);
+        assert.match(button.attrs, /cursor-wait/);
+      }
     }
   });
 
-  it("names the orientation door 'Finish Orientation', not a third name for the same thing", () => {
-    const orientation = WELCOME_PATH_CHOICES.find((choice) => choice.path === "orientation");
-    assert.equal(orientation?.title, "Finish Orientation");
+  it("still fades Back while saving", () => {
+    const back = buttonNamed(renderPanel(LAST, { status: "saving", source: "finish" }), "Back");
+    assert.ok(back);
+    assert.match(back.attrs, /\sdisabled=""/);
+    assert.match(back.attrs, /disabled:opacity-60/);
+  });
+});
+
+describe("one voice for the save", () => {
+  it("has no live region: the focused control's own label says Saving... and Opening orientation...", () => {
+    for (const status of ["idle", "saving", "saved", "failed"] as const) {
+      for (const html of [renderPanel(0, { status, source: "leave" }), renderPanel(LAST, { status, source: "finish" })]) {
+        assert.doesNotMatch(html, /aria-live=/, `a live region is rendered while ${status}`);
+      }
+    }
+    assert.ok(buttonNamed(renderPanel(LAST, { status: "saved", source: "finish" }), "Opening orientation..."));
   });
 
-  it("describes the dashboard door with the real step count, not the stale 7-stage figure", () => {
-    const dashboard = WELCOME_PATH_CHOICES.find((choice) => choice.path === "dashboard");
-    assert.doesNotMatch(dashboard?.description ?? "", /7-stage/);
-    assert.match(dashboard?.description ?? "", /8-step/);
+  it("still reads a failure through the alert alone", () => {
+    const html = renderPanel(LAST, { status: "failed", source: "finish" });
+    assert.equal(html.match(/role="alert"/g)?.length, 1);
+  });
+});
+
+describe("the progress bar and layout", () => {
+  it("draws 8px segments in tokens that show on the card in both themes", () => {
+    const html = renderPanel(2);
+    const segments = [...html.matchAll(/<li class="([^"]*)"/g)].map((match) => match[1] ?? "");
+    assert.equal(segments.length, COUNT);
+    for (const segment of segments) assert.match(segment, /\bh-2\b/);
+    const filled = segments.slice(0, 3);
+    const empty = segments.slice(3);
+    for (const segment of filled) {
+      assert.match(segment, /bg-\[var\(--accent-strong\)\]/);
+      assert.match(segment, /dark:bg-\[var\(--accent\)\]/);
+    }
+    for (const segment of empty) assert.match(segment, /bg-\[var\(--border\)\]/);
+  });
+
+  it("steps the heading down on phones and lets long words break", () => {
+    const heading = renderPanel(0).match(/<h1\b[^>]*class="([^"]*)"/)?.[1] ?? "";
+    assert.match(heading, /\btext-2xl\b/);
+    assert.match(heading, /\bsm:text-3xl\b/);
+    assert.match(heading, /\bbreak-words\b/);
+    assert.doesNotMatch(heading, /outline-none/);
+  });
+
+  it("centres the tour in a tall box only from the sm breakpoint up", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
+    const root = html.match(/^<div class="([^"]*)"/)?.[1] ?? "";
+    assert.doesNotMatch(root, /(^|\s)min-h-\[80vh\]/);
+    assert.match(root, /sm:min-h-\[80vh\]/);
+  });
+
+  it("holds the text block's height with a spacing-scale step on phones", () => {
+    assert.match(renderPanel(0), /class="min-h-74 sm:min-h-0"/);
+  });
+
+  it("keeps Back beside the main button on a phone, and lets the main button wrap above it", () => {
+    const html = renderPanel(1);
+    const row = html.match(/<div class="([^"]*)"><button type="button"[^>]*>(?:(?!<\/button>)[\s\S])*Back/)?.[1] ?? "";
+    assert.match(row, /\bflex-wrap-reverse\b/);
+    assert.doesNotMatch(row, /flex-col/);
+    assert.match(buttonNamed(html, "Back")?.attrs ?? "", /\bshrink-0\b/);
+    // flex-auto, not flex-1: with a zero basis the button would never wrap off
+    // Back's line; it would squeeze its own label instead.
+    assert.match(buttonNamed(html, "Next")?.attrs ?? "", /\bflex-auto\b/);
+    assert.doesNotMatch(buttonNamed(html, "Next")?.attrs ?? "", /\bflex-1\b/);
+  });
+
+  it("gives Back the main button's corner, not a pill", () => {
+    const back = buttonNamed(renderPanel(1), "Back");
+    assert.ok(back);
+    assert.match(back.attrs, /rounded-\[var\(--radius-md\)\]/);
+    assert.doesNotMatch(back.attrs, /rounded-full/);
+  });
+});
+
+describe("the rendered buttons reach the finisher", () => {
+  it("the closing button sends finish", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourControls({
+      index: LAST,
+      isLast: true,
+      busy: false,
+      finishLabel: "Start orientation",
+      onNext: noop,
+      onBack: noop,
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Start orientation").props.onClick();
+    assert.deepEqual(calls, ["finish"]);
+  });
+
+  it("the closing button ignores a tap while the save is in flight", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourControls({
+      index: LAST,
+      isLast: true,
+      busy: true,
+      finishLabel: "Saving...",
+      onNext: noop,
+      onBack: noop,
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Saving...").props.onClick();
+    assert.deepEqual(calls, []);
+  });
+
+  it("Skip the tour ignores a tap while the save is in flight", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourHeader({
+      stops: TOUR_STOPS,
+      index: 0,
+      busy: true,
+      leaveLabel: "Saving...",
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Saving...").props.onClick();
+    assert.deepEqual(calls, []);
+  });
+
+  it("TourStopPanel hands the same onFinish to the header and the controls", () => {
+    const onFinish = (_source: TourEndSource) => {};
+    const tree = TourStopPanel({
+      stops: TOUR_STOPS,
+      index: 1,
+      status: "idle",
+      onNext: noop,
+      onBack: noop,
+      onFinish,
+    });
+    const header = elements(tree).find((element) => element.type === TourHeader);
+    const controls = elements(tree).find((element) => element.type === TourControls);
+    assert.ok(header && controls);
+    assert.equal(header.props.onFinish, onFinish);
+    assert.equal(controls.props.onFinish, onFinish);
+  });
+
+  it("Skip the tour sends leave", () => {
+    const calls: TourEndSource[] = [];
+    const tree = TourHeader({
+      stops: TOUR_STOPS,
+      index: 0,
+      busy: false,
+      leaveLabel: "Skip the tour",
+      onFinish: (source) => calls.push(source),
+    });
+    buttonElement(tree, "Skip the tour").props.onClick();
+    assert.deepEqual(calls, ["leave"]);
+  });
+
+  it("Next and Back never finish the tour", () => {
+    const calls: string[] = [];
+    const tree = TourControls({
+      index: 2,
+      isLast: false,
+      busy: false,
+      finishLabel: "Start orientation",
+      onNext: () => calls.push("next"),
+      onBack: () => calls.push("back"),
+      onFinish: () => calls.push("finish"),
+    });
+    buttonElement(tree, "Next").props.onClick();
+    buttonElement(tree, "Back").props.onClick();
+    assert.deepEqual(calls, ["next", "back"]);
+  });
+});
+
+describe("the tour taken again from Help", () => {
+  it("opens with Close the tour in place of Skip the tour", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" tourAgain />));
+    assert.ok(buttonNamed(html, "Close the tour"));
+    assert.equal(buttonNamed(html, "Skip the tour"), undefined);
+  });
+
+  it("ends on one button, Done, and never says Start orientation", () => {
+    const html = renderPanel(LAST, { mode: "again" });
+    assert.ok(buttonNamed(html, "Done"));
+    assert.equal(buttonNamed(html, "Start orientation"), undefined);
+    assert.equal(buttonNamed(html, "Next"), undefined);
+    assert.equal(buttonNamed(html, "Close the tour"), undefined);
+  });
+
+  it("still offers Next and Back on the stops between", () => {
+    const html = renderPanel(2, { mode: "again" });
+    assert.ok(buttonNamed(html, "Next"));
+    assert.ok(buttonNamed(html, "Back"));
+    assert.ok(buttonNamed(html, "Close the tour"));
+  });
+
+  it("keeps the first run's words when the tour is not a replay", () => {
+    const html = renderToString(withAppRouter(<WelcomeFlow studentName="Ana" />));
+    assert.ok(buttonNamed(html, "Skip the tour"));
+    assert.equal(buttonNamed(html, "Close the tour"), undefined);
+  });
+});
+
+describe("createTourEnd", () => {
+  function recorder() {
+    const events: string[] = [];
+    let saves = 0;
+    return {
+      events,
+      saves: () => saves,
+      deps: {
+        save: async () => {
+          saves += 1;
+          return true;
+        },
+        navigate: (href: string) => events.push(`go ${href}`),
+        onSaving: (source: TourEndSource) => events.push(`saving ${source}`),
+        onSaved: () => events.push("saved"),
+        onFailed: () => events.push("failed"),
+      },
+    };
+  }
+
+  it("on the first run, saves the completion once and goes to orientation", async () => {
+    const r = recorder();
+    const end = createTourEnd("first", r.deps);
+
+    await end("finish");
+
+    assert.equal(r.saves(), 1);
+    assert.deepEqual(r.events, ["saving finish", "saved", `go ${TOUR_DESTINATION}`]);
+  });
+
+  it("on the first run, Skip saves too and says where it came from", async () => {
+    const r = recorder();
+    await createTourEnd("first", r.deps)("leave");
+    assert.deepEqual(r.events, ["saving leave", "saved", `go ${TOUR_DESTINATION}`]);
+  });
+
+  it("on a replay, writes nothing and returns to Help", async () => {
+    const r = recorder();
+    const end = createTourEnd("again", r.deps);
+
+    await end("finish");
+    await end("leave");
+
+    assert.equal(r.saves(), 0, "a replay writes no completion");
+    assert.deepEqual(r.events, [`go ${TOUR_AGAIN_RETURN}`, `go ${TOUR_AGAIN_RETURN}`]);
+  });
+
+  it("sends a replay back to the Help page", () => {
+    assert.equal(TOUR_AGAIN_RETURN, "/help");
+  });
+});
+
+describe("tourReducer", () => {
+  const start: TourState = { index: 0, status: "idle", source: null };
+  const count = COUNT;
+
+  it("Next moves forward one stop and stops at the last", () => {
+    let state = start;
+    for (let step = 0; step < count + 2; step += 1) state = tourReducer(state, { type: "next" }, count);
+    assert.equal(state.index, count - 1);
+  });
+
+  it("Back moves back one stop and stops at the first", () => {
+    const later = tourReducer(tourReducer(start, { type: "next" }, count), { type: "next" }, count);
+    assert.equal(tourReducer(later, { type: "back" }, count).index, 1);
+    assert.equal(tourReducer(start, { type: "back" }, count).index, 0);
+  });
+
+  it("remembers which control started the save, and does not move while saving", () => {
+    const saving = tourReducer({ index: 2, status: "idle", source: null }, { type: "finish-start", source: "leave" }, count);
+    assert.deepEqual(saving, { index: 2, status: "saving", source: "leave" });
+    assert.deepEqual(tourReducer(saving, { type: "next" }, count), saving);
+    assert.deepEqual(tourReducer(saving, { type: "back" }, count), saving);
+  });
+
+  it("a failed save keeps the student on the same stop", () => {
+    const saving: TourState = { index: count - 1, status: "saving", source: "finish" };
+    assert.deepEqual(tourReducer(saving, { type: "finish-failed" }, count), {
+      index: count - 1,
+      status: "failed",
+      source: "finish",
+    });
+  });
+
+  it("a saved tour stays put while the page changes", () => {
+    const saving: TourState = { index: count - 1, status: "saving", source: "finish" };
+    const saved = tourReducer(saving, { type: "finish-saved" }, count);
+    assert.deepEqual(saved, { index: count - 1, status: "saved", source: "finish" });
+    assert.deepEqual(tourReducer(saved, { type: "back" }, count), saved);
+  });
+
+  it("moving on after a failure clears the alert", () => {
+    const failed: TourState = { index: 1, status: "failed", source: "leave" };
+    assert.deepEqual(tourReducer(failed, { type: "back" }, count), { index: 0, status: "idle", source: null });
+  });
+
+  it("returns a new object and never changes the one it was given", () => {
+    const frozen = Object.freeze({ ...start });
+    const next = tourReducer(frozen, { type: "next" }, count);
+    assert.notEqual(next, frozen);
+    assert.equal(frozen.index, 0);
+  });
+});
+
+describe("createTourFinisher", () => {
+  function deferred() {
+    let resolve: (value: boolean) => void = () => {};
+    const promise = new Promise<boolean>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  it("saves once even when tapped twice before the first save answers", async () => {
+    const pending = deferred();
+    const events: string[] = [];
+    let saves = 0;
+    const finish = createTourFinisher({
+      save: () => {
+        saves += 1;
+        return pending.promise;
+      },
+      onSaving: () => events.push("saving"),
+      onFailed: () => events.push("failed"),
+      onSaved: () => events.push("saved"),
+    });
+
+    const first = finish();
+    const second = finish();
+    pending.resolve(true);
+    await Promise.all([first, second]);
+
+    assert.equal(saves, 1);
+    assert.deepEqual(events, ["saving", "saved"]);
+  });
+
+  it("reports a failure and does not leave the tour", async () => {
+    const events: string[] = [];
+    const finish = createTourFinisher({
+      save: async () => false,
+      onSaving: () => events.push("saving"),
+      onFailed: () => events.push("failed"),
+      onSaved: () => events.push("saved"),
+    });
+
+    await finish();
+
+    assert.deepEqual(events, ["saving", "failed"]);
+  });
+
+  it("lets the student try again after a failure", async () => {
+    const answers = [false, true];
+    const events: string[] = [];
+    const finish = createTourFinisher({
+      save: async () => answers.shift() ?? false,
+      onSaving: () => events.push("saving"),
+      onFailed: () => events.push("failed"),
+      onSaved: () => events.push("saved"),
+    });
+
+    await finish();
+    await finish();
+
+    assert.deepEqual(events, ["saving", "failed", "saving", "saved"]);
+  });
+
+  it("treats a save that throws as a failure", async () => {
+    const events: string[] = [];
+    const finish = createTourFinisher({
+      save: async () => {
+        throw new Error("boom");
+      },
+      onSaving: () => events.push("saving"),
+      onFailed: () => events.push("failed"),
+      onSaved: () => events.push("saved"),
+    });
+
+    await finish();
+
+    assert.deepEqual(events, ["saving", "failed"]);
+  });
+});
+
+describe("where the tour ends", () => {
+  it("records the orientation path and goes to orientation", () => {
+    assert.equal(TOUR_COMPLETION_PATH, "orientation");
+    assert.equal(TOUR_DESTINATION, "/orientation");
+    assert.equal(TOUR_STOPS[0].route, TOUR_DESTINATION);
   });
 });
 
@@ -309,330 +679,12 @@ describe("postWelcomeCompletion", () => {
       Promise.resolve(new Response(JSON.stringify({ error: "nope" }), { status: 500 })),
     );
 
-    assert.equal(await postWelcomeCompletion("dashboard", fetchFn), false);
+    assert.equal(await postWelcomeCompletion("orientation", fetchFn), false);
   });
 
   it("returns false (never throws) when fetch rejects outright", async () => {
     const fetchFn = fetchStub(() => Promise.reject(new Error("network down")));
 
-    assert.equal(await postWelcomeCompletion("chat", fetchFn), false);
+    assert.equal(await postWelcomeCompletion("orientation", fetchFn), false);
   });
-});
-
-describe("PathChoiceCard", () => {
-  const choice = WELCOME_PATH_CHOICES[2]; // the dashboard door
-
-  it("renders a real link, so the destination stays visible and middle-clickable", () => {
-    const html = renderToString(
-      <PathChoiceCard choice={choice} saving={false} hasError={false} onChoose={() => {}} />,
-    );
-
-    assert.match(html, /href="\/dashboard"/);
-    assert.ok(html.includes(choice.title));
-    assert.ok(!/role="alert"/.test(html));
-  });
-
-  it("shows a plain-language retry notice when the completion failed to save", () => {
-    const html = renderToString(
-      <PathChoiceCard choice={choice} saving={false} hasError onChoose={() => {}} />,
-    );
-
-    assert.match(html, /role="alert"/);
-    assert.ok(
-      /didn.{0,6}t save/i.test(html) && /try again/i.test(html),
-      `expected a plain-language retry notice, got: ${html}`,
-    );
-  });
-
-  it("marks an in-flight choice busy instead of looking inert", () => {
-    const html = renderToString(
-      <PathChoiceCard choice={choice} saving hasError={false} onChoose={() => {}} />,
-    );
-
-    assert.match(html, /aria-busy="true"/);
-  });
-
-  it("renders a Recommended chip for the recommended door, separate from the title", () => {
-    const recommended = WELCOME_PATH_CHOICES[0]; // the chat door
-    assert.equal(recommended.recommended, true);
-
-    const html = renderToString(
-      <PathChoiceCard choice={recommended} saving={false} hasError={false} onChoose={() => {}} />,
-    );
-
-    assert.ok(html.includes("Recommended"), "expected a visible Recommended chip");
-    assert.ok(!/Discover My Career Path[^<]*Recommended/.test(html), "title text should not include the word");
-  });
-
-  it("renders no Recommended chip for a non-recommended door", () => {
-    const html = renderToString(
-      <PathChoiceCard choice={choice} saving={false} hasError={false} onChoose={() => {}} />,
-    );
-
-    assert.ok(!html.includes("Recommended"));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 5. Score card: honest count framing, not a borrowed "readiness" score
-// ---------------------------------------------------------------------------
-
-describe("ScoreCard", () => {
-  it("shows the real completed/total counts, never the word 'readiness'", () => {
-    const html = renderToString(<ScoreCard completedCount={6} totalCount={24} percent={25} />);
-
-    assert.ok(html.includes("6"));
-    assert.ok(html.includes("24"));
-    assert.ok(html.includes("orientation items"));
-    assert.doesNotMatch(html, /readiness/i);
-  });
-
-  it("matches the percent the caller passes for the progress bar width", () => {
-    const html = renderToString(<ScoreCard completedCount={6} totalCount={24} percent={25} />);
-
-    assert.match(html, /width:\s*25%/);
-  });
-
-  it("falls back to count-free praise when the real total is unavailable", () => {
-    const html = renderToString(<ScoreCard completedCount={0} totalCount={0} percent={null} />);
-
-    assert.ok(html.includes("off to a great start"));
-    assert.ok(!html.includes("orientation items"));
-  });
-
-  it("agrees with computeOrientationCompletionPercent's own null case", () => {
-    const percent = computeOrientationCompletionPercent(0, 0, 1);
-    assert.equal(percent, null);
-    const html = renderToString(<ScoreCard completedCount={1} totalCount={0} percent={percent} />);
-    assert.ok(html.includes("off to a great start"));
-  });
-
-  // The card itself carries no button: QuickWinsNav renders the way forward
-  // unconditionally right below it (see its own suite), so a Continue here
-  // would stack two of them. What this card owes assistive tech is the meaning
-  // of its progress bar, which was a bare styled div.
-  it("exposes the progress bar to assistive tech in real item counts", () => {
-    const html = renderToString(
-      <ScoreCard completedCount={6} totalCount={24} percent={25} />,
-    );
-
-    assert.match(html, /role="progressbar"/);
-    assert.match(html, /aria-valuenow="6"/);
-    assert.match(html, /aria-valuemin="0"/);
-    assert.match(html, /aria-valuemax="24"/);
-  });
-
-  it("announces no progress bar when there is no real total to measure", () => {
-    const html = renderToString(<ScoreCard completedCount={0} totalCount={0} percent={null} />);
-
-    assert.ok(!/role="progressbar"/.test(html), "no bar without a real total");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Step 2's navigation must never move under the student's finger
-//
-// Completing the LAST quick win posts to /api/orientation, and the student
-// reaches for "Skip for now" while that round trip is in flight. The save
-// resolving used to unmount both navigation buttons mid-reach — Playwright
-// caught it as "element is not stable" then "element was detached from the
-// DOM". This audience (adult learners, mobile, 44x44px touch targets) is the
-// least well served by a control that vanishes, so the contract is: the
-// navigation stays on screen the whole time, stays actionable, and keeps the
-// same footprint when its label flips.
-// ---------------------------------------------------------------------------
-
-describe("QuickWinsNav", () => {
-  it("keeps both navigation buttons on screen while a quick-win save is in flight", () => {
-    const html = renderToString(
-      <QuickWinsNav hasQuickWins allWinsDone={false} onAdvance={() => {}} onBack={() => {}} />,
-    );
-
-    assert.match(html, /Skip for now/, "the skip escape hatch must stay on screen");
-    assert.match(html, /← Back/, "the back escape hatch must stay on screen");
-  });
-
-  it("keeps an escape hatch on screen once every win is done — the celebration never traps", () => {
-    // showScore no longer gates this block; the same nav renders throughout.
-    const html = renderToString(
-      <QuickWinsNav hasQuickWins allWinsDone onAdvance={() => {}} onBack={() => {}} />,
-    );
-
-    assert.match(html, /Continue/, "the celebration must still offer a way forward");
-    assert.match(html, /← Back/, "and a way back");
-  });
-
-  it("never disables the navigation — a stalled save must not leave the step with no way out", () => {
-    // postQuickWinCompletion has no timeout, so a hung POST holds `saving`
-    // forever. Disabling the navigation for the duration would trap the
-    // student on a bad connection, which is worse than the bug being fixed.
-    for (const allWinsDone of [true, false]) {
-      const html = renderToString(
-        <QuickWinsNav hasQuickWins allWinsDone={allWinsDone} onAdvance={() => {}} onBack={() => {}} />,
-      );
-
-      assert.ok(!/disabled/.test(html), `navigation must stay actionable, got: ${html}`);
-    }
-  });
-
-  it("gives every variant the same 44px minimum box, so nothing shifts when the label flips", () => {
-    // Skip and Continue render into the same slot; a height change between
-    // them shifts "← Back" underneath at the exact moment the save resolves —
-    // the same moving-target hazard in a different costume.
-    const skip = renderToString(
-      <QuickWinsNav hasQuickWins allWinsDone={false} onAdvance={() => {}} onBack={() => {}} />,
-    );
-    const cont = renderToString(
-      <QuickWinsNav hasQuickWins allWinsDone onAdvance={() => {}} onBack={() => {}} />,
-    );
-
-    assert.equal(
-      (skip.match(/min-h-11/g) ?? []).length,
-      2,
-      `skip variant and back must both carry the 44px floor, got: ${skip}`,
-    );
-    assert.equal(
-      (cont.match(/min-h-11/g) ?? []).length,
-      2,
-      `continue variant and back must both carry the 44px floor, got: ${cont}`,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The auto-advance timer must never override a student's own choice
-//
-// Keeping the navigation on screen through the celebration gives the student
-// a control they can actually press — which means the pending 2s timer would
-// otherwise drag them back out of wherever they went. An escape hatch you get
-// pulled out of is not an escape hatch.
-// ---------------------------------------------------------------------------
-
-describe("SCORE_ADVANCE_DELAY_MS", () => {
-  // Owner call, 2026-08-20. The score card is the student's only confirmation
-  // that their first quick-win saved, and at this program's grade-5 reading
-  // level two seconds did not cover one sentence plus a count — the
-  // celebration was gone before it was read. A floor, not an equality: raising
-  // it later is fine, quietly trimming it back to "feels snappier" is not.
-  const READING_FLOOR_MS = 8000;
-
-  it("holds the card long enough to read it", () => {
-    assert.ok(
-      SCORE_ADVANCE_DELAY_MS >= READING_FLOOR_MS,
-      `the score card must hold at least ${READING_FLOOR_MS}ms, got ${SCORE_ADVANCE_DELAY_MS}`,
-    );
-  });
-
-  it("still ends — an advance that never fires strands the student on step 2", () => {
-    assert.ok(Number.isFinite(SCORE_ADVANCE_DELAY_MS) && SCORE_ADVANCE_DELAY_MS > 0);
-  });
-});
-
-describe("createAutoAdvance", () => {
-  function fakeClock() {
-    const scheduled = new Map<number, () => void>();
-    let nextHandle = 1;
-    return {
-      schedule: (callback: () => void) => {
-        const handle = nextHandle++;
-        scheduled.set(handle, callback);
-        return handle as unknown as ReturnType<typeof setTimeout>;
-      },
-      cancel: (handle: ReturnType<typeof setTimeout>) => {
-        scheduled.delete(handle as unknown as number);
-      },
-      /** Fire everything still scheduled, as the real clock eventually would. */
-      tick: () => {
-        for (const callback of [...scheduled.values()]) callback();
-      },
-      pending: () => scheduled.size,
-    };
-  }
-
-  it("fires the advance when the student leaves the celebration alone", () => {
-    const clock = fakeClock();
-    const timer = createAutoAdvance(clock.schedule, clock.cancel);
-    let advanced = 0;
-
-    timer.start(() => advanced++, 2000);
-    clock.tick();
-
-    assert.equal(advanced, 1);
-  });
-
-  it("never fires after a cancel — a manual choice wins over the pending timer", () => {
-    const clock = fakeClock();
-    const timer = createAutoAdvance(clock.schedule, clock.cancel);
-    let advanced = 0;
-
-    timer.start(() => advanced++, 2000);
-    timer.cancel();
-    clock.tick();
-
-    assert.equal(advanced, 0, "the student navigated; the timer must not drag them elsewhere");
-    assert.equal(clock.pending(), 0);
-  });
-
-  it("tolerates a cancel with nothing scheduled, and a double cancel", () => {
-    const clock = fakeClock();
-    const timer = createAutoAdvance(clock.schedule, clock.cancel);
-
-    assert.doesNotThrow(() => timer.cancel());
-    timer.start(() => {}, 2000);
-    timer.cancel();
-    assert.doesNotThrow(() => timer.cancel());
-  });
-
-  it("routes every navigation button through goToStep, the one place that cancels", () => {
-    // A nav button wired straight to setStep skips the cancel, and the timer
-    // resurfaces steps later: skip mid-save, land on the path chooser, tap
-    // back, get pushed forward again. Reading the source is how that stays
-    // impossible to reintroduce — mirroring useAnchorTabSwitch.test.ts, which
-    // pins its invariant the same way.
-    const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "WelcomeFlow.tsx"),
-      "utf8",
-    );
-
-    const directNavHandlers = source.match(/onClick=\{\(\) => setStep\(/g) ?? [];
-    assert.equal(
-      directNavHandlers.length,
-      0,
-      `${directNavHandlers.length} navigation button(s) call setStep directly and so never cancel the pending auto-advance — route them through goToStep`,
-    );
-    assert.ok(/onClick=\{\(\) => goToStep\(/.test(source), "the flow should still navigate");
-  });
-});
-
-describe("ScoreSlot", () => {
-  const card = { completedCount: 4, totalCount: 24, percent: 17 };
-
-  it("holds the card's space before it is revealed, so the navigation below never moves", () => {
-    // The card mounts either way; only its visibility changes. Measured in a
-    // browser at 375px, inserting it on reveal pushed "← Back" down 57px and
-    // put "Continue →" on the pixel Back had just vacated — a student
-    // reaching for Back as the save landed hit the opposite action.
-    const hidden = renderToString(<ScoreSlot shown={false} {...card} />);
-    const shown = renderToString(<ScoreSlot shown {...card} />);
-
-    // `invisible` is visibility:hidden, which reserves the box AND stays out
-    // of the accessibility tree — unlike opacity-0, which would announce the
-    // celebration before it is true.
-    assert.match(hidden, /class="invisible"/, "the unrevealed slot must still occupy its box");
-    assert.ok(!/class="invisible"/.test(shown), "the revealed slot must not stay hidden");
-    assert.ok(
-      hidden.includes("finished") && shown.includes("finished"),
-      "the card itself must be mounted in BOTH states — that is what reserves the height",
-    );
-  });
-
-  it("reserves the same box it will fill, so the reveal is a visibility change only", () => {
-    const hidden = renderToString(<ScoreSlot shown={false} {...card} />);
-    const shown = renderToString(<ScoreSlot shown {...card} />);
-
-    // Identical but for the wrapper's visibility class: same card, same
-    // content, therefore the same rendered height.
-    assert.equal(hidden.replace(' class="invisible"', ""), shown);
-  });
-
 });

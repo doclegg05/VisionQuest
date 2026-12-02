@@ -300,36 +300,35 @@ export async function updateEmployer(input: UpdateEmployerInput) {
 
   try {
     // One transaction, because two of these three writes are corrections that
-    // must not be able to land without the change that caused them.
-    const [employer] = await prisma.$transaction([
-      prisma.employer.update({ where: { id }, data, select: EMPLOYER_SELECT }),
+    // must not be able to land without the change that caused them. The
+    // callback form: the array form sent each write through the RLS wrapper
+    // as its own batch, so they never rolled back together (review findings DB2).
+    const employer = await prisma.$transaction(async (tx) => {
+      const updated = await tx.employer.update({ where: { id }, data, select: EMPLOYER_SELECT });
 
       // A rename has to reach the leads. JobLead.employerName is denormalised
       // so the student path never touches this table; a stale copy would show
       // a student the employer's old name and nothing would ever correct it.
-      ...(rest.name !== undefined
-        ? [
-            prisma.jobLead.updateMany({
-              where: { employerId: id },
-              data: { employerName: rest.name },
-            }),
-          ]
-        : []),
+      if (rest.name !== undefined) {
+        await tx.jobLead.updateMany({
+          where: { employerId: id },
+          data: { employerName: rest.name },
+        });
+      }
 
       // do_not_contact has to reach the leads too, and for a stronger reason:
       // it is the promise the program made to a business. The student query
       // filters on the LEAD's status (it cannot read Employer at all), so
       // without this the employer would be marked do-not-contact while their
       // openings kept being offered to students.
-      ...(rest.status === "do_not_contact"
-        ? [
-            prisma.jobLead.updateMany({
-              where: { employerId: id, status: "open" },
-              data: { status: "paused", pausedReason: DO_NOT_CONTACT_PAUSE_REASON },
-            }),
-          ]
-        : []),
-    ]);
+      if (rest.status === "do_not_contact") {
+        await tx.jobLead.updateMany({
+          where: { employerId: id, status: "open" },
+          data: { status: "paused", pausedReason: DO_NOT_CONTACT_PAUSE_REASON },
+        });
+      }
+      return updated;
+    });
 
     return employer;
   } catch (error: unknown) {

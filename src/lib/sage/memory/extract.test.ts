@@ -18,7 +18,13 @@ const mockLogLlmCall = mock.fn(async () => undefined) as any;
 let transactionMutex: Promise<unknown> = Promise.resolve();
 const mockTransaction = mock.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
   const runAfterPrevious = transactionMutex.catch(() => undefined).then(() =>
-    fn({ $executeRaw: mockExecuteRaw }),
+    fn({
+      // A real transaction offers the same models as the client: the store
+      // writes on it while it holds the subject lock.
+      sageMemory: { findMany: (...args: unknown[]) => mockFindMany(...args), create: (...args: unknown[]) => mockCreate(...args) },
+      $executeRaw: mockExecuteRaw,
+      $queryRaw: mockQueryRaw,
+    }),
   );
   transactionMutex = runAfterPrevious;
   return runAfterPrevious;
@@ -155,9 +161,11 @@ describe("extractAndStoreMemories", () => {
     assert.equal(firstCreate.subjectId, "stu-1");
     assert.equal(firstCreate.sourceType, "conversation");
     assert.equal(firstCreate.sourceId, "conv-1");
-    // one advisory-lock acquisition for the subject, plus one embedding
-    // UPDATE per stored memory (both go through $executeRaw)
-    assert.equal(mockExecuteRaw.mock.callCount(), 3);
+    // one advisory-lock acquisition for the subject, then per stored memory
+    // a SAVEPOINT, the embedding UPDATE and a RELEASE (all $executeRaw). The
+    // savepoint keeps a unique-index race from aborting the lock-holding
+    // transaction, now that the writes run inside it (review findings DB2).
+    assert.equal(mockExecuteRaw.mock.callCount(), 7);
   });
 
   it("logs an estimated token cost for the extraction call so it counts toward the student's quota", async () => {
@@ -272,7 +280,7 @@ describe("extractAndStoreMemories", () => {
       assert.equal(result.stored, 2);
       assert.equal(mockEmbedTexts.mock.callCount(), 0);
       assert.equal(mockCreate.mock.callCount(), 2);
-      assert.equal(mockExecuteRaw.mock.callCount(), 1); // lock only; no vector write
+      assert.equal(mockExecuteRaw.mock.callCount(), 5); // lock, then SAVEPOINT and RELEASE per row; no vector write
     } finally { delete process.env.COHORT_DEMO_LOCAL_ONLY; }
   });
 

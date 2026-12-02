@@ -82,7 +82,7 @@ def main() -> int:
 
             log("uat: log back in")
             page.get_by_label("Student ID").fill(student_id)
-            page.get_by_label("Password").fill(password)
+            page.get_by_label("Password", exact=True).fill(password)
             page.locator("form[aria-label='Sign in'] button[type='submit']").click()
 
             page.wait_for_url(f"{BASE_URL}/chat", wait_until="domcontentloaded")

@@ -19,6 +19,8 @@ const support: DashboardSupport = {
     actionLabel: "View Career Hub",
     actionLink: "/career",
     steps: [],
+    waitingOnInstructor: false,
+    waitingGoalSection: null,
   },
   alertCount: 0,
   appointment: null,
@@ -51,5 +53,42 @@ describe("DashboardClient layout", () => {
     const html = renderToString(<DashboardClient sessionId="s1" initialSupport={{ ...support, fetchedAt: new Date().toISOString() }} />);
     assert.match(html, /checks every 2 minutes while visible/);
     assert.doesNotMatch(html, /every 30 seconds/);
+  });
+});
+
+// FS7: when orientation waits on the instructor, every orientation item the
+// home page lists is one the student already sent, so the list says so
+// instead of presenting them as to-dos. It uses the next step's flag; no new read.
+describe("DashboardClient orientation list", () => {
+  const items = [{ id: "i1", label: "Sign the attendance policy" }, { id: "i2", label: "Tour the classroom" }];
+
+  it("lists the steps as sent to the instructor while orientation waits on them", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const waiting: DashboardSupport = {
+      ...support,
+      nextStep: { ...support.nextStep, currentStepKey: "orientation", waitingOnInstructor: true },
+      orientationItems: items,
+      fetchedAt: new Date().toISOString(),
+    };
+    const html = renderToString(<DashboardClient sessionId="s1" initialSupport={waiting} />);
+    assert.match(html, /<h3[^>]*>Waiting on your instructor<\/h3>/);
+    assert.equal(html.match(/Sent to your instructor/g)?.length, 2);
+    assert.match(html, /href="\/orientation"[^>]*>See what you sent</);
+    assert.doesNotMatch(html, /Next Orientation Items/);
+    assert.doesNotMatch(html, /Continue orientation/);
+  });
+
+  it("keeps the to-do list while the student still has orientation steps", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const todo: DashboardSupport = {
+      ...support,
+      nextStep: { ...support.nextStep, currentStepKey: "orientation", waitingOnInstructor: false },
+      orientationItems: items,
+      fetchedAt: new Date().toISOString(),
+    };
+    const html = renderToString(<DashboardClient sessionId="s1" initialSupport={todo} />);
+    assert.match(html, /Next Orientation Items/);
+    assert.match(html, /Continue orientation/);
+    assert.doesNotMatch(html, /Sent to your instructor/);
   });
 });

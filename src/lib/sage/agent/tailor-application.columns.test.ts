@@ -21,9 +21,7 @@ const resumeCreates: Array<Record<string, unknown>> = [];
 const letterCreates: Array<Record<string, unknown>> = [];
 const versionScans: Array<Record<string, unknown>> = [];
 
-mock.module("@/lib/db", {
-  namedExports: {
-    prisma: {
+const fakeDb = {
       resumeVersion: {
         findFirst: async (args: { where: Record<string, unknown> }) => {
           versionScans.push(args.where);
@@ -42,11 +40,11 @@ mock.module("@/lib/db", {
         },
       },
       // The two creates are one unit: a résumé with no cover letter is not a
-      // tailored application.
-      $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
-    },
-  },
-});
+      // tailored application. The callback gets a `tx` with the same models.
+      $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(fakeDb),
+};
+
+mock.module("@/lib/db", { namedExports: { prisma: fakeDb } });
 
 // A provider that returns a plan quoting only facts the source supplies, so
 // the grounding assertions pass and the columns are what is under test.

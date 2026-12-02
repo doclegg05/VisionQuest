@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { usePathname, useRouter } from "next/navigation";
 import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
-import { getVisibleNavItems, getVisibleSecondaryNavItems } from "@/lib/nav-items";
+import { currentNavHref, isMoreSheetCurrent, moreButtonLabel, navHrefsFor, phoneTabLabel, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
 import {
   Users,
   Buildings,
@@ -23,12 +23,25 @@ import {
   ChartBar,
 } from "@phosphor-icons/react";
 import { ThemeToggle } from "./ThemeToggle";
+import { useLogout, logoutNoticeFor } from "./logout";
+import { LogoutButton, LogoutErrorNotice, SignedInAs } from "./LogoutControls";
+import { MobileTopBar } from "./MobileTopBar";
+import { SidebarScrollCue, useMoreBelow } from "./SidebarScrollCue";
 import BrandLockup from "./BrandLockup";
 import NotificationBell from "./NotificationBell";
 import { SageMiniChat } from "@/components/chat/SageMiniChat";
 
+/**
+ * A phone tab bar tab. Five of them share a 320px screen at any text size, so each sizes to its
+ * content with little padding, and its label stays on one row at a size capped by the screen width
+ * (12px at 320px), not the text size: five raised-size labels cannot fit side by side there
+ * (PR #325). Every tab keeps a 44px minimum width (globals.css, .app-mobile-nav).
+ */
+const PHONE_TAB = "flex flex-col items-center gap-0.5 px-1 py-2.5";
+const PHONE_TAB_LABEL = "whitespace-nowrap text-[length:min(0.75rem,3.75vw)] leading-[1.33] font-medium";
+
 export const STAFF_ITEMS: NavItem[] = [
-  { href: "/teacher", label: "Students & Classes", icon: Users, phase: 1 },
+  { href: "/teacher", label: "Students & Classes", phoneLabel: "Students", icon: Users, phase: 1 },
   { href: "/teacher/classes", label: "Classes", icon: Buildings, phase: 1 },
   { href: "/teacher/library", label: "Library", icon: Books, phase: 1 },
   { href: "/teacher/connect", label: "Connect", icon: Handshake, phase: 1 },
@@ -98,6 +111,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   const [sageMiniOpen, setSageMiniOpen] = useState(false);
   const [sagePendingMessage, setSagePendingMessage] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const sidebarNavRef = useRef<HTMLElement>(null);
 
   // Listen for sage:open events from anywhere in the app
   const handleSageOpen = useCallback((e: Event) => {
@@ -127,36 +141,19 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
   // teacher navigation altogether while NavBar.items.test.tsx went on asserting
   // against the orphaned constant. Rendering from the constants keeps the tested
   // list and the displayed list the same list.
-  const primaryItems =
+  // Sidebar lists, phone bar (Home, Goals, Sage, Learning, More) and More sheet
+  // come from one pure split, pinned by src/lib/nav-layout.test.ts.
+  const layout =
     role === "student"
-      ? getVisibleNavItems(navPhase ?? 3, orientationComplete)
-      : staffPrimaryNavItemsFor(role);
+      ? studentNavLayout(navPhase ?? 3, orientationComplete)
+      : staffNavLayout(staffPrimaryNavItemsFor(role));
+  const { sidebarMain: primaryItems, sidebarLower: secondaryItems, phoneBar: mobileMain, phoneLearning: mobileLearningItem, moreSheet: mobileMore } = layout;
 
-  // Secondary nav items (student only)
-  const secondaryItems =
-    role === "student" ? getVisibleSecondaryNavItems(navPhase ?? 3, orientationComplete) : [];
-
-  // Mobile bottom bar: 5 slots — Home, Goals, Sage (center FAB), Learning, More
-  // "More" sheet contains the rest: Career, Advising, Portfolio, Vision Board, Files, Resources, Settings
-  const allStudentItems = [...getVisibleNavItems(navPhase ?? 3, orientationComplete), ...getVisibleSecondaryNavItems(navPhase ?? 3, orientationComplete)];
-  const mobileMain = role === "student"
-    ? allStudentItems.slice(0, 2) // Home, Goals
-    : primaryItems.slice(0, 2);
-
-  const mobileLearningItem = role === "student"
-    ? allStudentItems.find(i => i.href === "/learning")
-    : primaryItems[2];
-
-  // For student: Career, Advising, Portfolio, Vision Board, Files, Resources (skip Home, Goals, Learning)
-  const mobileMore = role === "student"
-    ? allStudentItems.filter(i => i.href !== "/dashboard" && i.href !== "/goals" && i.href !== "/learning")
-    : primaryItems.slice(3);
-
-  const handleLogout = async () => {
-    await fetch("/api/auth/session", { method: "DELETE" });
-    router.push("/");
-    router.refresh();
-  };
+  const logoutState = useLogout(router, pathname);
+  const loggingOut = logoutState.pending;
+  const handleLogout = (event: ReactMouseEvent<HTMLButtonElement>) => logoutState.logout("page", event.currentTarget);
+  const noticeProps = (place: "page" | "sheet" | "menu") => ({ message: logoutNoticeFor(logoutState.failure, place, pathname), onDismiss: logoutState.dismiss });
+  const sidebarNavHasMore = useMoreBelow(sidebarNavRef, primaryItems.length + secondaryItems.length);
 
   // Click-outside handler for More sheet
   useEffect(() => {
@@ -205,29 +202,40 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
     };
   }, [profileOpen]);
 
-  // Longest-match-wins active detection — prevents `/teacher` from highlighting
-  // when the user is on `/teacher/classes`. The set of candidates is every href
-  // currently visible in the NavBar (primary + secondary + static links).
-  const allNavHrefs = Array.from(
-    new Set<string>([
-      ...primaryItems.map((i) => i.href),
-      ...secondaryItems.map((i) => i.href),
-      ...(settingsHref ? [settingsHref] : []),
-      "/chat",
-      "/teacher/chat",
-      "/admin/chat",
-    ]),
-  );
-  const isActive = (href: string): boolean => {
-    const matches = allNavHrefs.filter(
-      (h) => pathname === h || pathname.startsWith(h + "/"),
+  // Longest-match-wins active detection (currentNavHref) — prevents `/teacher`
+  // from highlighting on `/teacher/classes`. Candidates are every href the
+  // NavBar draws: the layout's lists plus settings and the Sage links.
+  const extraNavHrefs = [...(settingsHref ? [settingsHref] : []), "/chat", "/teacher/chat", "/admin/chat"];
+  const currentHref = currentNavHref(pathname, navHrefsFor(layout, extraNavHrefs));
+  const isActive = (href: string): boolean => currentHref === href;
+
+  // One rule for every role: the phone More button is current when the open page is in its sheet.
+  const isMoreActive = isMoreSheetCurrent(pathname, layout, extraNavHrefs, settingsHref);
+  // A button cannot be aria-current, so its name says which sheet page is open.
+  const moreLabel = moreButtonLabel(pathname, layout, extraNavHrefs, settingsHref);
+  const renderMoreLabel = (idleTone?: string) => {
+    const tone = isMoreActive ? "text-success" : idleTone;
+    return (
+      <>
+        <DotsThreeOutline size={22} weight={isMoreActive ? "fill" : "regular"} className={tone} />
+        <span className={tone ? `${PHONE_TAB_LABEL} ${tone}` : PHONE_TAB_LABEL}>More</span>
+        {isMoreActive && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
+      </>
     );
-    if (matches.length === 0) return false;
-    const longest = matches.reduce((a, b) => (a.length >= b.length ? a : b));
-    return longest === href;
   };
 
-  const isMoreActive = mobileMore.some((item) => isActive(item.href));
+  // Phone bottom-bar tab (Home, Goals, Learning)
+  const renderTab = (item: NavItem) => {
+    const IconComponent = item.icon;
+    const active = isActive(item.href);
+    return (
+      <Link href={item.href} className={PHONE_TAB} aria-current={active ? "page" : undefined}>
+        <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
+        <span className={`${PHONE_TAB_LABEL} ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{phoneTabLabel(item)}</span>
+        {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
+      </Link>
+    );
+  };
 
   // Shared link renderer for sidebar nav items
   const renderSidebarLink = (item: NavItem, small?: boolean) => {
@@ -236,7 +244,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
       <Link
         key={item.href}
         href={item.href}
-        className={`premium-nav-link mb-1 flex min-h-11 items-center gap-3 rounded-2xl px-4 ${small ? "py-2" : "py-3"} text-sm font-medium transition-all ${
+        className={`premium-nav-link mb-1 flex min-h-11 items-center gap-3 rounded-2xl px-4 ${small ? "py-2" : "py-3 [@media(max-height:900px)]:py-2"} text-sm font-medium transition-all ${
           active
             ? "premium-nav-link-active bg-[var(--accent-green)] text-[var(--on-accent)] shadow-[0_18px_36px_rgba(55,181,80,0.25)]"
             : "premium-nav-link-idle text-white/90 hover:text-white"
@@ -245,7 +253,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
       >
         <span
           aria-hidden="true"
-          className={`grid ${small ? "h-8 w-8 rounded-xl" : "h-10 w-10 rounded-2xl"} place-items-center text-base ${
+          className={`grid ${small ? "h-8 w-8 rounded-xl" : "size-10 rounded-2xl [@media(max-height:900px)]:size-8 [@media(max-height:900px)]:rounded-xl"} place-items-center text-base ${
             active ? "bg-white/20 text-white" : "bg-[var(--surface-raised)]/10 text-white"
           }`}
         >
@@ -258,33 +266,8 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
   return (
     <>
-      <div className="app-mobile-topbar fixed left-3 right-3 top-3 z-50 flex items-center gap-3 rounded-3xl border border-[var(--border)] bg-[var(--surface-base)]/95 px-3.5 py-3 shadow-[var(--shadow-card)] backdrop-blur-xl md:hidden">
-        <div className="min-w-0 flex-1">
-          <BrandLockup
-            href={homeHref}
-            size="sm"
-            title="VisionQuest"
-            subtitle="Portal"
-          />
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5 min-[430px]:gap-2">
-          <span className="hidden max-w-[9.75rem] break-words text-right text-sm font-medium leading-4 text-[var(--ink-muted)] min-[430px]:block min-[470px]:max-w-[11rem]">
-            {studentName}
-          </span>
-          <ThemeToggle className="hidden min-[390px]:block" />
-          <div className="text-[var(--ink-strong)]">
-            <NotificationBell />
-          </div>
-          <button
-            onClick={handleLogout}
-            type="button"
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-overlay)] hover:text-[var(--ink-strong)]"
-            aria-label="Log out"
-          >
-            Log out
-          </button>
-        </div>
-      </div>
+      <MobileTopBar homeHref={homeHref} studentName={studentName} loggingOut={loggingOut} onLogout={handleLogout} />
+      <LogoutErrorNotice floating {...noticeProps("page")} />
 
       <nav
         className="app-mobile-nav fixed bottom-0 left-0 right-0 z-50 border-t border-[var(--border)] bg-[var(--surface-base)]/95 backdrop-blur-xl md:hidden"
@@ -294,79 +277,45 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
       >
         <div className="flex items-end justify-around px-2 pt-1.5 pb-2">
           {/* Tab 1: Home */}
-          {mobileMain[0] && (() => {
-            const item = mobileMain[0];
-            const IconComponent = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
-                <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-                <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
-                {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
-              </Link>
-            );
-          })()}
+          {mobileMain[0] && renderTab(mobileMain[0])}
 
           {/* Tab 2: Goals */}
-          {mobileMain[1] && (() => {
-            const item = mobileMain[1];
-            const IconComponent = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
-                <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-                <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
-                {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
-              </Link>
-            );
-          })()}
+          {mobileMain[1] && renderTab(mobileMain[1])}
 
           {/* Tab 3: Sage — elevated center FAB */}
           <Link
             href="/chat"
-            className="flex min-h-11 flex-col items-center gap-0.5 px-3"
+            className="flex min-h-11 flex-col items-center gap-0.5 px-1"
             aria-label="Open Sage chat"
           >
             <div className={`-mt-4 grid h-11 w-11 place-items-center rounded-full bg-[var(--accent-green)] text-[var(--on-accent)] shadow-[0_4px_16px_var(--glow-green)] transition-transform active:scale-95 ${pathname === "/chat" ? "animate-glow-pulse" : ""}`}>
               <ChatCircle size={22} weight="fill" />
             </div>
-            <span className={`text-xs font-medium ${pathname === "/chat" ? "text-success" : "text-[var(--ink-muted)]"}`}>Sage</span>
+            <span className={`${PHONE_TAB_LABEL} ${pathname === "/chat" ? "text-success" : "text-[var(--ink-muted)]"}`}>Sage</span>
           </Link>
 
           {/* Tab 4: Learning */}
-          {mobileLearningItem && (() => {
-            const item = mobileLearningItem;
-            const IconComponent = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
-                <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-                <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
-                {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
-              </Link>
-            );
-          })()}
+          {mobileLearningItem && renderTab(mobileLearningItem)}
 
           {/* Student sheet uses a focus-trapped dialog with automatic focus restoration. */}
           {role === "student" ? <Dialog.Root>
-            <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label="More navigation options"><DotsThreeOutline size={22} /><span className="text-xs font-medium">More</span></button></Dialog.Trigger>
+            <Dialog.Trigger asChild><button type="button" className={PHONE_TAB} aria-label={moreLabel}>{renderMoreLabel("text-[var(--ink-muted)]")}</button></Dialog.Trigger>
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
-              <Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
+              <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
               <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
-              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref}>Settings</Link></Dialog.Close>}<button className="min-h-11 py-2" onClick={handleLogout}>Log out</button><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3">{settingsHref && <Dialog.Close asChild><Link className="inline-flex items-center pointer-coarse:min-h-11 min-h-11 py-2" href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined}>Settings</Link></Dialog.Close>}<LogoutButton pending={loggingOut} onClick={(event) => logoutState.logout("sheet", event.currentTarget)} className="min-h-11 py-2 disabled:cursor-wait disabled:opacity-70" /><Dialog.Close className="secondary-button px-4 py-2">Close menu</Dialog.Close></div>
+              <LogoutErrorNotice {...noticeProps("sheet")} />
             </Dialog.Content></Dialog.Portal>
           </Dialog.Root> : <button
             ref={moreButtonRef}
             onClick={() => setMoreOpen(!moreOpen)}
             type="button"
-            className="flex flex-col items-center gap-0.5 px-3 py-2.5"
+            className={PHONE_TAB}
             aria-expanded={moreOpen}
             aria-haspopup="dialog"
-            aria-label="More navigation options"
+            aria-label={moreLabel}
           >
-            <DotsThreeOutline size={22} weight={isMoreActive ? "fill" : "regular"} className={isMoreActive ? "text-success" : "text-[var(--ink-muted)]"} />
-            <span className={`text-xs font-medium ${isMoreActive ? "text-success" : "text-[var(--ink-muted)]"}`}>More</span>
-            {isMoreActive && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
+            {renderMoreLabel("text-[var(--ink-muted)]")}
           </button>}
         </div>
       </nav>
@@ -385,6 +334,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             className="panel panel-strong fixed bottom-16 left-3 right-3 z-50 rounded-3xl p-4 md:hidden"
           >
             <h2 id="more-nav-title" className="sr-only">Navigation Menu</h2>
+            <SignedInAs name={studentName} className="mb-3 px-1" />
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
               {mobileMore.map((item) => (
                 <Link
@@ -430,37 +380,56 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
         role="navigation"
         aria-label="Main navigation"
       >
-        <div className="border-b border-white/10 p-6">
-          <BrandLockup
-            href={homeHref}
-            size="md"
-            title="VisionQuest"
-            subtitle="SPOKES Program Portal"
-            theme="dark"
-          />
-          <p className="mt-4 text-sm leading-6 text-white/90">
-            A guided path from big vision to daily wins.
-          </p>
+        {/*
+          Header and footer keep their height; the nav between them is the one scroll area
+          (min-h-0 lets it shrink below its content). On a page 900px tall or less the header
+          drops the tagline and uses the small lockup, the large rows go to 48px, and the
+          footer name keeps to two lines (the profile menu shows it whole). The browser spec
+          e2e/nav-shell-fit.spec.ts checks a teacher sees Sage on load at 650, 700 and 800px
+          tall. Longer lists (admin, student) scroll, with a cue while more is below.
+        */}
+        <div className="shrink-0 border-b border-white/10 p-6 [@media(max-height:900px)]:px-5 [@media(max-height:900px)]:py-4">
+          <div className="[@media(max-height:900px)]:hidden">
+            <BrandLockup
+              href={homeHref}
+              size="md"
+              title="VisionQuest"
+              subtitle="SPOKES Program Portal"
+              theme="dark"
+            />
+            <p className="mt-4 text-sm leading-6 text-white/90">
+              A guided path from big vision to daily wins.
+            </p>
+          </div>
+          <div className="hidden [@media(max-height:900px)]:block">
+            <BrandLockup href={homeHref} size="sm" title="VisionQuest" subtitle="SPOKES Program Portal" theme="dark" />
+          </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-4">
-          {/* Primary nav items */}
-          {primaryItems.map((item) => renderSidebarLink(item))}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <nav
+            ref={sidebarNavRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 [@media(max-height:900px)]:py-3"
+          >
+            {/* Primary nav items */}
+            {primaryItems.map((item) => renderSidebarLink(item))}
 
-          {/* Secondary nav items (student only) with visual separator */}
-          {secondaryItems.length > 0 && (
-            <>
-              <div className="my-3 border-t border-white/10" />
-              {secondaryItems.map((item) => renderSidebarLink(item, true))}
-            </>
-          )}
-        </nav>
+            {/* Secondary nav items (student only) with visual separator */}
+            {secondaryItems.length > 0 && (
+              <>
+                <div className="my-3 border-t border-white/25" />
+                {secondaryItems.map((item) => renderSidebarLink(item, true))}
+              </>
+            )}
+          </nav>
+          <SidebarScrollCue show={sidebarNavHasMore} />
+        </div>
 
-        <div className="relative border-t border-white/10 p-4">
-          {role === "student" && <div className="mb-3 flex flex-wrap items-center gap-4">{settingsHref && <Link href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined} className="flex min-h-11 items-center gap-2 text-sm"><Gear size={18} />Settings</Link>}<button onClick={handleLogout} className="flex min-h-11 items-center gap-2 text-sm"><SignOut size={18} />Log out</button></div>}
+        <div className="relative shrink-0 border-t border-white/10 p-4 [@media(max-height:900px)]:py-3">
+          {role === "student" && <div className="mb-3 flex flex-wrap items-center gap-4">{settingsHref && <Link href={settingsHref} aria-current={isActive(settingsHref) ? "page" : undefined} className="flex min-h-11 items-center gap-2 text-sm"><Gear size={18} />Settings</Link>}<button onClick={handleLogout} disabled={loggingOut} className="flex min-h-11 items-center gap-2 text-sm disabled:cursor-wait disabled:opacity-70"><SignOut size={18} />{loggingOut ? "Logging out…" : "Log out"}</button></div>}
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <p className="break-words text-sm font-semibold leading-5">{studentName}</p>
+              <p className="break-words text-sm font-semibold leading-5 [@media(max-height:900px)]:line-clamp-2">{studentName}</p>
               <p className="text-xs uppercase tracking-[0.18em] text-white/75">{role}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -504,18 +473,15 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
                 <ThemeToggle />
                 <span className="text-sm text-white/75">Theme</span>
               </div>
-              <button
-                onClick={() => {
-                  setProfileOpen(false);
-                  handleLogout();
-                }}
-                type="button"
-                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-white/90 transition-colors hover:bg-[var(--surface-raised)]/10 hover:text-white"
+              {/* The menu stays open while the request runs, so "Logging out…" and any failure show here. */}
+              <LogoutButton
+                pending={loggingOut}
+                onClick={(event) => logoutState.logout("menu", event.currentTarget)}
                 role="menuitem"
-              >
-                <SignOut size={16} weight="regular" />
-                Log out
-              </button>
+                icon={<SignOut size={16} weight="regular" />}
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-white/90 transition-colors hover:bg-[var(--surface-raised)]/10 hover:text-white disabled:cursor-wait disabled:opacity-70"
+              />
+              <LogoutErrorNotice {...noticeProps("menu")} />
             </div>
           )}
         </div>

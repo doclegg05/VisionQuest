@@ -255,9 +255,23 @@ export function formatCronHealthReport({ evaluation, backgroundJobs, connection,
  * The one database object the check reads (MON2). It runs with its owner's
  * rights and returns only the summary below, so the check can hold a key for
  * a role whose only grant is EXECUTE on it. Defined in
- * prisma/migrations/20261201120000_cron_health_monitor_role.
+ * prisma/migrations/20261201120000_cron_health_monitor_role, replaced by
+ * 20261201180000_cron_health_function_hardening.
  */
 export const HEALTH_SUMMARY_FUNCTION = "monitoring.cron_health()";
+
+/**
+ * pg_cron cannot be read, so no job can be judged: the check did not run
+ * (exit 2), as before MON2. Reporting twelve missing jobs instead would read
+ * as twelve broken jobs.
+ */
+export class CronUnavailableError extends Error {
+  /** @param {string} reason the function's fixed reason text */
+  constructor(reason) {
+    super(`pg_cron is not readable: ${reason}`);
+    this.name = "CronUnavailableError";
+  }
+}
 
 const SUMMARY_SECTIONS = new Set(["cron_job", "cron_unavailable", "http", "http_unavailable", "queue"]);
 
@@ -271,7 +285,8 @@ function toCount(value) {
  * queue summary. Each row carries a `section`: cron_job (one per job),
  * cron_unavailable, http (one per outcome), http_unavailable, queue (one per
  * status). A section it does not know is refused, so a function that starts
- * returning something new cannot slip into the report unread.
+ * returning something new cannot slip into the report unread. A
+ * cron_unavailable row throws CronUnavailableError.
  *
  * @param {ReadonlyArray<Record<string, any>>} rows
  * @returns {{ jobs: Array<{ jobname: string, schedule: string, active: boolean }>, latestRuns: Array<{ jobname: string, status: string, start_time: Date | string | null, return_message: string | null }>, httpResponses: HttpResponsesInput, backgroundJobs: { countsByStatus: Array<{ status: string, count: number }>, oldestPendingCreatedAt: Date | string | null } }}
@@ -280,6 +295,8 @@ export function fromHealthSummaryRows(rows) {
   const unknown = rows.find((row) => !SUMMARY_SECTIONS.has(row.section));
   if (unknown) throw new Error(`monitoring.cron_health() returned an unknown section: ${String(unknown.section).slice(0, 32)}`);
   const of = (section) => rows.filter((row) => row.section === section);
+  const cronGone = of("cron_unavailable")[0];
+  if (cronGone) throw new CronUnavailableError(String(cronGone.name));
 
   const jobRows = of("cron_job");
   const jobs = jobRows.map((row) => ({ jobname: row.name, schedule: row.schedule, active: row.active === true }));
@@ -319,32 +336,36 @@ export async function fetchHealthSummary(client) {
   return { evaluation: evaluateCronHealth(input), backgroundJobs, role: roleRows[0]?.role ?? "(unknown)" };
 }
 
-/** Every piece of the connection string a message could echo back. */
+/** Every piece of the connection string a message could echo back, longest first. */
 function connectionParts(url) {
   try {
     const parsed = new URL(url);
-    return [
-      parsed.hostname,
-      parsed.port,
-      decodeURIComponent(parsed.username),
-      decodeURIComponent(parsed.password),
-      parsed.pathname.replace(/^\//, ""),
-    ].filter((part) => part.length > 0);
+    const user = decodeURIComponent(parsed.username);
+    const ref = user.includes(".") ? user.slice(user.lastIndexOf(".") + 1) : "";
+    return [parsed.hostname, parsed.port, user, ref, decodeURIComponent(parsed.password), parsed.password, parsed.pathname.replace(/^\//, "")]
+      .filter((part) => part.length > 0)
+      .sort((a, b) => b.length - a.length);
   } catch {
     return [];
   }
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const WITHHELD = "(withheld)";
+/** Hosts and addresses a message can carry even when they are not in the URL. */
+const ADDRESS_PATTERNS = Object.freeze([
+  /[\w.-]*\.supabase\.com?\b/gi,
+  /\b\d{1,3}(?:\.\d{1,3}){3}\b/g,
+  /[0-9a-f]*:[0-9a-f:]*::[0-9a-f:]*|[0-9a-f]*::[0-9a-f:]*|\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b/gi,
+]);
 
 /**
  * One line from a query or connection error with no host, port, user,
- * password or database name in it: the Postgres message when there is one,
- * otherwise the first line after Prisma's "Invalid ... invocation" banner.
- * Backtick-quoted `host:port` pairs (Prisma's connection errors) are removed
- * whatever they name.
+ * project ref, password, database name or IP address in it: the Postgres
+ * message when there is one, otherwise the first line after Prisma's
+ * "Invalid ... invocation" banner. Known parts are removed by plain string
+ * replacement, so a password that starts or ends with punctuation goes too;
+ * any *.supabase.co(m) host and any IPv4 or IPv6 address are removed whatever
+ * they name. Actions logs on this repository are public.
  *
  * @param {unknown} error
  * @param {string} url the connection string, so its parts can be removed
@@ -357,8 +378,6 @@ export function describeCheckError(error, url) {
     .map((line) => line.trim())
     .find((line) => line && !/^Invalid `prisma/.test(line));
   const line = (pgMessage ?? firstLine ?? "unknown error").replace(/\s*(at|in database)\s+[`"][^`"]*[`"]/g, "");
-  return connectionParts(url).reduce(
-    (text, part) => text.replace(new RegExp(`\\b${escapeRegExp(part)}\\b`, "g"), "(withheld)"),
-    line
-  );
+  const withoutAddresses = ADDRESS_PATTERNS.reduce((text, pattern) => text.replace(pattern, WITHHELD), line);
+  return connectionParts(url).reduce((text, part) => text.split(part).join(WITHHELD), withoutAddresses);
 }

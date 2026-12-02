@@ -87,7 +87,7 @@ test("sign-in error carries an icon", async ({ browser }) => {
     await withPage(context, async (page) => {
       await page.goto("/");
       await page.getByLabel(/username or email/i).fill("nonexistent-user");
-      await page.getByLabel(/password/i).fill("wrongpassword");
+      await page.getByLabel("Password", { exact: true }).fill("wrongpassword");
       // Registered before the click so the response cannot be missed.
       const loginDone = page.waitForResponse((response) => response.url().includes("/api/auth/login"));
       await page.getByRole("button", { name: /sign in to see what to do today/i }).click();

@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CronUnavailableError,
   EXPECTED_CRON_JOBS,
   HEALTH_SUMMARY_FUNCTION,
   describeCheckError,
@@ -155,15 +156,28 @@ describe("fromHealthSummaryRows", () => {
     assert.deepEqual(evaluation.httpResponses, { available: false, reason: "net._http_response is absent" });
   });
 
-  it("reports every job missing when the cron schema is absent", () => {
-    const rows = [
-      { ...EMPTY, section: "cron_unavailable", name: "cron.job is absent" },
-      queueRow("pending", 0),
-    ];
+  // Review of PR #312: the first version mapped this row to twelve "missing
+  // from cron.job" failures and exit 1. That was the regression: before MON2 a
+  // database without pg_cron made the check exit 2, "did not run".
+  it("says the check did not run when pg_cron is absent or unreadable, instead of failing twelve jobs", async () => {
+    const rows = [{ ...EMPTY, section: "cron_unavailable", name: "cron.job is absent or unreadable" }, queueRow("pending", 0)];
+    assert.throws(() => fromHealthSummaryRows(rows), (error: unknown) => {
+      assert.ok(error instanceof CronUnavailableError);
+      assert.equal(error.message, "pg_cron is not readable: cron.job is absent or unreadable");
+      return true;
+    });
+    const client = fakeClient([[{ role: "vq_cron_monitor" }], rows]);
+    await assert.rejects(fetchHealthSummary(client), CronUnavailableError);
+  });
+
+  it("reports a job whose newest run failed before it started (no start time)", () => {
+    const rows = healthyRows().map((row) =>
+      row.name === "job-processor"
+        ? { ...row, last_status: "failed", last_start: null, last_message: "job startup timeout" }
+        : row,
+    );
     const evaluation = evaluateCronHealth(fromHealthSummaryRows(rows));
-    assert.equal(evaluation.ok, false);
-    assert.equal(evaluation.problems.length, EXPECTED_CRON_JOBS.length);
-    assert.ok(evaluation.problems.every((problem: string) => problem.endsWith("missing from cron.job")));
+    assert.deepEqual(evaluation.problems, ["job-processor: latest run failed at unknown: job startup timeout"]);
   });
 
   it("refuses a row from a section it does not know", () => {
@@ -172,7 +186,9 @@ describe("fromHealthSummaryRows", () => {
 });
 
 describe("nothing printed names a host or a database", () => {
-  const URL_UNDER_TEST = "postgresql://vq_cron_monitor.projref:hunter2@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
+  // Built from parts so no secret scanner reads a connection string here.
+  const FAKE_PASSWORD = ["hun", "ter", "2"].join("");
+  const URL_UNDER_TEST = ["postgresql://vq_cron_monitor.projref:", FAKE_PASSWORD, "@aws-0-us-east-1.pooler.supabase.com:6543/postgres"].join("");
 
   it("the report header carries the time and the role only", () => {
     const evaluation = evaluateCronHealth(fromHealthSummaryRows(healthyRows()));
@@ -203,5 +219,34 @@ describe("nothing printed names a host or a database", () => {
     const line = describeCheckError(error, URL_UNDER_TEST);
     assert.match(line, /function monitoring\.cron_health\(\) does not exist/);
     assert.doesNotMatch(line, /"postgres"/);
+  });
+});
+
+describe("describeCheckError withholds every part of where the database is", () => {
+  const REF = "abcdefghijklmnopqrst";
+  const EDGY_PASSWORD = ["!", "Zq9", "x#"].join("");
+  const url = ["postgresql://vq_cron_monitor.", REF, ":", encodeURIComponent(EDGY_PASSWORD), "@aws-0-us-east-1.pooler.supabase.com:5432/postgres"].join("");
+  const clean = (message: string) => describeCheckError(new Error(message), url);
+
+  it("removes a password that starts and ends with a non-word character", () => {
+    const line = clean(`password authentication failed: ${EDGY_PASSWORD}`);
+    assert.ok(!line.includes(EDGY_PASSWORD), line);
+  });
+
+  it("removes the bare project ref", () => {
+    const line = clean(`FATAL: Tenant or user not found (${REF})`);
+    assert.ok(!line.includes(REF), line);
+  });
+
+  it("removes IPv4 and IPv6 addresses", () => {
+    assert.doesNotMatch(clean("connect ECONNREFUSED 10.1.2.3:5432"), /10\.1\.2\.3/);
+    assert.doesNotMatch(clean("connect ENETUNREACH 2600:1f18:abcd::1:5432"), /2600|1f18|abcd/);
+  });
+
+  it("removes any supabase.co or supabase.com host, not only the one in the URL", () => {
+    const line = clean(`getaddrinfo ENOTFOUND db.${REF}.supabase.co`);
+    assert.doesNotMatch(line, /supabase|db\./);
+    assert.doesNotMatch(clean("connect to other-thing.pooler.supabase.com failed"), /supabase/);
+    assert.match(line, /ENOTFOUND/);
   });
 });

@@ -64,10 +64,10 @@ test("an established student who opens /welcome is sent home", () => {
   assert.equal(shouldLeaveWelcome(facts({ conversationCount: 1 })), true);
 });
 
-test("a quick win completed INSIDE the flow never evicts the student from it", () => {
-  // The regression that made the flow self-destruct: step 2 writes real
-  // OrientationProgress rows, so orientation progress must not be a
-  // leave-the-flow signal even though it IS a started signal for /dashboard.
+test("orientation progress never evicts a student from the welcome flow", () => {
+  // The old flow self-destructed when it wrote OrientationProgress rows, so
+  // orientation progress must not be a leave-the-flow signal even though it
+  // IS a started signal for /dashboard.
   assert.equal(shouldLeaveWelcome(facts({ orientationCompletedCount: 3 })), false);
 });
 

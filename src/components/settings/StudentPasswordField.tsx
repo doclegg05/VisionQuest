@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
 import {
   MIN_PASSWORD_LENGTH,
   STUDENT_PASSWORD_HINT,
@@ -17,7 +17,8 @@ import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
  * when it is too short. Every password can be looked at with the Show button,
  * which says Hide while it is on.
  * It is a password input, so a browser can offer to save it; only Show turns
- * it into text.
+ * it into text. Sending the form hides a current password again, so one shown
+ * before a failed sign-in does not stay on a shared screen.
  */
 
 /** How many characters the server will count: it trims first, as sign-in does. */
@@ -196,9 +197,45 @@ export function StudentPasswordFieldView(props: StudentPasswordFieldViewProps) {
   );
 }
 
+/** The part of an input this needs: the form that owns it, if any. */
+export interface FormOwnedInput {
+  form: EventTarget | null;
+}
+
+/**
+ * Calls `hide` whenever the form that owns `input` is sent, and returns the
+ * function that stops listening. It only listens: it does not cancel the
+ * submit, and it runs even when the form's handler calls preventDefault.
+ * A field with no input yet, or no form, gets a no-op.
+ */
+export function hideOnFormSubmit(input: FormOwnedInput | null, hide: () => void): () => void {
+  const form = input?.form;
+  if (!form) return () => undefined;
+  const onSubmit = () => hide();
+  form.addEventListener("submit", onSubmit);
+  return () => form.removeEventListener("submit", onSubmit);
+}
+
+/**
+ * Whether sending the form hides this field again. Only a password the person
+ * already has: a new one stays as it was, because the form's own check can
+ * fail and the person needs to see what they typed next to the error.
+ */
+export function hidesOnSubmit(autoComplete: StudentPasswordFieldProps["autoComplete"]): boolean {
+  return autoComplete === "current-password";
+}
+
 export function StudentPasswordField(props: StudentPasswordFieldProps) {
+  const { id, autoComplete } = props;
   const [revealed, setRevealed] = useState(false);
   const [touched, setTouched] = useState(false);
+
+  // Found by its id after mount, so the inputRef a form passes in stays its own.
+  useEffect(() => {
+    if (!hidesOnSubmit(autoComplete)) return undefined;
+    const input = document.getElementById(id);
+    return hideOnFormSubmit(input instanceof HTMLInputElement ? input : null, () => setRevealed(false));
+  }, [id, autoComplete]);
 
   return (
     <StudentPasswordFieldView

@@ -55,6 +55,9 @@ export const SMS_DAILY_CAP = 2;
  *                  (src/lib/nudges/sms-policy.ts)
  *   nudgeRun (2) — deployment-wide, held for one sweep of the hourly runner
  *                  (src/lib/nudges/schedule.ts)
+ *   alertSync (3) — per student, held for one alert sync's write transaction
+ *                  (src/lib/advising-sync.ts). Not a nudge lock; it lives here
+ *                  so every two-key class is numbered in one place.
  *
  * Both are TRANSACTION-scoped (`pg_advisory_xact_lock` /
  * `pg_try_advisory_xact_lock`). A session-scoped lock is bound to whichever
@@ -66,6 +69,7 @@ export const SMS_DAILY_CAP = 2;
 export const ADVISORY_LOCK_CLASS = {
   smsSend: 1,
   nudgeRun: 2,
+  alertSync: 3,
 } as const;
 
 /**

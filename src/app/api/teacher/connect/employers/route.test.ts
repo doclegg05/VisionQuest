@@ -30,11 +30,22 @@ const mockFindMany = mock.fn(async () => [
 ]) as any;
 const mockLeadUpdateMany = mock.fn(async () => ({ count: 0 })) as any;
 const mockStudentFindUnique = mock.fn(async () => ({ role: "teacher" })) as any;
-// updateEmployer batches its three writes; the mock runs them and hands back
-// the array Prisma would, so the route's `const [employer] = ...` still works.
-const mockTransaction = mock.fn(async (operations: Promise<unknown>[]) =>
-  Promise.all(operations),
-) as any;
+// updateEmployer runs its three writes in one callback transaction. The mock
+// hands the callback a `tx` whose writes are recorded as made inside it, so a
+// write that escaped to the global client would show up as outside.
+let insideTransaction = false;
+const writesInTransaction: string[] = [];
+const mockTransaction = mock.fn(async (work: (tx: unknown) => Promise<unknown>) => {
+  insideTransaction = true;
+  try {
+    return await work({
+      employer: { update: (args: unknown) => (writesInTransaction.push("employer.update"), mockUpdate(args)) },
+      jobLead: { updateMany: (args: unknown) => (writesInTransaction.push("jobLead.updateMany"), mockLeadUpdateMany(args)) },
+    });
+  } finally {
+    insideTransaction = false;
+  }
+}) as any;
 const mockLogAuditEvent = mock.fn(async () => {}) as any;
 
 function makeHttpError(statusCode: number, message: string) {
@@ -132,6 +143,8 @@ beforeEach(() => {
   mockStudentFindUnique.mock.resetCalls();
   mockTransaction.mock.resetCalls();
   mockLogAuditEvent.mock.resetCalls();
+  writesInTransaction.length = 0;
+  insideTransaction = false;
 });
 
 const validEmployer = {
@@ -319,9 +332,10 @@ describe("PUT /api/teacher/connect/employers", () => {
       }),
     );
     assert.equal(mockTransaction.mock.callCount(), 1);
-    assert.equal(
-      mockTransaction.mock.calls[0].arguments[0].length,
-      3,
+    assert.equal(insideTransaction, false);
+    assert.deepEqual(
+      writesInTransaction,
+      ["employer.update", "jobLead.updateMany", "jobLead.updateMany"],
       "the update plus both corrections must land together or not at all",
     );
   });

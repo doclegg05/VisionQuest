@@ -5,10 +5,10 @@
   "expectedStepCount": 8,
   "stepKeys": [
     "sign_in",
-    "welcome",
-    "meet_sage",
-    "first_orientation_win",
-    "path_choice",
+    "tour",
+    "start_orientation",
+    "orientation_screen",
+    "open_sage",
     "first_sage_message",
     "dashboard_next_step",
     "first_goal"
