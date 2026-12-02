@@ -51,6 +51,11 @@ That path is in a temporary folder and a restart can clear it.
 9. Whether to drop the benchmark suite's production cron-health path.
 10. The day wave 1 merges. The cohort demo ends 2026-12-18.
 
+11. Whether instructors keep access to a student's whole chat history. The archive an instructor can build and download for a student in their classes holds every chat with Sage, and the AI Review screen shows up to 8,000 characters of one. Both are logged. The 2026-07-20 decision says "no teacher transcript access". Found by RH1's security review and read in the code.
+12. From FS13: what to do with Sage goals already counted with no confirmation (a read-only count is written and has been run nowhere), whether a second confirm may replace the first confirmer, and whether a student may reword a goal after an instructor confirmed it.
+13. The student home mock (`sh1/student-home-mock`) and its nine choices, and the instructor home mock (`ih1/instructor-home-mock`) once its second round is rendered.
+14. From FS8: whether "Big Vision" should be renamed for students, and whether the mountain waits until a monthly goal exists.
+
 One cleanup for Britt's terminal: `pkill -f "bridge.mjs 55433"` stops a leftover in-memory database process a builder started.
 
 ## Next for the orchestrator
