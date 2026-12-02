@@ -360,7 +360,8 @@ async function main(): Promise<void> {
     // students already in the program, so each is approved (source "seed")
     // with the milestone. Deleting a student removes the row with it.
     for (const student of cohort.students) {
-      await approveOrientationForFixture(prisma, student.id as string, "seed");
+      // One transaction per student: the approval and the milestone land together.
+      await prisma.$transaction((tx) => approveOrientationForFixture(tx, student.id as string, "seed"));
     }
 
     // Weekly advising availability for each instructor.

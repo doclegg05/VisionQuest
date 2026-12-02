@@ -37,7 +37,8 @@ async function main() {
       // The preview opens on the student's pages, not on the Sage notice gate.
       await acknowledgeSageNoticeForFixture(prisma, user.id);
       // FS10: approved, with the milestone, so the preview is not held to Orientation.
-      await approveOrientationForFixture(prisma, user.id, 'seed');
+      // One transaction: the approval and the milestone land together.
+      await prisma.$transaction((tx) => approveOrientationForFixture(tx, user.id, 'seed'));
     }
     console.log('Created three synthetic preview accounts with recovery prerequisites; no certifications awarded.');
   } finally { await prisma.$disconnect(); }

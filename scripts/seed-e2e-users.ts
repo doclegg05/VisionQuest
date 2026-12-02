@@ -430,7 +430,8 @@ async function main() {
     // Every closed page and API route refuses a student whose orientation an
     // instructor has not approved. The established student stands for one who
     // has been in the program a while, so it is approved, with the milestone.
-    await approveOrientationForFixture(prisma, student.id, "seed");
+    // One transaction: the approval and the milestone land together or not at all.
+    await prisma.$transaction((tx) => approveOrientationForFixture(tx, student.id, "seed"));
     await assertFixtureStates(prisma, { established: student.id, waiting: waitingStudent.id });
 
     // ── Journey student: reset to true day-1 state ───────────────────────
