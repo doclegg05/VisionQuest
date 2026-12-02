@@ -62,3 +62,26 @@ export async function readSessionApproved(fetchFn: typeof fetch = fetch): Promis
 export function unlockAnnouncement(wasLocked: boolean, locked: boolean): string | null {
   return wasLocked && !locked ? ORIENTATION_APPROVED_NOTIFICATION.title : null;
 }
+
+/**
+ * The announcer's state: the live region's sentence, and whether the visible
+ * note shows. Dismiss hides the note but keeps the sentence, so the polite live
+ * region's text never changes again and a screen reader reads it only once.
+ */
+export interface UnlockNote {
+  readonly sentence: string | null;
+  readonly visible: boolean;
+}
+
+export const NO_UNLOCK_NOTE: UnlockNote = { sentence: null, visible: false };
+
+/** The note after the locked flag moves from `wasLocked` to `locked`. */
+export function nextUnlockNote(note: UnlockNote, wasLocked: boolean, locked: boolean): UnlockNote {
+  const sentence = unlockAnnouncement(wasLocked, locked);
+  return sentence ? { sentence, visible: true } : note;
+}
+
+/** The note after the student presses Dismiss. No timer: some students read slowly. */
+export function dismissUnlockNote(note: UnlockNote): UnlockNote {
+  return { ...note, visible: false };
+}
