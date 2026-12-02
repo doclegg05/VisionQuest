@@ -1,5 +1,5 @@
 import ChatWindow from "@/components/chat/ChatWindow";
-import PageIntro from "@/components/ui/PageIntro";
+import { ChatPageFrame } from "@/components/chat/ChatPageFrame";
 import { isChatProviderLocal } from "@/lib/ai/provider";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
@@ -20,15 +20,12 @@ async function readLocalProvider(): Promise<boolean> {
 export default async function ChatPage() {
   const localProvider = await readLocalProvider();
   return (
-    <div className="page-shell page-shell-wide">
-      <PageIntro
-        eyebrow="Sage coaching"
-        title="Talk through the next step"
-        description="Talk with Sage to sort out your goals and get past blockers. Leave with a plan for today."
-      />
-      <div className="surface-section overflow-hidden p-0">
-        <ChatWindow localProvider={localProvider} />
-      </div>
-    </div>
+    <ChatPageFrame
+      eyebrow="Sage coaching"
+      title="Talk through the next step"
+      description="Talk with Sage to sort out your goals and get past blockers. Leave with a plan for today."
+    >
+      <ChatWindow localProvider={localProvider} />
+    </ChatPageFrame>
   );
 }

@@ -176,6 +176,7 @@ export const ADMIN_CLIENT_GROUPS: readonly AdminClientGroup[] = [
       "lib/audit.ts", "lib/rbac.ts", "lib/sage/agent/confirmation-use.ts", "lib/webhooks.ts", "lib/demo/accounts.ts",
       "lib/demo/bootstrap.ts", "lib/demo/create-student.ts", "lib/demo/instructor-session.ts", "lib/boot-probes.ts",
       "lib/classroom.ts", "lib/rls-context.ts", "lib/db.ts", "app/api/health/route.ts",
+      "lib/ops-status/collect.ts", "lib/ops-status/migrations.ts",
     ],
   },
 ];

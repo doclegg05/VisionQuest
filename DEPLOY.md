@@ -22,13 +22,15 @@ The existing service was inspected on September 10, 2026:
 | Setting | Render dashboard | Tracked blueprint |
 | --- | --- | --- |
 | Branch | `main` | Repository selected at creation |
-| Build | `npm install; npm run build` | `npm ci && npx prisma generate && npm run build` |
+| Build | `npm install; npm run build` | `npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build` |
 | Start | `npm run prisma:migrate:deploy && npm start` | `npm run prisma:migrate:deploy && node .next/standalone/server.js` |
 | Health check | Unset | `/api/health` |
 | Retrieval abstention | Environment override absent; code defaults to 1 | `SAGE_RAG_ABSTAIN_DISTANCE=0.40` |
 | Agent mode | Both mode/legacy overrides absent; current code resolves to `full` | `readonly` |
 
 These are observed differences, not instructions to change agent permissions. A repository YAML value is not proof that the existing service uses it. Record actual values during release verification and update this snapshot after applying reviewed configuration changes. `npm start` uses `scripts/start-production.mjs`, which selects the standalone server when present.
+
+**Build runs out of memory.** If the Render build log stops during `next build`'s "Running TypeScript" step with `FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory`, the type check has outgrown Node's default heap of about 2 GB. The fix is the `NODE_OPTIONS=--max-old-space-size=4096` in front of `npm run build` in the build command, set there only and never as a service environment variable. If the Build Command in the Render dashboard ever differs from `render.yaml`, the dashboard one is what runs, so check that it carries the flag too.
 
 ## 1. Provision Supabase
 
@@ -152,12 +154,16 @@ If you do not use the blueprint:
 1. Create a new Render web service.
 2. Set:
 
-   - Build command: `npm ci && npx prisma generate && npm run build`
+   - Build command: `npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build`
    - Start command: `npm run prisma:migrate:deploy && node .next/standalone/server.js`
    - Health check path: `/api/health`
 
 3. Configure Supabase schedules through the [cron runbook](./docs/plans/pg-cron-setup-runbook.md), including its URL/secret prerequisites and outcome checks. Do not add duplicate Render cron services.
 4. Set the intended non-secret runtime flags explicitly, including `SAGE_RAG_ABSTAIN_DISTANCE=0.40`. Preserve the authorized agent mode; changing retrieval configuration does not authorize additional tools.
+
+### Nightly benchmark results do not deploy
+
+Every night the Benchmarks workflow squash-merges a results pull request into `main`. Its commit title carries Render's skip phrase `[skip render]`, so Render does not auto-deploy that commit. Render does not treat GitHub's `[skip ci]` as a skip phrase. `render.yaml` also sets a build filter that ignores `reports/benchmarks/latest/**`, but Render reads it only when the service is synced from the Blueprint. Any other commit on `main` deploys as usual, including an app change merged the same night. The admin benchmarks page therefore shows the results from the last real deploy, not last night's. To check, open the service's Events page in the Render dashboard the morning after a nightly run: it should show no deploy for the "chore(bench): nightly benchmark results" commit. The workflow test `src/lib/ci-benchmarks-openrouter.test.ts` keeps the phrase on that one merge.
 
 ## 5. Set Environment Variables
 

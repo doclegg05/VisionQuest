@@ -33,6 +33,20 @@ export interface DashboardClientProps {
 export default function DashboardClient(props: DashboardClientProps) {
   return <SessionDashboard key={props.sessionId} {...props} />;
 }
+/**
+ * The home page's orientation list. While orientation waits on the instructor
+ * (the next step's flag), every item listed is one the student already sent,
+ * so it reads as sent, not as a to-do (FS7). Which items wait is not read
+ * here; in that state it is every unfinished one.
+ */
+function OrientationItemsList({ items, waiting }: { items: DashboardSupport["orientationItems"]; waiting: boolean }) {
+  return <div>
+    <h3 className="font-semibold">{waiting ? "Waiting on your instructor" : "Next Orientation Items"}</h3>
+    <ul className="mt-2 list-inside list-disc text-sm">{items.map((item) => <li key={item.id}>{waiting ? `${item.label}: Sent to your instructor` : item.label}</li>)}</ul>
+    <Link className="inline-flex min-h-11 items-center underline" href="/orientation">{waiting ? "See what you sent" : "Continue orientation"}</Link>
+  </div>;
+}
+
 function SessionDashboard(props: DashboardClientProps) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { ...freshness, gcTime: 5 * 60_000 } } }));
   useEffect(() => () => { client.clear(); }, [client]);
@@ -120,7 +134,7 @@ function DashboardWorkspace({ sessionId, initialOverview, initialActivity, initi
         {support.data ? <div className="mt-4 grid gap-6 sm:grid-cols-2">
           <div><h3 className="font-semibold">Follow-Up Alerts</h3><p className="mt-2 text-sm">{support.data.alertCount ? `${support.data.alertCount} alerts need your attention.` : "No follow-up alerts right now."}</p><Link className="inline-flex min-h-11 items-center underline" href="/appointments">View advising</Link></div>
           <div><h3 className="font-semibold">Next Appointment</h3>{support.data.appointment ? <><p className="mt-2 break-words">{support.data.appointment.title}</p><p className="mt-1 text-sm">{new Date(support.data.appointment.startsAt).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" })} Eastern</p><p className="text-sm">{support.data.appointment.locationLabel}</p></> : <p className="mt-2 text-sm">No upcoming appointment recorded.</p>}<Link className="inline-flex min-h-11 items-center underline" href="/appointments">Open appointments</Link></div>
-          {support.data.orientationItems.length > 0 && <div><h3 className="font-semibold">Next Orientation Items</h3><ul className="mt-2 list-inside list-disc text-sm">{support.data.orientationItems.map((item) => <li key={item.id}>{item.label}</li>)}</ul><Link className="inline-flex min-h-11 items-center underline" href="/orientation">Continue orientation</Link></div>}
+          {support.data.orientationItems.length > 0 && <OrientationItemsList items={support.data.orientationItems} waiting={support.data.nextStep.waitingOnInstructor && support.data.nextStep.currentStepKey === "orientation"} />}
           {moodContent}
         </div> : <p className="mt-3 text-sm">{support.isPending ? "Loading advising…" : "Advising is unavailable. Retry Your next action above, or open appointments."} <Link className="inline-flex items-center min-h-11 underline" href="/appointments">Open appointments</Link></p>}
         {support.isError && support.data && <p className="mt-3 text-sm" role="status">Showing last loaded advising data. <button className="min-h-11 underline" onClick={() => { void support.refetch(retryOptions); }}>Retry advising</button></p>}

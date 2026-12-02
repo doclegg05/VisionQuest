@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 
-import OrientationWelcomeVideo from "./OrientationWelcomeVideo";
+import OrientationWelcomeVideo, { announceWelcomeVideoCompleted } from "./OrientationWelcomeVideo";
+import { WELCOME_VIDEO_COMPLETED_EVENT } from "./orientation-end-state";
 
 describe("OrientationWelcomeVideo transcript", () => {
   it("does not claim the video says 'tap my symbol' — that scene was cut (commit 0276a2b)", () => {
@@ -29,5 +30,31 @@ describe("OrientationWelcomeVideo transcript", () => {
       "utf8",
     );
     assert.ok(!vtt.includes("tap my symbol"));
+  });
+});
+
+// FS7: the wizard learns from this component when the video's completion is
+// saved, and the wizard's "Go to the video" link lands on a focusable section
+// below the phone's fixed top bar.
+describe("OrientationWelcomeVideo and the wizard", () => {
+  it("announces the saved completion on the event the wizard listens for", () => {
+    const target = new EventTarget();
+    let heard = 0;
+    target.addEventListener(WELCOME_VIDEO_COMPLETED_EVENT, () => { heard += 1; });
+    announceWelcomeVideoCompleted(target);
+    assert.equal(heard, 1);
+  });
+
+  it("is a focusable section with a scroll margin, at the id the wizard links to", () => {
+    const html = renderToString(<OrientationWelcomeVideo />);
+    assert.match(html, /<section[^>]*id="orientation-welcome-video"[^>]*>/);
+    const section = html.match(/<section[^>]*>/)?.[0] ?? "";
+    assert.match(section, /tabindex="-1"/);
+    assert.match(section, /scroll-mt-28/);
+  });
+
+  it("no longer posts orientation completion itself: the wizard saves it once", () => {
+    const source = readFileSync(join(process.cwd(), "src/components/orientation/OrientationWelcomeVideo.tsx"), "utf8");
+    assert.ok(!source.includes("/api/orientation/complete"));
   });
 });

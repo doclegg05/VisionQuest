@@ -58,6 +58,40 @@ describe("loadStudentDashboard", () => {
     assert.deepEqual(loaded.support.orientationItems, [{ id: "item-1", label: "Sign the attendance policy" }]);
   });
 
+  it("takes a student whose only goal Sage wrote down to the waiting card (FS1)", async () => {
+    counter.useFixtures({
+      ...DASHBOARD_FIXTURES,
+      // Orientation and discovery are done; no planning goal, one proposed goal.
+      "progression.findUnique": { state: JSON.stringify({ ...createInitialState(), orientationComplete: true }) },
+      "goal.count": 0,
+      "goal.groupBy": [{ level: "monthly", status: "proposed", _count: { _all: 1 } }],
+    });
+    const loaded = await loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW);
+    assert.ok(loaded.support, "the advising region failed to load");
+    const { nextStep: step } = loaded.support;
+    assert.equal(step.currentStepKey, "goal");
+    assert.equal(step.waitingOnInstructor, true);
+    assert.equal(step.title, "Your instructor will check your goal");
+    assert.equal(step.actionLink, "/goals#goal-roadmap");
+    assert.equal(step.steps.find((s) => s.key === "learn")?.status, "locked");
+    // The poll, served from the kept signals, agrees with the page.
+    const polled = await loader.readStudentSupport(student(DASHBOARD_STUDENT_ID), NOW);
+    assert.deepEqual(polled.nextStep, step);
+  });
+
+  it("sends a student whose waiting goal is a Big Vision to the Big Vision block (FS1)", async () => {
+    counter.useFixtures({
+      ...DASHBOARD_FIXTURES,
+      "progression.findUnique": { state: JSON.stringify({ ...createInitialState(), orientationComplete: true }) },
+      "goal.count": 0,
+      "goal.groupBy": [{ level: "bhag", status: "proposed", _count: { _all: 1 } }],
+    });
+    const loaded = await loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW);
+    assert.ok(loaded.support, "the advising region failed to load");
+    assert.equal(loaded.support.nextStep.waitingGoalSection, "bigVision");
+    assert.equal(loaded.support.nextStep.actionLink, "/goals#big-vision");
+  });
+
   it("refuses a staff session", async () => {
     await assert.rejects(loader.loadStudentDashboard({ id: DASHBOARD_STUDENT_ID, role: "teacher" }), /student's own session/);
     await assert.rejects(loader.readStudentSupport({ id: DASHBOARD_STUDENT_ID, role: "teacher" }), /student's own session/);
@@ -103,14 +137,14 @@ describe("loadStudentDashboard", () => {
 
   it("reads the shell alongside the other groups, not before them", async () => {
     const { queries } = await counter.section(() => loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW));
-    const lastShellRead = queries.findIndex((q) => q.model === "orientationProgress" && q.operation === "count");
+    const lastShellRead = queries.findIndex((q) => q.model === "orientationProgress" && q.operation === "groupBy");
     const firstSlowRead = queries.findIndex((q) => q.model === "certification");
     assert.ok(lastShellRead >= 0 && firstSlowRead >= 0);
     assert.ok(firstSlowRead < lastShellRead, "the slow signals waited for the shell");
   });
 
   it("does not keep a shell with no Progression row, so a lost RLS context is read again", async () => {
-    counter.useFixtures({ ...DASHBOARD_FIXTURES, "progression.findUnique": null, "goal.count": 0, "orientationProgress.count": 0 });
+    counter.useFixtures({ ...DASHBOARD_FIXTURES, "progression.findUnique": null, "goal.count": 0, "orientationProgress.groupBy": [] });
     await loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW);
     counter.useFixtures(DASHBOARD_FIXTURES);
     const { queries } = await counter.section(() => loader.loadStudentDashboard(student(DASHBOARD_STUDENT_ID), NOW));
@@ -148,7 +182,7 @@ describe("the polls read slow signals kept by the page, live ones every time", (
   it("never keeps slow signals with no student rows, which is what a read without RLS context sees", async () => {
     counter.useFixtures({
       ...DASHBOARD_FIXTURES,
-      "goal.count": 0, "goal.findFirst": null, "certification.count": 0, "certification.findMany": [], "portfolioItem.count": 0,
+      "goal.count": 0, "goal.groupBy": [], "goal.findFirst": null, "certification.count": 0, "certification.findMany": [], "portfolioItem.count": 0,
       "resumeData.findUnique": null, "publicCredentialPage.findUnique": null, "careerDiscovery.findUnique": null, "message.count": 0,
       "studentClassEnrollment.findFirst": null, "formSubmission.findFirst": null,
     });

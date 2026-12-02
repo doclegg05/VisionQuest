@@ -149,3 +149,101 @@ describe("PathToEmployment — compact variant", () => {
     assert.match(html, /href="\/appointments"/);
   });
 });
+
+/** The Goal step after Sage wrote a goal down: the student waits on the instructor. */
+function waitingProps(): PathToEmploymentProps {
+  const steps = buildSteps().map((step): PathStep => {
+    if (step.key === "orientation" || step.key === "discover") return { ...step, status: "complete" };
+    if (step.key === "goal") {
+      return { ...step, status: "active", description: "Your instructor will check your goal", waitingOnInstructor: true };
+    }
+    return step;
+  });
+  return {
+    currentStepKey: "goal",
+    title: "Your instructor will check your goal",
+    description: "Sage wrote down your goal. Your instructor will look at it and talk with you about it. You don't need to do anything else now.",
+    whyItMatters: "Your instructor helps make sure your goal fits the job you want.",
+    actionLabel: "See My Goal",
+    actionLink: "/goals#goal-roadmap",
+    steps,
+    waitingOnInstructor: true,
+  };
+}
+
+/** The opening tag of the element carrying `testId`. */
+function tagWithTestId(html: string, testId: string): string {
+  const tag = html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`))?.[0];
+  assert.ok(tag, `no element with data-testid="${testId}"`);
+  return tag;
+}
+
+describe("PathToEmployment — waiting on the instructor", () => {
+  it("reads the current step as waiting, not as a step to do", () => {
+    const step = waitingProps().steps[2];
+    assert.equal(stepStatusPhrase(step, true), "Waiting on your instructor. You don't need to do anything now.");
+    // The phrase follows the step's flag, not the step key.
+    assert.equal(stepStatusPhrase({ ...step, waitingOnInstructor: undefined }, true), "This is your next step.");
+  });
+
+  it("shows a muted Waiting badge in place of Do this next", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} />);
+
+    assert.equal(count(html, "Do this next"), 0);
+    assert.equal(count(html, "Waiting on your instructor"), 2, "the badge and the step's hidden status");
+    const badge = tagWithTestId(html, "next-step-badge");
+    assert.ok(badge.includes("bg-[var(--surface-muted)]"), `the badge sits on the muted surface: ${badge}`);
+    assert.ok(!badge.includes("badge-info"), "the badge leaves the action colour");
+  });
+
+  it("makes See My Goal an outlined secondary link at least 44 px tall", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} />);
+    const cta = tagWithTestId(html, "current-target-cta");
+
+    assert.ok(!cta.includes("primary-button"), `the waiting link is not the filled primary: ${cta}`);
+    assert.ok(cta.includes("border-[var(--ink-strong)]") && cta.includes("bg-transparent"), cta);
+    assert.ok(cta.includes("min-h-[48px]"), "48 px clears the 44 px touch target");
+    assert.match(html, /href="\/goals#goal-roadmap"/);
+    assert.ok(html.includes("See My Goal"));
+  });
+
+  it("stills the Goal circle and shows a clock, not a sparkle", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} />);
+    const circle = tagWithTestId(html, "step-circle-goal");
+
+    assert.ok(!circle.includes("animate-glow-pulse"), `the waiting step does not pulse: ${circle}`);
+    assert.ok(circle.includes('data-icon="clock"'), circle);
+  });
+
+  it("keeps the pulse and the sparkle on an ordinary current step", () => {
+    const html = renderToString(<PathToEmployment {...baseProps()} />);
+    const circle = tagWithTestId(html, "step-circle-discover");
+
+    assert.ok(circle.includes("animate-glow-pulse"));
+    assert.ok(circle.includes('data-icon="sparkle"'));
+    assert.ok(tagWithTestId(html, "current-target-cta").includes("primary-button"));
+  });
+
+  it("reads the waiting step once to a screen reader, not its title and then its status", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} />);
+    // The heading carries the title once; the step's hidden text carries only the status.
+    assert.equal(count(html, "Your instructor will check your goal"), 1);
+    assert.ok(html.includes("Waiting on your instructor. You don&#x27;t need to do anything now."));
+  });
+
+  it("gives the compact card's arrow the ink colour, not the go colour, while waiting", () => {
+    const html = renderToString(<PathToEmployment {...waitingProps()} variant="compact" />);
+    assert.ok(!html.includes("text-success"), "nothing in the waiting state reads as go");
+    assert.ok(renderToString(<PathToEmployment {...baseProps()} variant="compact" />).includes("text-success"));
+  });
+
+  it("says the waiting words on the compact card, from the step alone", () => {
+    // The compact callers pass props one by one and no result-level flag.
+    const props = { ...waitingProps(), waitingOnInstructor: undefined };
+    const html = renderToString(<PathToEmployment {...props} variant="compact" />);
+
+    assert.ok(html.includes("Goal: Waiting on your instructor"), html);
+    assert.ok(!html.includes("Next: Goal"));
+    assert.match(html, /href="\/goals#goal-roadmap"/);
+  });
+});

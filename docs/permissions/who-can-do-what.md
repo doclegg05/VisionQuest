@@ -101,7 +101,7 @@ Some code reads the database with a special account that skips the database's ow
 - **Employer sharing and public pages** (8 files). Found by the secret link or the connection, never by a search.
 - **Intake of new applicants** (2 files). Creates the applicant's own records from the intake form.
 - **AI settings, the AI safety report and the name hiding for cloud AI** (3 files). Settings and reports are administrators only; name hiding reads one student's names for one request.
-- **System plumbing: audit writes, permission tables, Sage confirm cards, webhooks, demo accounts, start-up checks** (13 files). No person's records are read for a person.
+- **System plumbing: audit writes, permission tables, Sage confirm cards, webhooks, demo accounts, start-up checks** (15 files). No person's records are read for a person.
 
 ## Not in this table yet
 

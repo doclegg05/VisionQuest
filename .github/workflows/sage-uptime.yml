@@ -14,7 +14,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # RH2: also fails when production is behind main for over 30 minutes.
+      # The token reads the public repository's compare API (contents: read).
       - run: node scripts/readiness/uptime.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   # MON1: a failed or cancelled scheduled run, or a dispatched run on the
   # default branch (a schedule event carries no repository payload, and always

@@ -94,12 +94,15 @@ export interface ChatStreamResult {
   completed: boolean;
   content: string;
   events: AgentEventItem[];
+  /** The id the server saved the reply under, from the done event; absent on an older server. */
+  assistantMessageId?: string;
 }
 
 interface StreamState {
   completed: boolean;
   content: string;
   events: readonly AgentEventItem[];
+  assistantMessageId?: string;
 }
 
 function applyEvent(state: StreamState, data: ChatSseEvent, handlers: ChatStreamHandlers): StreamState {
@@ -119,7 +122,8 @@ function applyEvent(state: StreamState, data: ChatSseEvent, handlers: ChatStream
   const events = nextAgentEvents(state.events, data);
   if (events !== state.events) handlers.onEvents([...events]);
   if (data.done) handlers.onDone(data.conversationId);
-  return { completed: state.completed || Boolean(data.done), content, events };
+  const savedId = data.done && data.assistantMessageId ? { assistantMessageId: data.assistantMessageId } : {};
+  return { ...state, ...savedId, completed: state.completed || Boolean(data.done), content, events };
 }
 
 export async function readChatStream(res: Response, handlers: ChatStreamHandlers): Promise<ChatStreamResult> {
@@ -137,5 +141,6 @@ export async function readChatStream(res: Response, handlers: ChatStreamHandlers
     for (const data of parsed.events) state = applyEvent(state, data, handlers);
     if (done) break;
   }
-  return { completed: state.completed, content: state.content, events: [...state.events] };
+  const savedId = state.assistantMessageId ? { assistantMessageId: state.assistantMessageId } : {};
+  return { completed: state.completed, content: state.content, events: [...state.events], ...savedId };
 }

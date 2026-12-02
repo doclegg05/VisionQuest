@@ -412,6 +412,22 @@ describe("POST /api/chat/send — SSE happy path", () => {
     assert.ok(mockSaveMessage.mock.callCount() >= 2);
   });
 
+  // FS4: the chat matches a goal's sourceMessageId to the reply that wrote it,
+  // so the done event names the id the reply was saved under.
+  it("names the saved reply's id on the done event, beside the fields it always had", async () => {
+    mockSaveMessage.mock.mockImplementation(async (_c: string, _s: string, role: string) => ({
+      id: role === "assistant" ? "saved-reply-7" : "saved-user-7",
+    }));
+    const req = mockRequest("/api/chat/send", { method: "POST", body: { message: "Hello Sage, how are you?" } });
+
+    const res = await route.POST(req as never, { params: Promise.resolve({}) } as never);
+    const body = await readSseBody(res);
+    const doneLine = body.split("\n").find((line) => line.includes('"done":true'));
+    assert.ok(doneLine, body);
+    const done = JSON.parse(doneLine.slice(doneLine.indexOf("{")));
+    assert.deepEqual(done, { done: true, conversationId: "conv-1", assistantMessageId: "saved-reply-7" });
+  });
+
   it("registers the route under the `sage.chat` tool ID", async () => {
     const req = mockRequest("/api/chat/send", {
       method: "POST",
