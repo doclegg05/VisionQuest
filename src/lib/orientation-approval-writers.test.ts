@@ -264,7 +264,14 @@ describe("Student.orientationApprovedAt has no application writer (FS10)", () =>
       ["an update's data", `prisma.student.update({ where: { id }, data: { ${COLUMN}: new Date() } });`, "object key"],
       ["a create's data", `prisma.student.create({ data: { id, ${COLUMN}: new Date() } });`, "object key"],
       ["an upsert", `prisma.student.upsert({ where: { id }, create: { ${COLUMN}: now }, update: {} });`, "object key"],
-      ["a nested create under a where", `prisma.x.update({ where: { id }, data: { student: { update: { ${COLUMN}: now } } } });`, "object key"],
+      ["a nested relation update in data", `prisma.x.update({ where: { id }, data: { student: { update: { ${COLUMN}: now } } } });`, "object key"],
+      // Check order: a write key anywhere above the column wins over a `where`
+      // above it, so a filter inside a nested write is flagged too (fail closed;
+      // such a filter needs an allow-list entry, never a quieter classifier).
+      ["a relation updateMany's data beside its where", `prisma.x.update({ where: { id }, data: { students: { updateMany: { where: { role: "student" }, data: { ${COLUMN}: now } } } } });`, "object key"],
+      ["a filter inside a relation updateMany's where", `prisma.x.update({ where: { id }, data: { students: { updateMany: { where: { ${COLUMN}: null }, data: { role: "student" } } } } });`, "object key"],
+      ["a relation upsert's create beside its where", `prisma.x.update({ where: { id }, data: { student: { upsert: { where: { id }, create: { ${COLUMN}: now }, update: {} } } } });`, "object key"],
+      ["a filter inside a relation upsert's where", `prisma.x.update({ where: { id }, data: { student: { upsert: { where: { ${COLUMN}: null }, create: { id }, update: {} } } } });`, "object key"],
       ["a shorthand key", `const ${COLUMN} = new Date(); prisma.student.update({ where: { id }, data: { ${COLUMN} } });`, "object key"],
       ["a loose object", `const patch = { ${COLUMN}: new Date() };`, "object key"],
       ["a read value put into data", `prisma.student.update({ where: { id }, data: { ${COLUMN}: other.${COLUMN} } });`, "object key"],
