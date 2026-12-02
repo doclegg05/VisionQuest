@@ -77,7 +77,18 @@ describe("every student route segment's error.tsx has a path to /help", () => {
     );
   });
 
-  for (const file of errorFiles) {
+  // FS10 review: Help's own error page is the one exception. Help is the way
+  // out of every other error page, so when Help fails, a link back to it would
+  // send the student to the failing page; it offers the crisis line instead.
+  const HELP_ERROR = join("src", "app", "(student)", "help", "error.tsx");
+
+  it(`${HELP_ERROR} offers the crisis line in place of a link to /help`, () => {
+    const source = readFileSync(join(process.cwd(), HELP_ERROR), "utf8");
+    assert.match(source, /href="tel:988"/);
+    assert.doesNotMatch(source, /href=["']\/help["']/);
+  });
+
+  for (const file of errorFiles.filter((candidate) => relative(process.cwd(), candidate) !== HELP_ERROR)) {
     const relPath = relative(process.cwd(), file);
     it(`${relPath} links to /help (directly, or via SegmentError)`, () => {
       const source = readFileSync(file, "utf8");
