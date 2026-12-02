@@ -590,6 +590,8 @@ select.theme-input::placeholder {
      * (82px at 100%, 122px at 150%); padding 5.5rem + 2px leaves 0.5r (90px, 134px).
      * Tab bar: pt-1.5 + pb-2 + 1px border + its row, the taller of a tab (py-2.5, 22px icon, gap,
      * 1.083r label: 2.458r + 22px) and the Sage column (2.958r) = 3.333r + 23px (76.3px, 103px).
+     * Tab labels stay on one row at min(0.75rem, 3.75vw) (NavBar.tsx PHONE_TAB_LABEL), so a tab is
+     * never taller than this and a raised text size cannot wrap a label and grow the bar.
      * The raised Sage circle reaches 4.458r up (71.3px, 107px). Padding is the larger of the two,
      * rounded up, plus 0.75r: max(3.35rem + 23px, 4.5rem) + 0.75rem (88.6px at 100%, 126px at 150%),
      * plus the safe area the tab bar adds under itself.
@@ -676,7 +678,8 @@ select.theme-input::placeholder {
 .app-mobile-nav a,
 .app-mobile-nav button {
   border-radius: 1rem;
-  min-width: 3.6rem;
+  /* A 44px touch target, in px so five tabs still fit a 320px screen at 150% text (NavBar.tsx PHONE_TAB). */
+  min-width: 44px;
   transition: background-color 180ms var(--ease-smooth), color 180ms var(--ease-smooth), transform 120ms ease;
 }
 

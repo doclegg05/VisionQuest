@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { getRoleHomePath, getRoleSettingsPath } from "@/lib/role-home";
 import { isCoordinatorRole } from "@/lib/org-roles";
 import { type NavPhase, type NavItem } from "@/lib/nav-progression";
-import { currentNavHref, isMoreSheetCurrent, moreButtonLabel, navHrefsFor, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
+import { currentNavHref, isMoreSheetCurrent, moreButtonLabel, navHrefsFor, phoneTabLabel, staffNavLayout, studentNavLayout } from "@/lib/nav-layout";
 import {
   Users,
   Buildings,
@@ -31,8 +31,17 @@ import BrandLockup from "./BrandLockup";
 import NotificationBell from "./NotificationBell";
 import { SageMiniChat } from "@/components/chat/SageMiniChat";
 
+/**
+ * A phone tab bar tab. Five of them share a 320px screen at any text size, so each sizes to its
+ * content with little padding, and its label stays on one row at a size capped by the screen width
+ * (12px at 320px), not the text size: five raised-size labels cannot fit side by side there
+ * (PR #325). Every tab keeps a 44px minimum width (globals.css, .app-mobile-nav).
+ */
+const PHONE_TAB = "flex flex-col items-center gap-0.5 px-1 py-2.5";
+const PHONE_TAB_LABEL = "whitespace-nowrap text-[length:min(0.75rem,3.75vw)] leading-[1.33] font-medium";
+
 export const STAFF_ITEMS: NavItem[] = [
-  { href: "/teacher", label: "Students & Classes", icon: Users, phase: 1 },
+  { href: "/teacher", label: "Students & Classes", phoneLabel: "Students", icon: Users, phase: 1 },
   { href: "/teacher/classes", label: "Classes", icon: Buildings, phase: 1 },
   { href: "/teacher/library", label: "Library", icon: Books, phase: 1 },
   { href: "/teacher/connect", label: "Connect", icon: Handshake, phase: 1 },
@@ -209,7 +218,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
     return (
       <>
         <DotsThreeOutline size={22} weight={isMoreActive ? "fill" : "regular"} className={tone} />
-        <span className={tone ? `text-xs font-medium ${tone}` : "text-xs font-medium"}>More</span>
+        <span className={tone ? `${PHONE_TAB_LABEL} ${tone}` : PHONE_TAB_LABEL}>More</span>
         {isMoreActive && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
       </>
     );
@@ -220,9 +229,9 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
     const IconComponent = item.icon;
     const active = isActive(item.href);
     return (
-      <Link href={item.href} className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-current={active ? "page" : undefined}>
+      <Link href={item.href} className={PHONE_TAB} aria-current={active ? "page" : undefined}>
         <IconComponent size={22} weight={active ? "fill" : "regular"} className={active ? "text-success" : "text-[var(--ink-muted)]"} />
-        <span className={`text-xs font-medium ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{item.label}</span>
+        <span className={`${PHONE_TAB_LABEL} ${active ? "text-success" : "text-[var(--ink-muted)]"}`}>{phoneTabLabel(item)}</span>
         {active && <div className="mt-0.5 h-1 w-1 rounded-full bg-[var(--accent-green)]" />}
       </Link>
     );
@@ -276,13 +285,13 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
           {/* Tab 3: Sage — elevated center FAB */}
           <Link
             href="/chat"
-            className="flex min-h-11 flex-col items-center gap-0.5 px-3"
+            className="flex min-h-11 flex-col items-center gap-0.5 px-1"
             aria-label="Open Sage chat"
           >
             <div className={`-mt-4 grid h-11 w-11 place-items-center rounded-full bg-[var(--accent-green)] text-[var(--on-accent)] shadow-[0_4px_16px_var(--glow-green)] transition-transform active:scale-95 ${pathname === "/chat" ? "animate-glow-pulse" : ""}`}>
               <ChatCircle size={22} weight="fill" />
             </div>
-            <span className={`text-xs font-medium ${pathname === "/chat" ? "text-success" : "text-[var(--ink-muted)]"}`}>Sage</span>
+            <span className={`${PHONE_TAB_LABEL} ${pathname === "/chat" ? "text-success" : "text-[var(--ink-muted)]"}`}>Sage</span>
           </Link>
 
           {/* Tab 4: Learning */}
@@ -290,7 +299,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
 
           {/* Student sheet uses a focus-trapped dialog with automatic focus restoration. */}
           {role === "student" ? <Dialog.Root>
-            <Dialog.Trigger asChild><button type="button" className="flex flex-col items-center gap-0.5 px-3 py-2.5" aria-label={moreLabel}>{renderMoreLabel("text-[var(--ink-muted)]")}</button></Dialog.Trigger>
+            <Dialog.Trigger asChild><button type="button" className={PHONE_TAB} aria-label={moreLabel}>{renderMoreLabel("text-[var(--ink-muted)]")}</button></Dialog.Trigger>
             <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50 md:hidden" /><Dialog.Content className="fixed bottom-3 left-3 right-3 z-[81] max-h-[80dvh] overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-5 text-[var(--ink-strong)] md:hidden">
               <SignedInAs name={studentName} className="mb-1" /><Dialog.Title className="font-display text-lg">Your workspace</Dialog.Title><Dialog.Description className="sr-only">Choose a page or update your settings.</Dialog.Description>
               <div className="mt-4 grid grid-cols-2 gap-2">{mobileMore.map((item) => <Dialog.Close asChild key={item.href}><Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-[var(--surface-soft)]"><item.icon size={20} />{item.label}</Link></Dialog.Close>)}</div>
@@ -301,7 +310,7 @@ export default function NavBar({ studentName, role, navPhase, orientationComplet
             ref={moreButtonRef}
             onClick={() => setMoreOpen(!moreOpen)}
             type="button"
-            className="flex flex-col items-center gap-0.5 px-3 py-2.5"
+            className={PHONE_TAB}
             aria-expanded={moreOpen}
             aria-haspopup="dialog"
             aria-label={moreLabel}

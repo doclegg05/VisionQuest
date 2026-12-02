@@ -7,6 +7,7 @@ import {
   currentNavHref,
   isMoreSheetCurrent,
   moreButtonLabel,
+  phoneTabLabel,
   staffNavLayout,
   studentNavLayout,
   type NavLayout,
@@ -228,4 +229,31 @@ describe("Settings: the More button's mark and name agree for each role", () => 
       );
     });
   }
+});
+
+// The phone tab bar holds five tabs at 320px with text at 150% (PR #325's CI). A tab label with a
+// space wraps, and a wrapped label made the teacher's bar taller than the chat page leaves room for.
+// Every tab label on every role's phone bar is one word, so it stays on one row.
+describe("phoneTabLabel: every phone bar tab is one word", () => {
+  const layouts: Array<[string, NavLayout]> = [
+    ["teacher", staffNavLayout(STAFF_ITEMS)],
+    ["coordinator", staffNavLayout(COORDINATOR_ITEMS)],
+    ["admin", staffNavLayout(ADMIN_NAV_ITEMS)],
+    ...PHASES.flatMap((phase) => [
+      [`student phase ${phase}`, studentNavLayout(phase, true)] as [string, NavLayout],
+      [`student phase ${phase}, orientation unfinished`, studentNavLayout(phase, false)] as [string, NavLayout],
+    ]),
+  ];
+  for (const [who, layout] of layouts) {
+    it(who, () => {
+      const tabs = [...layout.phoneBar, ...(layout.phoneLearning ? [layout.phoneLearning] : [])];
+      for (const tab of tabs) assert.match(phoneTabLabel(tab), /^\S+$/, `${who}: ${tab.href}`);
+    });
+  }
+
+  it("the teacher's roster tab reads Students on the phone and keeps its full name in the sidebar", () => {
+    const roster = STAFF_ITEMS[0];
+    assert.equal(phoneTabLabel(roster), "Students");
+    assert.equal(roster.label, "Students & Classes");
+  });
 });

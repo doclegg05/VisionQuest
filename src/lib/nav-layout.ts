@@ -112,3 +112,12 @@ export function openSheetPageLabel(
   if (current === settingsHref) return SETTINGS_LABEL;
   return layout.moreSheet.find((item) => item.href === current)?.label;
 }
+
+/**
+ * The word a phone tab shows under its icon. The phone bar holds five tabs on a 320px screen, so
+ * each label is one word on one row (nav-layout.test.ts checks every role); an item whose sidebar
+ * name is longer carries a `phoneLabel`.
+ */
+export function phoneTabLabel(item: NavItem): string {
+  return item.phoneLabel ?? item.label;
+}
