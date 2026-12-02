@@ -141,6 +141,7 @@ export const ROUTE_SEGMENTS: readonly string[] = [
   "nudges",
   "offboard",
   "opportunities",
+  "ops",
   "org-placement",
   "orientation",
   "orientation-packet",

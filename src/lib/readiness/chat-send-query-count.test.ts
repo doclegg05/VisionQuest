@@ -275,6 +275,8 @@ const counter = createQueryCounter({
   },
   "progression.findUnique": { state: JSON.stringify(createInitialState()), version: 0 },
   "orientationProgress.count": 3,
+  // The readiness read's grouped orientation read (FS7), answering the same 3 completed items.
+  "orientationProgress.groupBy": [{ completed: true, verificationStatus: null, _count: { _all: 3 } }],
   "orientationItem.count": 8,
   // After the stream: keeps the turn's follow-up work on its ordinary path.
   "progressionEvent.create": alreadyAwarded,

@@ -14,8 +14,8 @@
  */
 import type { Certification, CertRequirement, Prisma } from "@prisma/client";
 import { withAppReadTransaction } from "@/lib/db";
-import { readinessQueries } from "@/lib/progression/fetch-readiness-data";
-import { nextStepQueries } from "@/lib/progression/student-next-step";
+import { orientationCountsFromGroups, readinessQueries } from "@/lib/progression/fetch-readiness-data";
+import { goalCountsFromGroups, nextStepQueries, type GoalSection } from "@/lib/progression/student-next-step";
 import { overviewQueries } from "./readers";
 import { orientationItemsQuery } from "./support";
 import { invalidate } from "@/lib/cache";
@@ -29,6 +29,8 @@ export interface StudentShell {
   readonly goalPlanningCount: number;
   readonly progressionState: string | null;
   readonly orientationCompletedCount: number;
+  /** Orientation items waiting on the instructor; read with the completed count, in the same grouped read. */
+  readonly orientationAwaitingCheckCount: number;
 }
 
 /** The facts that change only when the student, staff or a job writes them. */
@@ -41,6 +43,8 @@ export interface SlowSignals {
   readonly careerDiscoveryComplete: boolean;
   readonly monthlyGoalCount: number;
   readonly sageProposedUnconfirmedGoalCount: number;
+  readonly proposedGoalCount: number;
+  readonly proposedGoalSection: GoalSection | null;
   readonly discoveryAssistantTurnCount: number;
   readonly completedMilestoneCount: number;
   readonly certs: readonly (Certification & { requirements: CertRequirement[] })[];
@@ -57,8 +61,12 @@ async function readShell(tx: Tx, studentId: string): Promise<StudentShell> {
   const readiness = readinessQueries(studentId);
   const goalPlanningCount = await tx.goal.count(nextStepQueries(studentId).goalCount);
   const progression = await tx.progression.findUnique(readiness.progression);
-  const orientationCompletedCount = await tx.orientationProgress.count(readiness.orientationCompletedCount);
-  return { goalPlanningCount, progressionState: progression?.state ?? null, orientationCompletedCount };
+  const orientationGroups = await tx.orientationProgress.groupBy(readiness.orientationGroups);
+  const orientation = orientationCountsFromGroups(orientationGroups);
+  return {
+    goalPlanningCount, progressionState: progression?.state ?? null,
+    orientationCompletedCount: orientation.completedCount, orientationAwaitingCheckCount: orientation.awaitingCheckCount,
+  };
 }
 
 const shellKey = (session: CacheSession) => studentCacheKey(session, "shell");
@@ -69,7 +77,7 @@ const readShellNow = (studentId: string) => withAppReadTransaction((tx) => readS
  */
 const keepShell = (shell: StudentShell) => shell.progressionState !== null;
 
-/** The layout's three facts for a poll: kept ones when there are any, else read and kept. */
+/** The layout's facts for a poll: kept ones when there are any, else read and kept. */
 export function getStudentShell(session: CacheSession): Promise<StudentShell> {
   return cachedWhen(shellKey(session), SHELL_TTL_SECONDS, () => readShellNow(session.id), keepShell);
 }
@@ -106,15 +114,18 @@ async function readReadinessSignals(tx: Tx, studentId: string) {
 async function readNextStepSignals(tx: Tx, studentId: string) {
   const q = nextStepQueries(studentId);
   const careerDiscovery = await tx.careerDiscovery.findUnique(q.careerDiscovery);
-  const monthlyGoalCount = await tx.goal.count(q.monthlyGoalCount);
+  // One read for the monthly and proposed counts. The planning count is the
+  // shell's (readShell), shared with the layout, so it is not taken from here.
+  const goalGroups = await tx.goal.groupBy(q.goalGroups);
+  const { monthlyGoalCount, proposedGoalCount, proposedGoalSection } = goalCountsFromGroups(goalGroups);
   const sageProposedUnconfirmedGoalCount = await tx.goal.count(q.sageProposedUnconfirmedGoalCount);
   const discoveryAssistantTurnCount = await tx.message.count(q.discoveryAssistantTurnCount);
   const completedMilestoneCount = await tx.goal.count(q.completedMilestoneCount);
   const orientationItems = await tx.orientationItem.findMany(orientationItemsQuery(studentId));
   return {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
-    monthlyGoalCount, sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount, completedMilestoneCount,
-    orientationItems,
+    monthlyGoalCount, sageProposedUnconfirmedGoalCount, proposedGoalCount, proposedGoalSection, discoveryAssistantTurnCount,
+    completedMilestoneCount, orientationItems,
   };
 }
 
@@ -170,7 +181,8 @@ export const SLOW_SIGNALS_TTL_SECONDS = 600;
 export function sawStudentRows(slow: SlowSignals): boolean {
   return slow.bhagCompleted || slow.hasResume || slow.portfolioShared || slow.careerDiscoveryComplete
     || slow.certificationsEarned + slow.portfolioItemCount + slow.monthlyGoalCount + slow.sageProposedUnconfirmedGoalCount
-      + slow.discoveryAssistantTurnCount + slow.completedMilestoneCount + slow.linkedGoals + slow.certs.length > 0
+      + slow.proposedGoalCount + slow.discoveryAssistantTurnCount + slow.completedMilestoneCount + slow.linkedGoals
+      + slow.certs.length > 0
     || slow.applicability !== null || slow.educationPlanStatus !== null;
 }
 

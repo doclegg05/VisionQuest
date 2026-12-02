@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useId } from "react";
+import { useState, useEffect, useCallback, useReducer, useRef, useId } from "react";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { getOrientationStepDetail } from "@/lib/orientation-step-resources";
 import {
@@ -12,6 +12,9 @@ import SignaturePad from "@/components/ui/SignaturePad";
 import StudentProfileFormStep from "./StudentProfileFormStep";
 import WizardStepIndicator from "./WizardStepIndicator";
 import WizardCompletion from "./WizardCompletion";
+import { WizardAwaitingInstructor, WizardWatchVideo } from "./WizardEndScreens";
+import { WELCOME_VIDEO_COMPLETED_EVENT } from "./orientation-end-state";
+import { initialWizardEndState, wizardEndReducer } from "./wizard-ending";
 import { WELCOME_VIDEO_ORIENTATION_ITEM_ID } from "@/lib/orientation-welcome-video";
 
 export interface OrientationItem {
@@ -275,7 +278,12 @@ interface CompletedForm {
   type: "signed" | "acknowledged" | "read";
 }
 
-export default function OrientationWizard() {
+interface OrientationWizardProps {
+  /** Orientation was saved as complete before this visit (the student layout's progression state). */
+  savedComplete?: boolean;
+}
+
+export default function OrientationWizard({ savedComplete = false }: OrientationWizardProps) {
   const { checkProgression } = useProgression();
   const [items, setItems] = useState<OrientationItem[]>([]);
   const [steps, setSteps] = useState<WizardStep[]>([]);
@@ -288,17 +296,19 @@ export default function OrientationWizard() {
   const [openedDocument, setOpenedDocument] = useState(false);
   const [showSignature, setShowSignature] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [completed, setCompleted] = useState(false);
   const [completedForms, setCompletedForms] = useState<CompletedForm[]>([]);
-  const [allAlreadyDone, setAllAlreadyDone] = useState(false);
   const [syncError, setSyncError] = useState(false);
   const [syncing, setSyncing] = useState(false);
   // Items claimed done and waiting on instructor verification (P1-1) —
   // seeded from the server, grown as the student marks honor-system steps.
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
-  // Non-null once every remaining step is finished but N items still await
-  // instructor verification — renders the "Almost there" end state.
-  const [awaitingCount, setAwaitingCount] = useState<number | null>(null);
+  // How orientation ends, from current facts: the items as read, this visit's
+  // finished and sent steps, and the welcome video's completion as it happens
+  // (wizard-ending.ts). Replaces separate completed/waiting/video flags.
+  const [end, dispatchEnd] = useReducer(wizardEndReducer, initialWizardEndState);
+  // The completion save runs once per visit, even if this component re-renders
+  // with a new syncCompletion while the request is in flight.
+  const completionSaveStartedRef = useRef(false);
   // Transient "✓ sent" notice shown after an honor-system step is marked.
   const [justSentTitle, setJustSentTitle] = useState<string | null>(null);
 
@@ -319,13 +329,22 @@ export default function OrientationWizard() {
     }
   }, [checkProgression]);
 
-  // If every item was finished in a prior session, the completion flag may
-  // still be unset (the original sync call could have failed). The server
-  // route is idempotent, so re-run the sync whenever this state is detected.
+  // Save completion once the ending says so: on finishing the last step, on
+  // the video finishing last, or when the page opens with every item done but
+  // the flag unsaved (an earlier save failed). The route is idempotent.
   useEffect(() => {
-    if (!allAlreadyDone) return;
+    if (!end.completionRequested || completionSaveStartedRef.current) return;
+    completionSaveStartedRef.current = true;
     void syncCompletion();
-  }, [allAlreadyDone, syncCompletion]);
+  }, [end.completionRequested, syncCompletion]);
+
+  // The welcome video above this wizard tells it when its completion is saved,
+  // so the ending never rests on the item list read when the page opened.
+  useEffect(() => {
+    const onVideoCompleted = () => dispatchEnd({ type: "videoCompleted" });
+    window.addEventListener(WELCOME_VIDEO_COMPLETED_EVENT, onVideoCompleted);
+    return () => window.removeEventListener(WELCOME_VIDEO_COMPLETED_EVENT, onVideoCompleted);
+  }, []);
 
   // Shared by initial load and retry: seeds items, pending-verification
   // state, derived steps, and the correct empty-steps end state.
@@ -338,17 +357,9 @@ export default function OrientationWizard() {
     setPendingIds(new Set(pending.map((item) => item.id)));
 
     const derivedSteps = deriveSteps(fetchedItems);
-    if (derivedSteps.length === 0) {
-      if (pending.length > 0) {
-        // Nothing left for the student — the instructor still has to verify.
-        setAwaitingCount(pending.length);
-      } else {
-        // All items already completed
-        setAllAlreadyDone(true);
-      }
-    }
+    dispatchEnd({ type: "loaded", items: fetchedItems, savedComplete, hasSteps: derivedSteps.length > 0 });
     setSteps(derivedSteps);
-  }, []);
+  }, [savedComplete]);
 
   const fetchData = useCallback(async () => {
     try {
@@ -400,26 +411,42 @@ export default function OrientationWizard() {
    * honor-system steps advance immediately with a "✓ sent" notice.
    */
   async function finishStep(step: WizardStep, completedForm: CompletedForm) {
+    // A second tap before React re-renders with `submitting` must not finish
+    // the step twice (two saves, or two advances past the last step).
+    if (finishInFlightRef.current) return;
+    finishInFlightRef.current = true;
+    try {
+      await finishStepOnce(step, completedForm);
+    } finally {
+      finishInFlightRef.current = false;
+    }
+  }
+
+  async function finishStepOnce(step: WizardStep, completedForm: CompletedForm) {
     setJustSentTitle(null);
-    let pendingCount = pendingIds.size;
+    let nextPendingIds: ReadonlySet<string> = pendingIds;
     let form: CompletedForm | null = completedForm;
 
     if (step.isLastForItem) {
       const { pendingVerification } = await markItemComplete(step.orientationItemId);
+      // The completion save follows the route's rule after every item, so
+      // finishing the last required item saves it while optional steps remain.
+      dispatchEnd({ type: "itemFinished", itemId: step.orientationItemId, pending: pendingVerification });
       if (pendingVerification) {
         const nextPending = new Set(pendingIds).add(step.orientationItemId);
         setPendingIds(nextPending);
-        pendingCount = nextPending.size;
+        nextPendingIds = nextPending;
         form = null;
         setJustSentTitle(step.stepTitle);
       }
     }
-    advanceStep(form, pendingCount);
+    advanceStep(form, nextPendingIds);
   }
 
   // A second tap that lands before React has re-rendered with
-  // `submitting=true` would start a second submit; the ref closes that gap.
+  // `submitting=true` would start a second submit; the refs close that gap.
   const signInFlightRef = useRef(false);
+  const finishInFlightRef = useRef(false);
 
   async function handleSign(dataUrl: string) {
     const step = steps[currentStep];
@@ -484,7 +511,7 @@ export default function OrientationWizard() {
     }
   }
 
-  function advanceStep(completedForm: CompletedForm | null, pendingCount: number) {
+  function advanceStep(completedForm: CompletedForm | null, nextPendingIds: ReadonlySet<string>) {
     const newCompleted = completedForm ? [...completedForms, completedForm] : completedForms;
     setCompletedForms(newCompleted);
     setHasRead(false);
@@ -493,26 +520,17 @@ export default function OrientationWizard() {
     setError(null);
 
     if (currentStep + 1 >= steps.length) {
-      if (pendingCount > 0) {
-        // Every remaining item is waiting on instructor verification — show
-        // the "Almost there" end state instead of the completion celebration.
-        setAwaitingCount(pendingCount);
-      } else {
-        // All done — fire completion
-        completeOrientation(newCompleted);
-      }
+      // Every step's item is now completed or sent; the item list still has
+      // them as they were when it was read, so the ending is told what changed.
+      const stepItemIds = steps.map((s) => s.orientationItemId);
+      dispatchEnd({
+        type: "lastStepFinished",
+        completedIds: stepItemIds.filter((id) => !nextPendingIds.has(id)),
+        pendingIds: [...nextPendingIds],
+      });
     } else {
       setCurrentStep(currentStep + 1);
     }
-  }
-
-  function completeOrientation(forms: CompletedForm[]) {
-    // The student finished every step — show the completion screen right
-    // away and run the sync in the background. If the sync fails the shared
-    // handler shows a non-blocking retry notice on the completion screen.
-    setCompletedForms(forms);
-    setCompleted(true);
-    void syncCompletion();
   }
 
   if (loading) {
@@ -557,63 +575,39 @@ export default function OrientationWizard() {
     </div>
   ) : null;
 
-  if (allAlreadyDone) {
+  const ending = end.ending;
+  const focusOnMount = end.reachedThisVisit;
+  if (ending.kind === "complete") {
+    // This visit's forms when the student just finished; every completed
+    // item's title when the page opened on a finished orientation.
+    const forms = completedForms.length > 0
+      ? completedForms
+      : items.filter((i) => i.completed).map((i) => ({ title: i.label, type: "read" as const }));
     return (
       <div>
         {syncNotice}
         <WizardCompletion
-          completedForms={items
-            .filter((i) => i.completed)
-            .map((i) => ({ title: i.label, type: "read" as const }))}
+          completedForms={forms}
+          celebrate={ending.celebrate}
+          everyItemDone={ending.everyItemDone}
+          stillWaitingCount={ending.stillWaitingIds.length}
+          focusOnMount={focusOnMount}
         />
       </div>
     );
   }
 
-  if (awaitingCount !== null) {
+  if (ending.kind === "waiting") {
     return (
-      <div className="mx-auto max-w-xl text-center py-10">
-        <div className="text-5xl mb-4">⏳</div>
-        <h2 className="font-display text-2xl text-[var(--ink-strong)]">
-          Almost there!
-        </h2>
-        <p className="mt-3 text-sm text-[var(--ink-muted)]">
-          You&apos;ve done your part. Your instructor is checking{" "}
-          <span className="font-semibold text-[var(--ink-strong)]">
-            {awaitingCount} {awaitingCount === 1 ? "step" : "steps"}
-          </span>
-          . You&apos;ll be marked Onboarded as soon as they confirm.
-        </p>
-        <div className="mt-6 rounded-2xl border border-warning bg-warning-soft p-4 text-left">
-          <p className="text-xs font-bold uppercase tracking-widest text-warning mb-2">
-            Waiting on your instructor
-          </p>
-          <div className="space-y-1.5">
-            {items
-              .filter((item) => pendingIds.has(item.id))
-              .map((item) => (
-                <p key={item.id} className="flex items-center gap-2 text-sm text-warning">
-                  <span aria-hidden>✓</span>
-                  <span className="truncate">{item.label}</span>
-                  <span className="ml-auto shrink-0 text-xs text-warning">sent</span>
-                </p>
-              ))}
-          </div>
-        </div>
-        <p className="mt-4 text-xs text-[var(--ink-faint)]">
-          No need to wait here. Keep exploring VisionQuest and check back later.
-        </p>
-      </div>
+      <WizardAwaitingInstructor
+        pendingItems={items.filter((item) => ending.pendingIds.includes(item.id))}
+        focusOnMount={focusOnMount}
+      />
     );
   }
 
-  if (completed) {
-    return (
-      <div>
-        {syncNotice}
-        <WizardCompletion completedForms={completedForms} />
-      </div>
-    );
+  if (ending.kind === "video") {
+    return <WizardWatchVideo othersWaiting={ending.othersWaiting} focusOnMount={focusOnMount} />;
   }
 
   const step = steps[currentStep];

@@ -24,6 +24,8 @@ let starts: TransactionStart[];
 function answer(call: { action: string; modelName: string | undefined }): unknown {
   if (call.action === "executeRaw") return 1;
   if (call.action === "aggregate") return { _count: { _all: 1 } };
+  // The next step's grouped goal read: one planning goal, like the counts above.
+  if (call.action === "groupBy") return [{ level: "monthly", status: "active", _count: { _all: 1 } }];
   if (call.action === "createOne" && call.modelName === "StudentTask") return { id: "task-1", studentId: A.id };
   if (call.action === "findFirst" || call.action === "findUnique") return null;
   if (call.action === "findMany") return [];

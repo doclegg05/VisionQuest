@@ -713,7 +713,7 @@ describe("getAchievementsWithDefs", () => {
     recordGoalSet(state, "bhag");
     const result = getAchievementsWithDefs(state);
     assert.deepEqual(result, [
-      { key: "xp:bhag_set", label: "Dream Defined",  desc: "Set your Big Hairy Audacious Goal" },
+      { key: "xp:bhag_set", label: "Dream Defined",  desc: "Set your Big Vision" },
       { key: "level:2",     label: "Horizon Set",    desc: "Reached Level 2" },
     ]);
   });

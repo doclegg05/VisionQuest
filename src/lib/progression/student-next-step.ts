@@ -6,10 +6,17 @@ import {
   countStudentVisibleAlertsOfType,
 } from "@/lib/student-alerts";
 import type { ProgressionState } from "./engine";
+import { orientationWaitsForInstructor, type OrientationStepCounts } from "./orientation-waiting";
 import {
   fetchStudentReadinessData,
-  type StudentReadinessData,
+  type PerStudentReadinessData,
 } from "./fetch-readiness-data";
+import {
+  GOAL_SECTION_LINKS,
+  INSTRUCTOR_GOAL_REVIEW,
+  goalSectionForLevel,
+  type GoalSection,
+} from "./goal-review";
 
 export type PathStepKey =
   | "orientation"
@@ -23,11 +30,25 @@ export type PathStepKey =
 
 export type PathStepStatus = "locked" | "available" | "active" | "complete" | "blocked";
 
+/**
+ * The Goals page section that holds a proposed goal: the Big Vision block for
+ * a Big Vision (level "bhag"), the goal list ("My Goal Roadmap") for any other.
+ * Defined in ./goal-review, which the chat's goal receipt also reads.
+ */
+export type { GoalSection };
+
 export interface PathStep {
   key: PathStepKey;
   label: string;
   status: PathStepStatus;
   description: string;
+  /**
+   * Set on the current step only while it waits on the instructor (see
+   * `StudentNextStepResult.waitingOnInstructor`): the Orientation step or the
+   * Goal step, never both. Carried on the step too, so a card that is given
+   * only the steps can still show the waiting state.
+   */
+  waitingOnInstructor?: true;
 }
 
 export interface StudentNextStepResult {
@@ -38,6 +59,16 @@ export interface StudentNextStepResult {
   actionLabel: string;
   actionLink: string;
   steps: PathStep[];
+  /**
+   * True only when the current step's next move is the instructor's, not the
+   * student's. Two cases, never at once: the Orientation step is current and
+   * every orientation item is done or waiting on the instructor's check; or
+   * the Goal step is current and every goal the student has is one Sage wrote
+   * down. The card then shows a waiting state instead of a task.
+   */
+  waitingOnInstructor: boolean;
+  /** In the waiting state, the Goals page section that holds the waiting goal; null otherwise. */
+  waitingGoalSection: GoalSection | null;
 }
 
 export interface StudentNextStepSignals {
@@ -53,6 +84,13 @@ export interface StudentNextStepSignals {
    * never blocks the journey.
    */
   orientationComplete: boolean;
+  /**
+   * The student's orientation items: how many are completed, how many wait on
+   * the instructor's check, and how many there are in all (every item, the
+   * optional ones and the welcome video included, as `orientationComplete`
+   * counts them).
+   */
+  orientationCounts: OrientationStepCounts;
   bhagCompleted: boolean;
   hasCompletedDiscovery: boolean;
   goalCount: number;
@@ -73,13 +111,22 @@ export interface StudentNextStepSignals {
   /**
    * Planning-status goals that are Sage proposals still awaiting instructor
    * confirmation (sourceMessageId set, never confirmed). When every planning
-   * goal is one of these, the next-step surfaces "confirm with your coach"
+   * goal is one of these, the next-step surfaces "confirm with your instructor"
    * instead of silently advancing. Phase gating (hasGoals) is unchanged.
    */
   sageProposedUnconfirmedGoalCount: number;
   /**
+   * Goals with status "proposed": the status a goal Sage writes down in chat
+   * is saved with, before an instructor checks it. They do not count as
+   * goals for the path's locks (hasGoals), but a student whose only goals are
+   * these has done the Goal step's part and is waiting on the instructor.
+   */
+  proposedGoalCount: number;
+  /** Where the proposed goals sit on the Goals page (goalCountsFromGroups); null with none. */
+  proposedGoalSection: GoalSection | null;
+  /**
    * Assistant turns across the student's discovery-stage conversations.
-   * Used only to surface a "ask your coach to review" nudge when discovery
+   * Used only to surface an "ask your instructor to review" nudge when discovery
    * never completes despite a long-running conversation.
    */
   discoveryAssistantTurnCount: number;
@@ -88,12 +135,47 @@ export interface StudentNextStepSignals {
 /**
  * Assistant turns in discovery-stage conversations after which an incomplete
  * discovery is treated as stalled and the student is nudged to ask their
- * coach for a manual review.
+ * instructor for a manual review.
  */
 export const DISCOVERY_STALL_ASSISTANT_TURNS = 10;
 
+/**
+ * The orientation waiting state's words. The verb is INSTRUCTOR_GOAL_REVIEW's,
+ * so goals and orientation say the instructor does the same thing.
+ */
+const ORIENTATION_WAITING_COPY: WaitingCopy = {
+  title: `${INSTRUCTOR_GOAL_REVIEW} your orientation`,
+  description: `You did your part. ${INSTRUCTOR_GOAL_REVIEW} the steps you finished. You don't need to do anything else now.`,
+  // The step after Orientation on the path is Discover: talking with Sage
+  // about career interests (see the steps list in resolveStudentNextStep).
+  whyItMatters: "When your instructor is done, you can start your next step: talking with Sage about jobs you like.",
+  actionLabel: "See what you sent",
+};
+
+interface WaitingCopy {
+  title: string;
+  description: string;
+  whyItMatters: string;
+  actionLabel: string;
+}
+
+/** The waiting state's words, singular or plural from the proposed-goal count. */
+function waitingOnInstructorCopy(proposedGoalCount: number): WaitingCopy {
+  const one = proposedGoalCount === 1;
+  const goals = one ? "goal" : "goals";
+  const them = one ? "it" : "them";
+  return {
+    title: `${INSTRUCTOR_GOAL_REVIEW} your ${goals}`,
+    description:
+      `Sage wrote down your ${goals}. Your instructor will look at ${them} and talk with you about ${them}. ` +
+      "You don't need to do anything else now.",
+    whyItMatters: `Your instructor helps make sure your ${goals} ${one ? "fits" : "fit"} the job you want.`,
+    actionLabel: one ? "See My Goal" : "See My Goals",
+  };
+}
+
 const DISCOVERY_STALL_NUDGE =
-  "Been chatting for a while? Ask your coach to review your discovery and mark it complete.";
+  "Been chatting for a while? Ask your instructor to review your discovery and mark it complete.";
 
 function buildStep(
   key: PathStepKey,
@@ -131,6 +213,20 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     signals.sageProposedUnconfirmedGoalCount >= signals.goalCount;
   const interceptForGoalConfirmation =
     signals.hasCompletedDiscovery && hasGoals && goalsAwaitConfirmationOnly && !hasLearningProgress;
+  // The Goal step is the active step and every goal the student has is one
+  // Sage wrote down. The goal is written; the next move is the instructor's.
+  const goalWaitsForInstructor =
+    signals.orientationComplete && signals.hasCompletedDiscovery && !hasGoals && signals.proposedGoalCount > 0;
+  // The Orientation step is the active step and nothing on it is the
+  // student's to do: every item is done or waiting on the instructor.
+  const orientationWaiting = orientationWaitsForInstructor(signals.orientationComplete, signals.orientationCounts);
+  // The waiting words, built once and read by the card and by the Goal step.
+  const waitingCopy = goalWaitsForInstructor ? waitingOnInstructorCopy(signals.proposedGoalCount) : null;
+  // Which Goals page section holds the waiting goal. A count with no section
+  // (a caller that did not read one) falls back to the goal list.
+  const waitingGoalSection: GoalSection | null = goalWaitsForInstructor
+    ? signals.proposedGoalSection ?? "roadmap"
+    : null;
 
   const orientationStatus: PathStepStatus = signals.orientationComplete ? "complete" : "active";
   const discoverStatus: PathStepStatus = signals.hasCompletedDiscovery
@@ -181,7 +277,11 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   let actionLabel = "Chat with Sage";
   let actionLink = "/chat";
 
-  if (!signals.orientationComplete) {
+  if (orientationWaiting) {
+    currentStepKey = "orientation";
+    ({ title, description, whyItMatters, actionLabel } = ORIENTATION_WAITING_COPY);
+    actionLink = "/orientation";
+  } else if (!signals.orientationComplete) {
     currentStepKey = "orientation";
     title = "Finish your orientation checklist";
     description = "Complete each item on your orientation checklist. It gets you set up for the program.";
@@ -194,18 +294,22 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     if (signals.discoveryAssistantTurnCount >= DISCOVERY_STALL_ASSISTANT_TURNS) {
       // The discovery conversation has run long without completing —
       // usually the automatic extractor never fired. Keep chatting as the
-      // primary action, but tell the student a coach can unblock them.
+      // primary action, but tell the student an instructor can unblock them.
       description = `${description} ${DISCOVERY_STALL_NUDGE}`;
     }
   } else if (interceptForGoalConfirmation) {
     currentStepKey = "goal";
-    title = "Confirm this goal with your coach";
+    title = "Confirm this goal with your instructor";
     description =
       "Sage suggested your current goals. Ask your instructor to look them over and confirm they fit your plan.";
     whyItMatters =
-      "A quick check-in makes your plan official and keeps you and your coach working toward the same target.";
+      "A quick check-in makes your plan official. It keeps you and your instructor working toward the same target.";
     actionLabel = "Review My Goals";
     actionLink = "/goals";
+  } else if (waitingCopy) {
+    currentStepKey = "goal";
+    ({ title, description, whyItMatters, actionLabel } = waitingCopy);
+    actionLink = GOAL_SECTION_LINKS[waitingGoalSection ?? "roadmap"];
   } else if (!hasGoals) {
     currentStepKey = "goal";
     title = "Set and confirm your goals";
@@ -274,9 +378,13 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
   }
 
   const steps: PathStep[] = [
-    buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
+    orientationWaiting
+      ? { ...buildStep("orientation", "Orientation", orientationStatus, ORIENTATION_WAITING_COPY.title), waitingOnInstructor: true }
+      : buildStep("orientation", "Orientation", orientationStatus, "Finish program basics"),
     buildStep("discover", "Discover", discoverStatus, "Explore career paths"),
-    buildStep("goal", "Goal", goalStatus, "Set career focus"),
+    waitingCopy
+      ? { ...buildStep("goal", "Goal", goalStatus, waitingCopy.title), waitingOnInstructor: true }
+      : buildStep("goal", "Goal", goalStatus, "Set career focus"),
     buildStep("learn", "Learn", learnStatus, "Build skills"),
     buildStep("prove", "Prove", proveStatus, "Collect proof"),
     buildStep("prepare", "Prepare", prepareStatus, "Ready your resume"),
@@ -292,6 +400,8 @@ export function resolveStudentNextStep(signals: StudentNextStepSignals): Student
     actionLabel,
     actionLink,
     steps,
+    waitingOnInstructor: orientationWaiting || goalWaitsForInstructor,
+    waitingGoalSection,
   };
 }
 
@@ -312,6 +422,8 @@ export interface NextStepFacts {
   goalCount: number;
   monthlyGoalCount: number;
   sageProposedUnconfirmedGoalCount: number;
+  proposedGoalCount: number;
+  proposedGoalSection: GoalSection | null;
   discoveryAssistantTurnCount: number;
   completedMilestoneCount: number;
   savedJobCount: number;
@@ -319,6 +431,51 @@ export interface NextStepFacts {
   openAlertCount: number;
   jobsReadyAlertCount: number;
   openTaskCount: number;
+}
+
+/** One row of the grouped goal read: how many goals share a level and a status. */
+export interface GoalGroupRow {
+  level: string;
+  status: string;
+  _count: { _all: number };
+}
+
+/** The goal counts the next step needs, from the grouped read. */
+export interface GoalCounts {
+  goalCount: number;
+  monthlyGoalCount: number;
+  proposedGoalCount: number;
+  /**
+   * Where the proposed goals sit on the Goals page: "bigVision" when any is a
+   * Big Vision (it is first on the page), "roadmap" for any other level, null
+   * with none.
+   */
+  proposedGoalSection: GoalSection | null;
+}
+
+const PLANNING_STATUS_SET: ReadonlySet<string> = new Set(GOAL_PLANNING_STATUSES);
+
+/**
+ * Splits the grouped goal read into its three counts. Pure. `goalCount` is the
+ * planning-status count `nextStepQueries(...).goalCount` asks for, so the two
+ * always agree; `monthlyGoalCount` is its monthly part; `proposedGoalCount`
+ * is the goals Sage wrote down that no instructor has checked yet.
+ */
+export function goalCountsFromGroups(rows: readonly GoalGroupRow[]): GoalCounts {
+  return rows.reduce<GoalCounts>((counts, row) => {
+    const n = row._count._all;
+    if (row.status === "proposed") {
+      const section: GoalSection =
+        goalSectionForLevel(row.level) === "bigVision" || counts.proposedGoalSection === "bigVision" ? "bigVision" : "roadmap";
+      return { ...counts, proposedGoalCount: counts.proposedGoalCount + n, proposedGoalSection: section };
+    }
+    if (!PLANNING_STATUS_SET.has(row.status)) return counts;
+    return {
+      ...counts,
+      goalCount: counts.goalCount + n,
+      monthlyGoalCount: counts.monthlyGoalCount + (row.level === "monthly" ? n : 0),
+    };
+  }, { goalCount: 0, monthlyGoalCount: 0, proposedGoalCount: 0, proposedGoalSection: null });
 }
 
 /**
@@ -337,7 +494,12 @@ export function nextStepQueries(studentId: string) {
   return {
     careerDiscovery: { where: { studentId }, select: { status: true } },
     goalCount: { where: { studentId, status: { in: [...GOAL_PLANNING_STATUSES] } } },
-    monthlyGoalCount: { where: { studentId, level: "monthly", status: { in: [...GOAL_PLANNING_STATUSES] } } },
+    // One read for the planning, monthly and proposed counts (goalCountsFromGroups).
+    goalGroups: {
+      by: ["level", "status"],
+      where: { studentId, status: { in: [...GOAL_PLANNING_STATUSES, "proposed"] } },
+      _count: { _all: true },
+    },
     sageProposedUnconfirmedGoalCount: {
       where: { studentId, status: { in: unconfirmablePlanningStatuses }, sourceMessageId: { not: null }, confirmedAt: null },
     },
@@ -349,7 +511,7 @@ export function nextStepQueries(studentId: string) {
   } satisfies {
     careerDiscovery: Prisma.CareerDiscoveryFindUniqueArgs;
     goalCount: Prisma.GoalCountArgs;
-    monthlyGoalCount: Prisma.GoalCountArgs;
+    goalGroups: Prisma.GoalGroupByArgs;
     sageProposedUnconfirmedGoalCount: Prisma.GoalCountArgs;
     discoveryAssistantTurnCount: Prisma.MessageCountArgs;
     completedMilestoneCount: Prisma.GoalCountArgs;
@@ -360,8 +522,8 @@ export function nextStepQueries(studentId: string) {
 }
 
 /** The next step from facts already read. Pure. */
-export function nextStepFromFacts(readinessData: StudentReadinessData, facts: NextStepFacts): StudentNextStepResult {
-  const { state, bhagCompleted } = readinessData;
+export function nextStepFromFacts(readinessData: PerStudentReadinessData, facts: NextStepFacts): StudentNextStepResult {
+  const { state, bhagCompleted, orientationProgress } = readinessData;
   // Journey step 0. buildReadinessSnapshot already resolved the all-items
   // convention into state.orientationComplete (persisted flag OR every
   // orientation item complete); an unseeded checklist never blocks.
@@ -370,6 +532,11 @@ export function nextStepFromFacts(readinessData: StudentReadinessData, facts: Ne
   return resolveStudentNextStep({
     state,
     orientationComplete,
+    orientationCounts: {
+      completed: orientationProgress.completed,
+      pending: readinessData.orientationAwaitingCheckCount,
+      total: orientationProgress.total,
+    },
     bhagCompleted,
     hasCompletedDiscovery: careerDiscoveryComplete,
     ...counts,
@@ -382,19 +549,18 @@ export async function getStudentNextStep(
    * Readiness data the caller already fetched (or is fetching) for its own
    * render — passing it avoids a duplicate 8-query readiness fetch.
    */
-  preloadedReadinessData?: StudentReadinessData | Promise<StudentReadinessData>,
+  preloadedReadinessData?: PerStudentReadinessData | Promise<PerStudentReadinessData>,
 ): Promise<StudentNextStepResult> {
   const q = nextStepQueries(studentId);
   // Run ALL queries in parallel, including readiness data if not preloaded.
   const [
-    readinessData, careerDiscovery, goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount,
+    readinessData, careerDiscovery, goalGroups, sageProposedUnconfirmedGoalCount,
     discoveryAssistantTurnCount, completedMilestoneCount, savedJobCount, applicationCount,
     openAlertCount, jobsReadyAlertCount, openTaskCount,
   ] = await Promise.all([
     preloadedReadinessData ?? fetchStudentReadinessData(studentId),
     prisma.careerDiscovery.findUnique(q.careerDiscovery),
-    prisma.goal.count(q.goalCount),
-    prisma.goal.count(q.monthlyGoalCount),
+    prisma.goal.groupBy(q.goalGroups),
     prisma.goal.count(q.sageProposedUnconfirmedGoalCount),
     prisma.message.count(q.discoveryAssistantTurnCount),
     prisma.goal.count(q.completedMilestoneCount),
@@ -406,7 +572,7 @@ export async function getStudentNextStep(
   ]);
   return nextStepFromFacts(readinessData, {
     careerDiscoveryComplete: careerDiscovery?.status === "complete",
-    goalCount, monthlyGoalCount, sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount,
+    ...goalCountsFromGroups(goalGroups), sageProposedUnconfirmedGoalCount, discoveryAssistantTurnCount,
     completedMilestoneCount, savedJobCount, applicationCount, openAlertCount, jobsReadyAlertCount, openTaskCount,
   });
 }

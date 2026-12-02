@@ -74,6 +74,10 @@ const REJECTED: Record<string, string> = {
     'const log = flag ? logger.error : logger.info;\n    log("x", { error: String(err) });',
   ),
   "a logger method passed as an argument": `${PRELUDE}export function probe() {\n  each(logger.error);\n}\n`,
+  // A memory subject id is a student id on student turns (SG8).
+  "a subjectId shorthand": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subjectId });\n}\n`,
+  "a subjectId key": `${PRELUDE}export function probe(id: string) {\n  logger.error("x", { subjectId: id });\n}\n`,
+  "a subjectId value under another key": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subject: subjectId });\n}\n`,
 };
 
 const ALLOWED: Record<string, string> = {

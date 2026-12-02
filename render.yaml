@@ -11,6 +11,17 @@ services:
     buildCommand: npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build
     startCommand: npm run prisma:migrate:deploy && npm start
     healthCheckPath: /api/health
+    # A commit that changes only the nightly benchmark results does not
+    # auto-deploy (render.com/docs/monorepo-support, "Setting build filters").
+    # Paths are from the repository root. A commit that also touches any other
+    # file still deploys, and a manual deploy ignores this filter. Render
+    # reads this only if the service is synced from this file (readiness O-6),
+    # so the merge commit's skip phrase in .github/workflows/benchmarks.yml
+    # is the guard that works today. A sync replaces any build filter set in
+    # the dashboard. Pinned by src/lib/ci-benchmarks-openrouter.test.ts.
+    buildFilter:
+      ignoredPaths:
+        - "reports/benchmarks/latest/**"
     envVars:
       - key: NODE_ENV
         value: production
@@ -177,6 +188,14 @@ services:
         sync: false
       - key: CRON_SECRET
         generateValue: true
+      # RH2: the bearer token for GET /api/ops/status, read by the "Ops
+      # status" workflow. Its own value, exactly 64 hex characters
+      # (openssl rand -hex 32), used for nothing else; the same value is the
+      # `ops-status` GitHub environment's secret, never a repository secret.
+      # Unset or any other form, the route stays closed and answers 401. No
+      # value here, so a Blueprint sync never sets or clears it.
+      - key: OPS_READ_TOKEN
+        sync: false
       # Held by the external intake automation (Power Automate). Deliberately
       # NOT CRON_SECRET: src/lib/csrf.ts has no fallback between them, so a
       # leak on the vendor side cannot reach /api/internal/*. Generated here so

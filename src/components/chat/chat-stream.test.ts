@@ -35,6 +35,17 @@ describe("readChatStream", () => {
     assert.deepEqual(result, { completed: true, content: "Hi there", events: [] });
   });
 
+  // FS4: the reply keeps the id the server saved it under, so a goal's
+  // sourceMessageId can find it. An older done event without it still reads.
+  it("hands back the saved reply's id from the done event", async () => {
+    const { handlers } = recorder();
+    const result = await readChatStream(
+      sseResponse([{ conversationId: "c1", userMessageId: "m1" }, { text: "Hi" }, { done: true, conversationId: "c1", assistantMessageId: "m2" }]),
+      handlers,
+    );
+    assert.deepEqual(result, { completed: true, content: "Hi", events: [], assistantMessageId: "m2" });
+  });
+
   it("(1) an error after some text throws the server's failure, after the text was reported", async () => {
     const { seen, handlers } = recorder();
     await assert.rejects(

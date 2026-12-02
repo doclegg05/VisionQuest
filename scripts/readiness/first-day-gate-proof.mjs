@@ -19,7 +19,8 @@ const mutations = [
   // Continue replaces /dashboard and refreshes. A refresh of the old password
   // route can also redirect to /settings once its password flag is cleared.
   // Both are protected by this layout; neither may bypass recovery normally.
-  { path: layout, from: 'redirect("/recovery-setup");', to: "void 0;", gate: "/recovery-setup", next: ["/dashboard", "/settings"] },
+  // The dashboard then sends a student with no welcome completion to the tour.
+  { path: layout, from: 'redirect("/recovery-setup");', to: "void 0;", gate: "/recovery-setup", next: ["/dashboard", "/settings", "/welcome"] },
 ];
 const originals = new Map(mutations.map(({ path }) => [path, readFileSync(path, "utf8")]));
 const output = "reports/first-day-gate-proof";
