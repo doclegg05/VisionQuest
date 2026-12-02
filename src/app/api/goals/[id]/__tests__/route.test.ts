@@ -383,3 +383,36 @@ describe("PATCH /api/goals/[id] — proposed-goal completion guard (F23 / VQ-R-0
     assert.equal(mockGoalUpdate.mock.callCount(), 1);
   });
 });
+
+describe("PATCH /api/goals/[id] — reviving a dismissed Sage goal (FS13)", () => {
+  const dismissedSageGoal = { ...sageProposedGoal, id: "goal-sage-dismissed", status: "abandoned", confirmedAt: null };
+
+  beforeEach(() => {
+    mockGoalFindFirst.mock.resetCalls();
+    mockGoalUpdate.mock.resetCalls();
+    mockEnsureGoalLevelProgression.mock.resetCalls();
+    mockUpdateProgression.mock.resetCalls();
+  });
+
+  it("loads confirmedAt so the transition can tell a confirmed goal from one no instructor saw", async () => {
+    mockGoalFindFirst.mock.mockImplementation(async () => dismissedSageGoal);
+    mockGoalUpdate.mock.mockImplementation(async ({ data }) => ({ ...dismissedSageGoal, ...data }));
+
+    await studentRoute.PATCH(patchRequest(dismissedSageGoal, { status: "active" }), studentCtx(dismissedSageGoal.id));
+
+    const { select } = mockGoalFindFirst.mock.calls[0].arguments[0];
+    assert.equal(select.confirmedAt, true);
+  });
+
+  it("sends a never-confirmed Sage goal back to proposed, not active, and it does not count", async () => {
+    mockGoalFindFirst.mock.mockImplementation(async () => dismissedSageGoal);
+    mockGoalUpdate.mock.mockImplementation(async ({ data }) => ({ ...dismissedSageGoal, ...data }));
+
+    const res = await studentRoute.PATCH(patchRequest(dismissedSageGoal, { status: "active" }), studentCtx(dismissedSageGoal.id));
+
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.goal.status, "proposed");
+    assert.equal(mockEnsureGoalLevelProgression.mock.callCount(), 0);
+  });
+});

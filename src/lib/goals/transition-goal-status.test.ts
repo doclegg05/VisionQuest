@@ -305,3 +305,120 @@ describe("applyGoalTransition — proposed-goal guard writes nothing (F23)", () 
     assert.equal(mockUpdateProgression.mock.callCount(), 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// FS13: a goal Sage wrote down cannot count toward the plan until an
+// instructor has confirmed it. Two paths around that rule:
+//   A. a student dismisses a Sage-proposed goal, then brings it back;
+//   B. staff move a Sage-proposed goal into a counting status without
+//      confirming it, so nothing records that an instructor accepted it.
+// ---------------------------------------------------------------------------
+
+describe("FS13 A: a student reviving a dismissed Sage goal", () => {
+  beforeEach(resetAll);
+
+  const dismissedSageGoal = (overrides: Partial<Snapshot> = {}) =>
+    goal({ status: "abandoned", sourceMessageId: "msg-1", confirmedAt: null, ...overrides });
+
+  it("returns a never-confirmed Sage goal to proposed instead of a counting status", async () => {
+    for (const to of ["active", "in_progress", "blocked", "completed"] as const) {
+      resetAll();
+      const result = await helper.applyGoalTransition({
+        actor: STUDENT,
+        goal: dismissedSageGoal(),
+        request: { to },
+      });
+      assert.equal(result.ok, true, `abandoned -> ${to} should not dead-end the student`);
+      assert.equal(mockGoalUpdate.mock.callCount(), 1);
+      const { data } = mockGoalUpdate.mock.calls[0].arguments[0];
+      assert.equal(data.status, "proposed", `abandoned -> ${to} must wait for the instructor again`);
+      assert.equal(data.confirmedAt, undefined, "a student revive records no confirmation");
+      assert.equal(data.confirmedBy, undefined);
+      assert.equal(mockEnsureGoalLevelProgression.mock.callCount(), 0, "proposed does not count toward the plan");
+      assert.equal(mockUpdateProgression.mock.callCount(), 0, "no BHAG XP for an unconfirmed goal");
+    }
+  });
+
+  it("the Sage tool path (decide first) sees the same proposed outcome", () => {
+    assert.deepEqual(helper.decideGoalTransition(STUDENT, dismissedSageGoal(), { to: "active" }), {
+      ok: true,
+      change: { to: "proposed", confirms: false },
+    });
+  });
+
+  it("keeps today's revive for a Sage goal an instructor confirmed before it was dismissed", () => {
+    const confirmedThenDismissed = dismissedSageGoal({ confirmedAt: new Date("2026-11-20T10:00:00Z") });
+    assert.deepEqual(helper.decideGoalTransition(STUDENT, confirmedThenDismissed, { to: "active" }), {
+      ok: true,
+      change: { to: "active", confirms: false },
+    });
+  });
+
+  it("keeps today's revive for a goal the student wrote themselves", () => {
+    const selfWritten = dismissedSageGoal({ sourceMessageId: null });
+    assert.deepEqual(helper.decideGoalTransition(STUDENT, selfWritten, { to: "active" }), {
+      ok: true,
+      change: { to: "active", confirms: false },
+    });
+  });
+});
+
+describe("FS13 B: staff moving a Sage-proposed goal into a counting status", () => {
+  beforeEach(resetAll);
+
+  for (const to of ["active", "in_progress", "blocked", "completed"] as const) {
+    it(`records who confirmed it and when on proposed -> ${to}`, async () => {
+      const before = Date.now();
+      const result = await helper.applyGoalTransition({
+        actor: STAFF,
+        goal: goal({ status: "proposed", sourceMessageId: "msg-1", confirmedAt: null }),
+        request: { to },
+      });
+      assert.equal(result.ok, true);
+      const { data } = mockGoalUpdate.mock.calls[0].arguments[0];
+      assert.equal(data.status, to, "staff keep the status they chose");
+      assert.equal(data.confirmedBy, STAFF.id);
+      assert.ok(data.confirmedAt instanceof Date, "confirmedAt is stamped");
+      assert.ok(data.confirmedAt.getTime() >= before);
+    });
+  }
+
+  it("records the confirmation when staff revive a never-confirmed dismissed Sage goal", async () => {
+    await helper.applyGoalTransition({
+      actor: STAFF,
+      goal: goal({ status: "abandoned", sourceMessageId: "msg-1", confirmedAt: null }),
+      request: { to: "active" },
+    });
+    const { data } = mockGoalUpdate.mock.calls[0].arguments[0];
+    assert.equal(data.status, "active");
+    assert.equal(data.confirmedBy, STAFF.id);
+  });
+
+  it("records no confirmation when staff dismiss a Sage-proposed goal", async () => {
+    await helper.applyGoalTransition({
+      actor: STAFF,
+      goal: goal({ status: "proposed", sourceMessageId: "msg-1", confirmedAt: null }),
+      request: { to: "abandoned" },
+    });
+    const { data } = mockGoalUpdate.mock.calls[0].arguments[0];
+    assert.deepEqual(data, { status: "abandoned" });
+  });
+
+  it("does not overwrite an earlier confirmation or stamp a self-written goal", async () => {
+    const earlier = new Date("2026-11-20T10:00:00Z");
+    await helper.applyGoalTransition({
+      actor: STAFF,
+      goal: goal({ status: "abandoned", sourceMessageId: "msg-1", confirmedAt: earlier }),
+      request: { to: "active" },
+    });
+    assert.deepEqual(mockGoalUpdate.mock.calls[0].arguments[0].data, { status: "active" });
+
+    resetAll();
+    await helper.applyGoalTransition({
+      actor: STAFF,
+      goal: goal({ status: "abandoned", sourceMessageId: null, confirmedAt: null }),
+      request: { to: "active" },
+    });
+    assert.deepEqual(mockGoalUpdate.mock.calls[0].arguments[0].data, { status: "active" });
+  });
+});
