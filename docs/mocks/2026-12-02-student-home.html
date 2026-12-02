@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Home Mock</title>
+<!--
+  VisionQuest student home, design mock for spec SH1 (docs/plans/2026-12-01-review-findings-specs.md).
+  Self-contained: no network. Token values copied from src/app/globals.css (light :root, dark [data-theme="dark"]).
+  Everything inside .vq is the design. Everything outside it (control strip, notes) is mock chrome.
+  All names are invented.
+-->
+<style>
+/* ---------- Mock chrome (not part of the design) ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: #e6e8eb; color: #1f2328;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px; line-height: 1.5;
+}
+.chrome { max-width: 1340px; margin: 0 auto; padding: 16px; }
+.chrome h1 { font-size: 20px; margin: 0 0 4px; }
+.chrome .sub { margin: 0 0 12px; color: #4b5563; font-size: 14px; }
+.strip {
+  display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end;
+  background: #fff; border: 1px dashed #9aa1aa; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px;
+}
+.strip fieldset { border: 0; margin: 0; padding: 0; }
+.strip legend { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #4b5563; margin-bottom: 4px; padding: 0; }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg button {
+  font: inherit; font-size: 14px; min-height: 40px; padding: 6px 12px; border-radius: 6px;
+  border: 1px solid #9aa1aa; background: #fff; color: #1f2328; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: #1f2328; color: #fff; border-color: #1f2328; }
+.readout { font-size: 14px; color: #1f2328; margin-left: auto; }
+.readout strong { font-variant-numeric: tabular-nums; }
+.stage { overflow-x: auto; padding-bottom: 8px; }
+.device {
+  margin: 0 auto; border: 10px solid #1f2328; border-radius: 28px; overflow: hidden;
+  background: #1f2328;
+}
+.device.phone { width: 395px; }   /* 375 screen + 2 x 10 bezel */
+.device.desktop { width: 1300px; border-radius: 12px; } /* 1280 screen */
+.notes {
+  max-width: 760px; margin: 24px auto 48px; background: #fff; border-radius: 8px; padding: 20px 24px;
+  font-size: 16px; line-height: 1.6;
+}
+.notes h2 { font-size: 19px; margin: 24px 0 8px; }
+.notes h2:first-child { margin-top: 0; }
+.notes ul, .notes ol { padding-left: 22px; margin: 0; }
+.notes li { margin: 6px 0; }
+.notes .why { color: #4b5563; }
+
+/* ---------- The design: VisionQuest tokens ---------- */
+.vq {
+  --primary: #007baf;
+  --on-primary: #ffffff;
+  --surface-base: #edf3f7;
+  --surface-raised: #ffffff;
+  --surface-muted: rgba(0, 64, 113, 0.05);
+  --surface-interactive: rgba(0, 64, 113, 0.08);
+  --ink-strong: #004071;
+  --ink-muted: #60636b;
+  --border: #d1d3d4;
+  --border-strong: rgba(0, 64, 113, 0.16);
+  --accent-green: #1e7a2e;
+  --on-accent: #ffffff;
+  --success-text: #1e7a2e;
+  --info-text: #004071;
+  --warning-fill: #d3b257;
+  --alert-mark: #ad8806;   /* --accent-gold, light: gold that reaches 3:1 on white */
+  --badge-info-bg: rgba(0, 123, 175, 0.1);
+  --badge-info-text: #004071;
+  --badge-success-bg: rgba(55, 181, 80, 0.08);
+  --badge-success-text: #1e7a2e;
+  --badge-error-bg: rgba(167, 37, 63, 0.1);
+  --badge-error-text: #a7253f;
+  --grad-progress: linear-gradient(90deg, #007baf 0%, #d3b257 100%);
+  --progress-edge: #004071;
+  --glow-green: rgba(55, 181, 80, 0.15);
+  --shadow-card: 0 4px 15px rgba(0, 64, 113, 0.08);
+  --focus-outline: #004071;
+  --focus-halo: rgba(211, 178, 87, 0.55);
+  --radius-md: 8px;
+  --font-body: "Outfit", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "DM Serif Display", Georgia, "Times New Roman", serif;
+
+  background: var(--surface-base);
+  color: var(--ink-strong);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.vq[data-theme="dark"] {
+  --surface-base: #00133f;
+  --surface-raised: #004071;
+  --surface-muted: rgba(255, 255, 255, 0.05);
+  --surface-interactive: rgba(255, 255, 255, 0.08);
+  --ink-strong: #ffffff;
+  --ink-muted: rgba(255, 255, 255, 0.75);
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --success-text: #ffffff;
+  --info-text: #ffffff;
+  --badge-info-bg: rgba(0, 123, 175, 0.3);
+  --badge-info-text: #ffffff;
+  --badge-success-bg: rgba(55, 181, 80, 0.2);
+  --badge-success-text: #ffffff;
+  --badge-error-bg: rgba(167, 37, 63, 0.35);
+  --badge-error-text: #ffffff;
+  --alert-mark: #d3b257;   /* --accent-gold, dark */
+  --progress-edge: #d3b257;
+  --glow-green: rgba(55, 181, 80, 0.25);
+  --shadow-card: 0 4px 15px rgba(0, 19, 63, 0.6);
+  --focus-outline: #d3b257;
+  --focus-halo: rgba(211, 178, 87, 0);
+}
+.vq *:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; box-shadow: 0 0 0 5px var(--focus-halo); }
+.vq a { color: inherit; }
+.vq svg { flex-shrink: 0; }
+.vq .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Screen sizes */
+.vq.phone { height: 812px; display: flex; flex-direction: column; }
+.vq.desktop { height: 800px; display: flex; gap: 0; }
+
+/* The page scroll area (stands in for app-main) */
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.phone .scroll { display: flex; flex-direction: column; }
+.phone .page { padding: 14px 14px 108px; flex: 1; }     /* page-shell + app-main pb-28, less the in-flow bar */
+.desktop .scroll { padding: 20px 20px 40px 16px; }
+
+/* Phone top bar (MobileTopBar) */
+.topbar {
+  position: sticky; top: 12px; z-index: 5; margin: 12px 8px 0;
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--border); border-radius: 24px; padding: 12px 8px;
+  background: color-mix(in srgb, var(--surface-base) 95%, transparent);
+  box-shadow: var(--shadow-card);
+}
+.lockup { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; min-height: 44px; text-decoration: none; }
+.lockup .mark { width: 32px; height: 32px; border-radius: 8px; background: var(--primary); color: #fff; display: grid; place-items: center; }
+.lockup .t { font-family: var(--font-display); font-size: 19px; line-height: 1.1; display: block; }
+.lockup .s { font-size: 13px; color: var(--ink-muted); line-height: 1.2; display: block; }
+.iconbtn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; border: 0; background: transparent; color: var(--ink-strong); }
+.logout {
+  min-height: 44px; width: 80px; border-radius: 16px; border: 1px solid var(--border); background: transparent;
+  color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 600;
+}
+
+/* Phone bottom bar */
+.bottombar {
+  position: sticky; bottom: 0; z-index: 5; margin-top: auto;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-base) 95%, transparent);
+  display: flex; align-items: flex-end; justify-content: space-around; padding: 6px 8px 8px;
+}
+.tab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 12px; min-height: 44px; text-decoration: none; color: var(--ink-muted); font-size: 13px; font-weight: 500; line-height: 1.2; }
+.tab.on { color: var(--success-text); }
+.tab .dot { width: 4px; height: 4px; border-radius: 2px; background: var(--accent-green); margin-top: 2px; }
+.tab.sage { padding-top: 0; }
+.tab.sage .fab { width: 44px; height: 44px; margin-top: -16px; border-radius: 999px; background: var(--accent-green); color: var(--on-accent); display: grid; place-items: center; box-shadow: 0 4px 16px var(--glow-green); }
+
+/* Desktop sidebar */
+.sidebar-wrap { padding: 16px 0 16px 16px; flex: 0 0 calc(17rem + 16px); }
+.sidebar {
+  height: 100%; display: flex; flex-direction: column; border-radius: 24px; overflow: hidden; color: #fff;
+  border: 1px solid rgba(0, 64, 113, 0.16);
+  background: linear-gradient(180deg, rgba(0,19,63,0.96), rgba(0,19,63,0.94) 34%, rgba(0,64,113,0.92));
+  box-shadow: 0 30px 90px rgba(0,19,63,0.28);
+}
+.sb-head { padding: 20px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+.sb-head .lockup .s { color: rgba(255,255,255,0.75); }
+.sb-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; }
+.sb-link { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; margin-bottom: 4px; border-radius: 16px; color: rgba(255,255,255,0.9); text-decoration: none; font-size: 15px; font-weight: 500; }
+.sb-link .ic { width: 32px; height: 32px; border-radius: 12px; display: grid; place-items: center; background: rgba(255,255,255,0.1); color: #fff; }
+.sb-link.small { font-size: 13px; }
+.sb-link.small .ic { width: 28px; height: 28px; }
+.sb-link.on { background: var(--accent-green); color: #fff; box-shadow: 0 18px 36px rgba(55,181,80,0.25); }
+.sb-link.on .ic { background: rgba(255,255,255,0.2); }
+.sb-div { border-top: 1px solid rgba(255,255,255,0.25); margin: 12px 0; }
+.sb-foot { padding: 12px 16px; border-top: 1px solid rgba(255,255,255,0.1); }
+.sb-foot .row { display: flex; align-items: center; gap: 16px; }
+.sb-foot .row a, .sb-foot .row button { display: flex; align-items: center; gap: 8px; min-height: 44px; color: #fff; font: inherit; font-size: 15px; text-decoration: none; background: none; border: 0; padding: 0; }
+.sb-foot .who { display: flex; align-items: center; gap: 12px; }
+.sb-foot .who .n { font-size: 15px; font-weight: 600; line-height: 1.3; }
+.sb-foot .who .r { font-size: 13px; text-transform: uppercase; letter-spacing: .18em; color: rgba(255,255,255,0.75); }
+.sb-foot .who .iconbtn { color: #fff; border: 1px solid rgba(255,255,255,0.12); }
+
+/* Page content */
+.home { display: flex; flex-direction: column; gap: 12px; max-width: 1100px; }
+.card { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+.desktop .card { padding: 20px 24px; }
+.h2 { font-family: var(--font-display); font-weight: 400; font-size: 22px; line-height: 1.25; margin: 0; }
+.muted { color: var(--ink-muted); }
+
+/* Desktop arrangement: same reading order, two columns below the next step */
+.desktop .home { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.desktop .home > .next { grid-column: 1 / -1; }
+.desktop .col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.phone .col { display: flex; flex-direction: column; gap: 12px; }
+
+/* 1. Next-step card (PathToEmployment, full variant, copied) */
+.next { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
+.desktop .next { padding: 24px; }
+.ns-sum { margin-bottom: 20px; }
+.ns-sum .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ns-sum .top p { margin: 0; }
+.ns-sum .pos { font-size: 15px; font-weight: 600; }
+.ns-sum .pos span { font-weight: 400; color: var(--ink-muted); }
+.ns-sum .done { font-size: 13px; color: var(--ink-muted); }
+.bar { margin-top: 8px; height: 8px; border-radius: 999px; background: var(--surface-muted); overflow: hidden; }
+.bar > div { height: 100%; border-radius: 999px; background: var(--grad-progress); box-shadow: inset 0 0 0 1px var(--progress-edge); }
+.strip8 { display: flex; align-items: flex-start; margin: 0 0 24px; padding: 0; list-style: none; }
+.strip8 li { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
+.strip8 .rail { display: flex; align-items: center; width: 100%; }
+.strip8 .line { flex: 1; height: 2px; background: var(--border-strong); }
+.strip8 .line.ok { background: var(--accent-green); }
+.strip8 .line.none { background: transparent; }
+.strip8 .c { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: var(--surface-muted); color: var(--ink-muted); }
+.strip8 .c.done { background: var(--badge-success-bg); color: var(--badge-success-text); }
+.strip8 .c.now { background: var(--accent-green); color: var(--on-accent); box-shadow: 0 4px 12px var(--glow-green); transform: scale(1.05); }
+.strip8 .c.blocked { background: var(--badge-error-bg); color: var(--badge-error-text); }
+.strip8 .lab { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--ink-muted); letter-spacing: .02em; }
+.strip8 .lab.strong { color: var(--ink-strong); }
+.ns-body { border-top: 1px solid var(--border); padding-top: 20px; display: flex; flex-direction: column; gap: 20px; }
+.desktop .ns-body { flex-direction: row; align-items: center; justify-content: space-between; }
+.ns-body .txt { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+.badge { align-self: flex-start; border-radius: 6px; padding: 2px 8px; font-size: 13px; font-weight: 700; background: var(--badge-info-bg); color: var(--badge-info-text); }
+.ns-title { font-family: var(--font-display); font-weight: 400; font-size: 19px; line-height: 1.35; margin: 0; }
+.ns-desc { font-size: 15px; line-height: 1.625; color: var(--ink-muted); margin: 0; }
+.why { margin-top: 4px; border-radius: 8px; background: var(--surface-muted); padding: 12px; font-size: 15px; line-height: 1.5; }
+.why p { margin: 0; }
+.btn-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; align-self: flex-start;
+  min-height: 48px; padding: 10px 20px; border-radius: var(--radius-md); border: 0;
+  background: var(--primary); color: var(--on-primary); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.desktop .ns-body .btn-primary { align-self: center; flex-shrink: 0; }
+
+/* Buttons */
+.btn-outline {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 8px 14px; border-radius: var(--radius-md);
+  border: 1px solid var(--ink-strong); background: transparent; color: var(--ink-strong);
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.btn-outline:hover { background: var(--surface-interactive); }
+.btn-text { min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--ink-strong); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+
+/* 2. My tasks */
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tasks { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.task { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 10px 10px 14px; background: var(--surface-raised); }
+.task .body { flex: 1 1 200px; min-width: 0; }
+.task .btn-outline { margin-left: auto; }
+.task .ti { font-size: 17px; font-weight: 600; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
+.task .meta { margin: 2px 0 0; font-size: 15px; line-height: 1.4; color: var(--ink-muted); display: flex; align-items: flex-start; gap: 6px; }
+.task .meta svg { margin-top: 2px; }
+.task .from { display: block; font-size: 13px; color: var(--ink-muted); margin-top: 2px; }
+.empty { margin: 8px 0 0; font-size: 15px; color: var(--ink-muted); }
+.status { margin: 8px 0 0; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.status:empty { display: none; }
+.addform { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.addform label { font-size: 15px; font-weight: 600; display: block; margin-bottom: 4px; }
+.addform input {
+  width: 100%; min-height: 48px; border-radius: var(--radius-md); border: 1px solid var(--ink-muted);
+  background: var(--surface-raised); color: var(--ink-strong); font: inherit; font-size: 17px; padding: 8px 12px;
+}
+.vq[data-theme="dark"] .addform input { color-scheme: dark; }
+.addform .hint { font-size: 15px; margin: 4px 0 0; display: flex; gap: 6px; align-items: center; }
+.addform .row { display: flex; gap: 8px; align-items: center; }
+
+/* 3. Appointment and alerts */
+.linkcard { display: flex; align-items: center; gap: 12px; text-decoration: none; min-height: 44px; }
+.linkcard .body { flex: 1; min-width: 0; }
+.eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--info-text); margin: 0; }
+.linkcard .main { font-size: 17px; font-weight: 600; line-height: 1.35; margin: 2px 0 0; }
+.linkcard .sub { font-size: 15px; color: var(--ink-muted); margin: 2px 0 0; }
+.alert { border-left: 4px solid var(--alert-mark); }
+.alert .eyebrow { display: flex; align-items: center; gap: 6px; }
+.alert .eyebrow .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--alert-mark); }
+
+/* 4. My progress */
+.prog { list-style: none; margin: 8px 0 0; padding: 0; }
+.prog li + li { border-top: 1px solid var(--border); }
+.prog a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; text-decoration: none; }
+.prog .body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.5; }
+.prog .lab { font-weight: 700; margin-right: 8px; }
+.prog .val { color: var(--ink-muted); }
+.prog .val span { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
+.prog .val .k-none { white-space: normal; display: inline; }
+.prog .val svg { align-self: center; }
+.prog .val .k-done svg { color: var(--success-text); }
+
+/* 5. Daily check-in (MoodCheckInCard, copied) */
+.mood .q { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+.faces { margin-top: 8px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.faces button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; min-width: 44px; padding: 6px 4px; border-radius: 12px; border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.faces button:hover { background: var(--surface-interactive); }
+.faces .e { font-size: 22px; line-height: 1; }
+.mood .saved { margin: 6px 0 0; font-size: 15px; color: var(--ink-muted); }
+</style>
+</head>
+<body>
+<div class="chrome">
+  <h1>Student home: design mock (SH1)</h1>
+  <p class="sub">Everything inside the dark frame is the design. The buttons in this dashed box only switch what the mock shows.</p>
+
+  <div class="strip" role="group" aria-label="Mock controls">
+    <fieldset>
+      <legend>Student</legend>
+      <div class="seg" data-ctl="student">
+        <button type="button" data-v="new" aria-pressed="true">Brand new</button>
+        <button type="button" data-v="mid" aria-pressed="false">In the middle</button>
+        <button type="button" data-v="done" aria-pressed="false">Nearly done</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Theme</legend>
+      <div class="seg" data-ctl="theme">
+        <button type="button" data-v="light" aria-pressed="true">Light</button>
+        <button type="button" data-v="dark" aria-pressed="false">Dark</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Width</legend>
+      <div class="seg" data-ctl="width">
+        <button type="button" data-v="phone" aria-pressed="true">Phone 375 px</button>
+        <button type="button" data-v="desktop" aria-pressed="false">Desktop 1280 px</button>
+      </div>
+    </fieldset>
+    <p class="readout" aria-live="polite">Page height: <strong id="h">…</strong></p>
+  </div>
+
+  <div class="stage"><div class="device phone" id="device"></div></div>
+
+  <section class="notes" aria-label="Notes for the program owner">
+    <h2>What changed from today's home</h2>
+    <ul>
+      <li>For a new student on a phone, the page is about a third as tall as today (about 1,330 px instead of 4,191 px; the counter above the frame shows the real number).</li>
+      <li>Tasks are plain cards with one "Mark done" button each. Search, filters, columns, select-all and page numbers are gone for students. Instructors keep theirs.</li>
+      <li>The next appointment and notes from the instructor show only when there is one. The boxes that said "nothing here" are gone.</li>
+      <li>Progress is four short rows in plain words. Each opens its own page. "Done", "checked by your instructor" and "waiting to be checked" each have their own mark.</li>
+      <li>The "Updated 1:11 PM UTC" lines, the Refresh button, the "Your Dashboard" heading and the task chart are gone. The page still updates by itself.</li>
+      <li>A late task says when it was due and that the student can still finish it. It is never red.</li>
+    </ul>
+
+    <h2>Choices for you</h2>
+    <ol>
+      <li><strong>Where does "Add a task" go?</strong> My pick: next to the "My tasks" heading. <span class="why">It is in the same place whether the list is empty or long, and it keeps the page short.</span> Other answer: a wide button under the list.</li>
+      <li><strong>What does a late task say?</strong> My pick: "Was due Mon, Nov 30. You can still finish it." with a small clock and no colour. <span class="why">It is calm, and it matches the reminder wording planned for alerts (IH2).</span></li>
+      <li><strong>What does the student see when the last task is marked done?</strong> My pick: "You finished every task. Nice work." <span class="why">It names the win without confetti, which fits adults.</span></li>
+      <li><strong>What are the four progress rows called?</strong> My pick: Learning, Ready-to-Work, Jobs, Education. <span class="why">"Jobs" is a shorter, everyday word than "Employment". With a resume it reads "Resume on file. 6 job applications."; with a plan, "Plan on file."</span></li>
+      <li><strong>Do we show a count of zero?</strong> My pick: leave it out, so a student with every certificate checked reads "5 done. All 5 checked by your instructor." <span class="why">"0 waiting to be checked" is one more thing to read that says nothing.</span></li>
+      <li><strong>Do we say who added a task?</strong> My pick: tasks from the instructor say "From your instructor"; the student's own say nothing. <span class="why">It tells the student which tasks someone is waiting on.</span></li>
+    </ol>
+
+    <h2>What this mock does not show</h2>
+    <ul>
+      <li>The real logos and fonts. The file cannot load them, so it uses your computer's fonts and a plain blue mark.</li>
+      <li>Loading, "could not load" and "could not save" messages.</li>
+      <li>The Sage suggestions panel and the text-message notice that can appear on the home today.</li>
+      <li>Any other page. Links and menu items go nowhere.</li>
+      <li>Undo after "Mark done", and tablet widths.</li>
+    </ul>
+
+    <h2>Where I think the plan should change</h2>
+    <ul>
+      <li><strong>The Learning sentence counts the same certificates twice.</strong> "2 done. 1 checked by your instructor. 1 waiting to be checked." can read as four certificates when there are two. I would write "2 done: 1 checked by your instructor, 1 waiting to be checked." The mock shows the plan's wording.</li>
+      <li><strong>On a computer, the student loses the way to Sage.</strong> The plan drops the heading that held "Talk to Sage". The student menu has no Sage item, and the floating Sage button is hidden on the home page. Phones are fine: Sage sits in the bottom bar.</li>
+      <li><strong>The next-step card still uses red.</strong> On a computer, its "Follow Up" step turns red whenever any task or note is open (see the student in the middle). That breaks "red is for safety only". I would make it plain or gold.</li>
+      <li><strong>The page needs a heading for screen readers.</strong> With "Your Dashboard" gone, the mock adds a hidden "Home" heading.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- Icons (inline SVG, Phosphor-like strokes) ---------- */
+  var P = {
+    house: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>',
+    clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12h7M8.5 16h5"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 2h13v-4"/>',
+    briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12h18"/>',
+    rocket: '<path d="M12 3c3 2 5 5.5 5 10l-2 3H9l-2-3c0-4.5 2-8 5-10z"/><circle cx="12" cy="10" r="1.6"/><path d="M9 16l-2 4M15 16l2 4"/>',
+    calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/><circle cx="9" cy="14" r="0.8" fill="currentColor"/><circle cx="12" cy="14" r="0.8" fill="currentColor"/><circle cx="15" cy="14" r="0.8" fill="currentColor"/>',
+    chat: '<path d="M4 12a8 8 0 1 1 3.5 6.6L4 20l1.3-3.6A8 8 0 0 1 4 12z" fill="currentColor" stroke="none"/>',
+    dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    checkCircle: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+    seal: '<path d="M12 3l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.6.9 2.6-2.2 1.6-.8 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.6 2.2-1.6.8-2.6 2.7.1z"/><path d="M9 12.2l2 2 4-4.2"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    caret: '<path d="M9 6l6 6-6 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    sparkle: '<path d="M12 3l2 6.5L20.5 12 14 14.5 12 21l-2-6.5L3.5 12 10 9.5z" fill="currentColor"/>',
+    warning: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M12 7.5v5.5" style="stroke:var(--surface-raised)"/><circle cx="12" cy="16.3" r="0.9" stroke="none" style="fill:var(--surface-raised)"/>',
+    image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M3 17l5-5 4 4 3-3 6 6"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>',
+    help: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    signout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/>',
+    user: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18.5a6.5 6.5 0 0 1 11 0"/>',
+    mountain: '<path d="M3 19l6-10 4 6 2-3 6 7z" fill="currentColor" stroke="none"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.9" fill="currentColor"/>'
+  };
+  function icon(name, size, sw) {
+    return '<svg width="' + (size || 20) + '" height="' + (size || 20) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + P[name] + '</svg>';
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  /* ---------- Fixed "today" for the mock: Tue, Dec 1, 2026 ---------- */
+  var TODAY = "2026-12-01";
+  function fmtDate(iso) {
+    var d = new Date(iso + "T12:00:00Z");
+    return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  }
+  function dueLine(due) {
+    if (!due) return { text: "No due date", late: false };
+    if (due < TODAY) return { text: "Was due " + fmtDate(due) + ". You can still finish it.", late: true };
+    if (due === TODAY) return { text: "Due today", late: false };
+    return { text: "Due " + fmtDate(due), late: false };
+  }
+
+  /* ---------- Navigation (src/lib/nav-items.ts + nav-layout.ts) ---------- */
+  var NAV = {
+    home: { label: "Home", icon: "house" }, goals: { label: "Goals", icon: "target" },
+    orientation: { label: "Orientation", icon: "clipboard" }, learning: { label: "Learning", icon: "book" },
+    portfolio: { label: "Portfolio", icon: "briefcase" }, career: { label: "Career", icon: "rocket" },
+    advising: { label: "Advising", icon: "calendar" }, vision: { label: "Vision Board", icon: "image" },
+    docs: { label: "Documents", icon: "folder" }, memory: { label: "Sage Memory", icon: "brain" },
+    help: { label: "Help", icon: "help" }
+  };
+
+  /* ---------- Next-step copy (src/lib/progression/student-next-step.ts, verbatim) ---------- */
+  var STEPS = ["Orientation", "Discover", "Goal", "Learn", "Prove", "Prepare", "Apply", "Follow Up"];
+
+  /* ---------- The three students (all invented) ---------- */
+  var STUDENTS = {
+    "new": {
+      name: "Keisha Lowry",
+      main: ["home", "goals", "orientation", "learning"], lower: ["vision", "docs", "memory", "help"],
+      steps: ["now", "lock", "lock", "lock", "lock", "lock", "lock", "lock"], current: 0,
+      title: "Finish your orientation checklist",
+      desc: "Complete each item on your orientation checklist. It gets you set up for the program.",
+      why: "Orientation covers the basics you need before career work starts. Finish it to open the rest of your path.",
+      action: "Go to Orientation",
+      tasks: [], appointment: null, alerts: [],
+      progress: [
+        { lab: "Learning", parts: [{ t: "None yet." }] },
+        { lab: "Ready-to-Work", parts: [{ t: "Not started." }] },
+        { lab: "Jobs", parts: [{ t: "No resume yet. Start one in Portfolio." }] },
+        { lab: "Education", parts: [{ t: "No education plan yet. Add one on your Goals page." }] }
+      ]
+    },
+    "mid": {
+      name: "Dale Pruitt",
+      main: ["home", "goals", "learning", "portfolio", "career", "advising"], lower: ["vision", "docs", "memory", "help", "orientation"],
+      steps: ["done", "done", "done", "done", "now", "lock", "lock", "blocked"], current: 4,
+      title: "Add proof of what you can do",
+      desc: "Add a certificate, project, work sample, or training milestone. It goes in your portfolio.",
+      why: "Employers value concrete proof of skills. Your portfolio turns progress into evidence.",
+      action: "Add Proof",
+      tasks: [
+        { id: "t1", title: "Practice typing for 15 minutes", due: "2026-11-30", fromInstructor: false },
+        { id: "t2", title: "Bring your photo ID to class", due: "2026-12-03", fromInstructor: true },
+        { id: "t3", title: "Watch the interview tips video", due: "2026-12-07", fromInstructor: false }
+      ],
+      appointment: { when: "Tomorrow, Wed, Dec 2 at 10:00 AM", what: "Resume check-in with Ms. Haddad", where: "Room 104" },
+      alerts: [{ text: "Your instructor asked for a change on your Budget Worksheet.", link: "See what to change" }],
+      progress: [
+        { lab: "Learning", parts: [{ k: "done", t: "2 done." }, { k: "checked", t: "1 checked by your instructor." }, { k: "wait", t: "1 waiting to be checked." }] },
+        { lab: "Ready-to-Work", parts: [{ k: "done", t: "3 of 10 done." }, { k: "wait", t: "1 waiting for your instructor." }] },
+        { lab: "Jobs", parts: [{ t: "No resume yet. Start one in Portfolio." }] },
+        { lab: "Education", parts: [{ t: "Plan on file." }] }
+      ]
+    },
+    "done": {
+      name: "Jordan Ellis",
+      main: ["home", "goals", "learning", "portfolio", "career", "advising"], lower: ["vision", "docs", "memory", "help", "orientation"],
+      steps: ["done", "done", "done", "done", "done", "done", "done", "now"], current: 7, doneCount: 8,
+      title: "Keep your applications moving",
+      desc: "Keep checking saved jobs, updating application status, and preparing for interviews.",
+      why: "Staying current with applications and follow-up keeps your job search active.",
+      action: "Go to Career Hub",
+      tasks: [], appointment: null, alerts: [],
+      progress: [
+        { lab: "Learning", parts: [{ k: "done", t: "5 done." }, { k: "checked", t: "All 5 checked by your instructor." }] },
+        { lab: "Ready-to-Work", parts: [{ k: "done", t: "10 of 10 done." }] },
+        { lab: "Jobs", parts: [{ t: "Resume on file. 6 job applications." }] },
+        { lab: "Education", parts: [{ t: "Plan on file." }] }
+      ]
+    }
+  };
+
+  var state = { student: "new", theme: "light", width: "phone", tasks: {}, adding: false, status: "", mood: "idle", seq: 0 };
+  function resetStudent() {
+    var s = STUDENTS[state.student];
+    state.tasks[state.student] = s.tasks.map(function (t) { return Object.assign({}, t); });
+    state.adding = false; state.status = ""; state.mood = "idle";
+  }
+
+  /* ---------- Shell ---------- */
+  function topBar() {
+    return '<header class="topbar">' +
+      '<a class="lockup" href="#" aria-label="VisionQuest home"><span class="mark">' + icon("mountain", 20) + '</span><span><span class="t">VisionQuest</span><span class="s">Portal</span></span></a>' +
+      '<button class="iconbtn" type="button" aria-label="Notifications">' + icon("bell", 22) + '</button>' +
+      '<button class="logout" type="button">Log out</button>' +
+      '</header>';
+  }
+  function bottomBar(s) {
+    function tab(key, on) {
+      var n = NAV[key];
+      return '<a class="tab' + (on ? " on" : "") + '" href="#"' + (on ? ' aria-current="page"' : "") + '>' + icon(n.icon, 22, on ? 2.4 : 1.8) + '<span>' + n.label + '</span>' + (on ? '<span class="dot"></span>' : "") + '</a>';
+    }
+    var all = s.main.concat(s.lower);
+    return '<nav class="bottombar" aria-label="Main navigation">' +
+      tab(all[0], true) + tab(all[1], false) +
+      '<a class="tab sage" href="#" aria-label="Open Sage chat"><span class="fab">' + icon("chat", 22) + '</span><span>Sage</span></a>' +
+      tab("learning", false) +
+      '<button class="tab" type="button" aria-label="More navigation options" style="border:0;background:none;font:inherit;font-size:13px">' + icon("dots", 22) + '<span>More</span></button>' +
+      '</nav>';
+  }
+  function sidebar(s) {
+    function link(key, small, on) {
+      var n = NAV[key];
+      return '<a class="sb-link' + (small ? " small" : "") + (on ? " on" : "") + '" href="#"' + (on ? ' aria-current="page"' : "") + '><span class="ic">' + icon(n.icon, small ? 16 : 20) + '</span><span>' + n.label + '</span></a>';
+    }
+    return '<div class="sidebar-wrap"><aside class="sidebar" aria-label="Main navigation">' +
+      '<div class="sb-head"><a class="lockup" href="#"><span class="mark">' + icon("mountain", 20) + '</span><span><span class="t">VisionQuest</span><span class="s">SPOKES Program Portal</span></span></a>' +
+      '<p style="margin:12px 0 0;font-size:15px;line-height:1.5;color:rgba(255,255,255,0.9)">A guided path from big vision to daily wins.</p></div>' +
+      '<nav class="sb-nav">' + s.main.map(function (k, i) { return link(k, false, i === 0); }).join("") + '<div class="sb-div"></div>' + s.lower.map(function (k) { return link(k, true, false); }).join("") + '</nav>' +
+      '<div class="sb-foot"><div class="row"><a href="#">' + icon("gear", 18) + 'Settings</a><button type="button">' + icon("signout", 18) + 'Log out</button></div>' +
+      '<div class="who"><div style="flex:1;min-width:0"><div class="n">' + esc(s.name) + '</div><div class="r">student</div></div>' +
+      '<button class="iconbtn" type="button" aria-label="Notifications">' + icon("bell", 20) + '</button>' +
+      '<button class="iconbtn" type="button" aria-label="Profile menu">' + icon("user", 20, 2.2) + '</button></div></div>' +
+      '</aside></div>';
+  }
+
+  /* ---------- 1. Next-step card ---------- */
+  function nextStep(s) {
+    var done = s.doneCount != null ? s.doneCount : s.steps.filter(function (x) { return x === "done"; }).length;
+    var pct = Math.round((done / STEPS.length) * 100);
+    var summary = '<div class="ns-sum"><div class="top"><p class="pos">Step ' + (s.current + 1) + ' of 8<span>: ' + STEPS[s.current] + '</span></p><p class="done">' + done + ' done</p></div>' +
+      '<div class="bar" role="progressbar" aria-label="Your path to employment" aria-valuemin="0" aria-valuemax="8" aria-valuenow="' + done + '" aria-valuetext="' + done + ' of 8 steps done"><div style="width:' + pct + '%"></div></div></div>';
+    var strip = '<ol class="strip8" aria-label="Your path to employment">' + STEPS.map(function (label, i) {
+      var st = s.steps[i];
+      var ic = st === "done" ? icon("checkCircle", 20, 2) : st === "lock" ? icon("lock", 16) : st === "blocked" ? icon("warning", 20) : icon("sparkle", 18, 1);
+      var prev = i === 0 ? "none" : (s.steps[i] === "done" ? "ok" : "");
+      var next = i === STEPS.length - 1 ? "none" : (s.steps[i + 1] === "done" ? "ok" : "");
+      return '<li><div class="rail"><span class="line ' + prev + '"></span><span class="c ' + st + '">' + ic + '</span><span class="line ' + next + '"></span></div><span class="lab' + (st === "now" || st === "done" ? " strong" : "") + '">' + label + '</span></li>';
+    }).join("") + '</ol>';
+    return '<section class="next" aria-label="Your next action">' +
+      (state.width === "phone" ? summary : strip) +
+      '<div class="ns-body"><div class="txt"><span class="badge">Do this next</span>' +
+      '<h2 class="ns-title">' + s.title + '</h2><p class="ns-desc">' + s.desc + '</p>' +
+      '<div class="why"><p><strong>Why this matters for your career:</strong> ' + s.why + '</p></div></div>' +
+      '<a class="btn-primary" href="#"><span>' + s.action + '</span>' + icon("arrow", 16, 2.4) + '</a></div></section>';
+  }
+
+  /* ---------- 2. My tasks ---------- */
+  function tasksCard() {
+    var list = state.tasks[state.student].slice().sort(function (a, b) { return (a.due || "9999") < (b.due || "9999") ? -1 : 1; });
+    var body;
+    if (list.length) {
+      body = '<ul class="tasks">' + list.map(function (t) {
+        var d = dueLine(t.due);
+        return '<li class="task"><div class="body"><p class="ti">' + esc(t.title) + '</p>' +
+          '<p class="meta">' + (d.late ? icon("clock", 16) : "") + '<span>' + esc(d.text) + '</span></p>' +
+          (t.fromInstructor ? '<span class="from">From your instructor</span>' : "") + '</div>' +
+          '<button class="btn-outline" type="button" data-done="' + esc(t.id) + '" aria-label="Mark done: ' + esc(t.title) + '">' + icon("check", 18, 2.4) + 'Mark done</button></li>';
+      }).join("") + '</ul>';
+    } else {
+      body = '<p class="empty">' + (state.status ? "You finished every task. Nice work." : "No tasks yet.") + '</p>';
+    }
+    var form = state.adding ?
+      '<form class="addform" id="addform" novalidate>' +
+        '<div><label for="nt">What do you need to do?</label><input id="nt" name="nt" type="text" autocomplete="off" aria-describedby="nt-hint"><p class="hint" id="nt-hint" hidden>' + icon("info", 16) + '<span>Type what you need to do first.</span></p></div>' +
+        '<div><label for="nd">Due date <span class="muted" style="font-weight:400">(you can skip this)</span></label><input id="nd" name="nd" type="date"></div>' +
+        '<div class="row"><button class="btn-primary" type="submit" style="align-self:auto">Save task</button><button class="btn-text" type="button" data-cancel>Cancel</button></div>' +
+      '</form>' : "";
+    return '<section class="card" aria-labelledby="tasks-h"><div class="sec-head"><h2 class="h2" id="tasks-h">My tasks</h2>' +
+      (state.adding ? "" : '<button class="btn-outline" type="button" data-add>' + icon("plus", 18, 2.4) + 'Add a task</button>') + '</div>' +
+      body + '<p class="status" role="status" aria-live="polite">' + (state.status ? icon("check", 18, 2.4) + '<span>' + esc(state.status) + '</span>' : "") + '</p>' + form + '</section>';
+  }
+
+  /* ---------- 3. Appointment and alerts (only when one exists) ---------- */
+  function upcoming(s) {
+    var out = "";
+    if (s.appointment) {
+      out += '<section class="card" aria-label="Next appointment"><a class="linkcard" href="#"><span class="body"><p class="eyebrow">Next appointment</p>' +
+        '<p class="main">' + s.appointment.what + '</p><p class="sub">' + s.appointment.when + '. ' + s.appointment.where + '.</p></span>' + icon("caret", 20, 2.2) + '</a></section>';
+    }
+    s.alerts.forEach(function (a) {
+      out += '<section class="card alert" aria-label="Note from your instructor"><a class="linkcard" href="#"><span class="body"><p class="eyebrow"><span class="dot" aria-hidden="true"></span>From your instructor</p>' +
+        '<p class="main">' + a.text + '</p><p class="sub" style="text-decoration:underline;text-underline-offset:4px;color:var(--ink-strong)">' + a.link + '</p></span>' + icon("caret", 20, 2.2) + '</a></section>';
+    });
+    return out;
+  }
+
+  /* ---------- 4. My progress ---------- */
+  function progress(s) {
+    var KI = { done: "checkCircle", checked: "seal", wait: "clock" };
+    return '<section class="card" aria-labelledby="prog-h"><h2 class="h2" id="prog-h">My progress</h2><ul class="prog">' +
+      s.progress.map(function (r) {
+        var val = r.parts.map(function (p) { return '<span class="k-' + (p.k || "none") + '">' + (p.k ? icon(KI[p.k], 16, 2) : "") + p.t + '</span>'; }).join("");
+        return '<li><a href="#"><span class="body"><span class="lab">' + r.lab + '</span><span class="val">' + val + '</span></span>' + icon("caret", 20, 2.2) + '</a></li>';
+      }).join("") + '</ul></section>';
+  }
+
+  /* ---------- 5. Daily check-in (unchanged) ---------- */
+  var MOODS = [["😞", "Really low"], ["🙁", "Not great"], ["😐", "Okay"], ["🙂", "Good"], ["😄", "Great"]];
+  function mood() {
+    return '<section class="card mood" aria-label="Daily check-in"><p class="eyebrow">Daily check-in</p>' +
+      (state.mood === "saved" ? '<p class="saved">Thanks — noted ✓</p>' :
+        '<p class="q">How are you feeling today?</p><div class="faces">' + MOODS.map(function (m) {
+          return '<button type="button" data-mood aria-label="' + m[1] + '"><span class="e" aria-hidden="true">' + m[0] + '</span><span>' + m[1] + '</span></button>';
+        }).join("") + '</div>') + '</section>';
+  }
+
+  /* ---------- Page ---------- */
+  function page(s) {
+    var right = upcoming(s) + mood();
+    var home = '<h1 class="sr-only">Home</h1><div class="home">' + nextStep(s);
+    if (state.width === "phone") {
+      home += '<div class="col">' + tasksCard() + upcoming(s) + progress(s) + mood() + '</div>';
+    } else {
+      home += '<div class="col">' + tasksCard() + progress(s) + '</div><div class="col">' + right + '</div>';
+    }
+    return home + '</div>';
+  }
+
+  function render() {
+    var s = STUDENTS[state.student];
+    var dev = document.getElementById("device");
+    dev.className = "device " + state.width;
+    var scrollTop = dev.querySelector(".scroll") ? dev.querySelector(".scroll").scrollTop : 0;
+    var html;
+    if (state.width === "phone") {
+      html = '<div class="vq phone" data-theme="' + state.theme + '"><div class="scroll">' + topBar() + '<main class="page">' + page(s) + '</main>' + bottomBar(s) + '</div></div>';
+    } else {
+      html = '<div class="vq desktop" data-theme="' + state.theme + '">' + sidebar(s) + '<div class="scroll"><main>' + page(s) + '</main></div></div>';
+    }
+    dev.innerHTML = html;
+    var sc = dev.querySelector(".scroll");
+    sc.scrollTop = scrollTop;
+    var h = state.width === "phone" ? sc.scrollHeight : sc.scrollHeight + 0;
+    document.getElementById("h").textContent = h.toLocaleString("en-US") + " px at " + (state.width === "phone" ? "375" : "1280") + " px wide";
+    if (state.adding) { var inp = dev.querySelector("#nt"); if (inp) inp.focus(); }
+  }
+
+  /* ---------- Controls ---------- */
+  document.querySelectorAll(".seg").forEach(function (seg) {
+    seg.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      var key = seg.getAttribute("data-ctl");
+      seg.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      state[key] = b.getAttribute("data-v");
+      if (key === "student") { resetStudent(); var sc = document.querySelector("#device .scroll"); if (sc) sc.scrollTop = 0; }
+      render();
+    });
+  });
+
+  /* ---------- Interactions inside the design ---------- */
+  var device = document.getElementById("device");
+  device.addEventListener("click", function (e) {
+    var a = e.target.closest("a"); if (a) { e.preventDefault(); return; }
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-done")) {
+      var id = b.getAttribute("data-done");
+      var list = state.tasks[state.student];
+      var t = list.filter(function (x) { return x.id === id; })[0];
+      state.tasks[state.student] = list.filter(function (x) { return x.id !== id; });
+      state.status = "Done: " + t.title + ".";
+      render();
+    } else if (b.hasAttribute("data-add")) {
+      state.adding = true; render();
+    } else if (b.hasAttribute("data-cancel")) {
+      state.adding = false; render();
+    } else if (b.hasAttribute("data-mood")) {
+      state.mood = "saved"; render();
+    }
+  });
+  device.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target;
+    var title = f.nt.value.trim();
+    if (!title) { f.querySelector("#nt-hint").hidden = false; f.nt.focus(); return; }
+    state.seq += 1;
+    state.tasks[state.student] = state.tasks[state.student].concat([{ id: "n" + state.seq, title: title, due: f.nd.value || null, fromInstructor: false }]);
+    state.adding = false; state.status = "Added: " + title + ".";
+    render();
+  });
+
+  resetStudent();
+  render();
+})();
+</script>
+</body>
+</html>
