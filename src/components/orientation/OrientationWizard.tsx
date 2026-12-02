@@ -535,6 +535,7 @@ export default function OrientationWizard({ savedComplete = false, approved = fa
           stillWaitingCount={ending.stillWaitingIds.length}
           focusOnMount={focusOnMount}
           locked={locked}
+          approved={approved}
         />
       </div>
     );
