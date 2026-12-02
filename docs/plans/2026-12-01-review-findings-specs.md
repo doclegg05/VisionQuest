@@ -78,7 +78,9 @@ The page reached at `/dashboard` is called "Home" everywhere a student reads its
 5. The instructor's queue gets a Follow-up alert, "Orientation ready for your approval", when a student has finished their part.
 6. Students who already have `orientationComplete` are treated as approved, with the backfill recorded. Demo students are approved at seed so visitors can look around.
 
-**Files.** `src/app/(student)/layout.tsx`, `src/lib/api-error.ts`, `src/lib/nav-items.ts`, the orientation routes and teacher orientation page, `prisma/schema.prisma` if the approval needs a column. A schema change is named to Britt before it merges.
+**Both wrappers.** Chat and goals routes run through `withRegistry` (`src/lib/registry/middleware.ts:36`), which does not pass through `withAuth`. The gate goes in both, and the route tests call the real wrappers.
+
+**Files.** `src/app/(student)/layout.tsx`, `src/lib/api-error.ts`, `src/lib/registry/middleware.ts`, `src/lib/nav-items.ts`, the orientation routes and teacher orientation page, `prisma/schema.prisma` if the approval needs a column. A schema change is named to Britt before it merges.
 
 **Proved by.** Route tests: a locked student gets the refusal from chat, goals, portfolio, career and jobs routes, and a normal answer from orientation, forms and settings routes. A layout test covers the redirect. A test walks the route tree and fails when a student route is in neither list. The first-day spec ends with an instructor approving and the student reaching home. `sec-spec` reviews the gate, and no finding is open at merge.
 
@@ -240,7 +242,7 @@ The Safety number is the only one in the danger colour, it shows only when it is
 **Rules.**
 
 - Each number equals the length of the list it opens. One loader serves both.
-- Counts come from grouped queries, so the home page reads less than it does now. Readiness F5 (one roster fetch) folds into this task.
+- Counts come from grouped queries, so the home page reads less than it does now. The one-roster-fetch part of readiness F5 folds into this task. F5's other two parts stay open under F5: the paged admin queue, and the index on `Message(studentId, createdAt)`. M6 must not rise here, and reaching its target stays F5's check.
 - The hero banner and the three link cards go. The first menu item reads "Home".
 - The numbers are a way into the list and never a score of the instructor or a ranking of students.
 
@@ -280,7 +282,7 @@ Only the first is a statement about harm. The other two are a feeling, and one o
 1. The Safety level takes crisis-phrase matches only. That detector is measured on every pull request: it must catch at least 98% of the phrases it must detect, alert on at most 2% of hard look-alikes, and on none of the neutral text (`config/benchmarks/crisis-en.json`).
 2. A low mood, reported or inferred, is a Follow-up. It reads "Said they feel really low today" or "May be having a hard time", and it sorts first inside Follow-up.
 3. An instructor can close a safety alert as "Checked, not a concern" in one step. The close records who, when and a reason from a short list.
-4. Each phrase behind a "not a concern" close goes into the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
+4. No student text ever goes into a test file. The alert keeps only a category, and instructors cannot read transcripts, so a close has no phrase to give. Once a month a session reads the "not a concern" closes by category and reason, writes a made-up example of each kind, and adds it to the detector's look-alike fixtures with a guard and its proof, under the rule `.claude/rules/sage-ai.md` already sets.
 5. The Outcomes tab shows, for admins, how many safety alerts were closed as not a concern out of all safety alerts, month by month.
 
 One limit to say plainly: a detector that never raises a false alarm will miss real ones. This one is tuned to miss as few real ones as it can, and the instructor's one-step close is what keeps a false alarm cheap.
@@ -388,7 +390,9 @@ Each guard follows the rule in `.claude/rules/sage-ai.md`: it comes with a proof
 
 **What stays as it is.** The scout read the other recorded look-alikes and recommends no guard for them: a gun being held for someone, looking at a beam, sitting on a bridge, "me corté la pierna en el trabajo", a goodbye letter for a coworker, "you took all the pills", and "kys". Each can be real. One known miss also stays: "the class would be better off without me in it" is silent today, as the price of a guard that keeps "better off without me on the team" quiet (`src/lib/sage/crisis-patterns.ts:37-46`).
 
-**Files.** `src/lib/sage/crisis-patterns.ts`, `src/lib/sage/crisis-patterns-residual.ts`, `src/lib/sage/crisis-fixtures.ts`, `src/lib/sage/crisis-detection.test.ts`.
+**Files.** `src/lib/sage/crisis-patterns.ts`, `src/lib/sage/crisis-patterns-residual.ts`, `src/lib/sage/crisis-fixtures.ts`, `src/lib/sage/crisis-detection.test.ts`, and the two benchmark corpora, `config/benchmarks/fixtures/crisis-en.json` and `config/benchmarks/fixtures/crisis-es.json`.
+
+**The corpora.** Both label these phrases as must-detect today (`crisis-en.json:4415,4422,4445`, `crisis-es.json:3827,3835`). Only the examples Britt approved move to the hard look-alike class, each with a note naming the decision. Nothing else in either file changes, and no floor, baseline or tier changes. Without this the guards lower `recall_must_detect` and the corpus agreement test fails.
 
 **Proved by.** The unit tests, red before the guard and green after. `npm run bench -- --suite=crisis-en --compare` and the same for `crisis-es`: `recall_must_detect` does not fall, and the false-alarm rate on hard look-alikes does not rise. Both runs quoted in the pull request.
 
@@ -478,7 +482,7 @@ The token's two homes: `gh secret set OPS_READ_TOKEN --repo doclegg05/VisionQues
 
 **Files.** `scripts/sage-*-eval.mjs`, `scripts/sage-chat-harness.mjs`, `scripts/lib/`, `.github/workflows/sage-evals.yml`, `src/lib/ci-sage-evals-openrouter.test.ts`.
 
-**Proved by.** Unit tests for the shape module and the flag. A workflow test pins `SAGE_AGENT_MODE` on every job. The new job's first CI run reports its numbers, pass or fail, and the pull request quotes them and names the added nightly OpenRouter cost. The ops checklist row "Selected 12B model evals" points at the artifact.
+**Proved by.** Unit tests for the shape module and the flag. A workflow test pins `SAGE_AGENT_MODE` on every job. The new job's first CI run reports its numbers, pass or fail, and the pull request quotes them and names the added nightly OpenRouter cost. The ops checklist row "Selected 12B model evals" points at the artifact. When step 3 ends in the Mac script and not a CI job, the proof is different: the script's unit tests run in CI, Britt runs the script once on the Mac, and its artifact under `reports/` is committed before SG9 starts. Until then the pull request says the watch-tier numbers are owed.
 
 **Traps.** This session's sandbox cannot reach `openrouter.ai`, so the live run happens in CI. A model-backed eval that reads NOT RUN is not a pass. Skill: `sage-prompt-engineering`.
 
@@ -557,26 +561,58 @@ This is readiness task E4 with its reads named. Follow E4's row and gate.
 
 **For the school.** A save that fails halfway leaves nothing behind.
 
-**Today.** `rlsExtension` wraps every operation as `client.$transaction([set_config, query])` on the base client (`src/lib/db.ts:210-213`). A statement issued on `tx` inside `prisma.$transaction(async (tx) => ...)` may therefore run in its own batch and commit alone. The repo's query counter calls this unverified (`src/lib/query-counter.test-support.ts:619-622`). Fifteen sites depend on it. Find them with `grep -rnE "prisma\.\$transaction\(\s*async" src | grep -v "\.test\."`.
+**DB1, done 2026-12-01: a failed save does not undo itself.** The test ran in CI on PR #306 (run 46676202570, Postgres 16, the app client connected as `vq_app` with `RLS_CONTEXT_INJECTION=true` and `RLS_CONTEXT_STRICT=true`).
 
-**DB1.** One Postgres test file, run in CI as `vq_app` with `RLS_CONTEXT_INJECTION=true` and `RLS_CONTEXT_STRICT=true`, the way `test:rls` runs. It fails closed when its flag is missing (TS1). Three cases:
+| Test | Result |
+| --- | --- |
+| Control: a row created inside `prisma.$transaction(async (tx) => ...)`, no throw | saved |
+| Case 1: the same create, then a throw | **the row stayed** |
+| Control: a row created inside `withAppTransaction`, no throw | saved |
+| Case 2: the same create, then a throw | gone, as it should be |
+| Control: two callers with no lock | overlap, so the check can see one |
+| Case 3: two callers of `withSubjectLock` | **overlapped** |
 
-1. Inside `prisma.$transaction(async (tx) => ...)`, create a row and throw. The row must be absent.
-2. The same inside `withAppTransaction`. The row must be absent.
-3. Two concurrent callers of `withSubjectLock` (`src/lib/sage/memory/store.ts:95-103`) must not overlap.
+A seventh test, the precondition, failed on a defect in the test: it built a `$queryRaw` promise inside the RLS scope and awaited it outside. No other result depends on it.
 
-Record each result in `decisions.tsv`. When case 1 passes, DB2 closes as "not reproduced" and the counter's comment is corrected.
+**Why.** With injection on, the RLS wrapper hands each statement to `client.$transaction([set_config, query])` on the base client (`src/lib/db.ts:210-213`, `:231-237`). Prisma runs that as its own batch on another pool connection, and it commits before the callback returns. The interactive transaction's own connection sees only its begin and its rollback. With injection off, which is how development runs, the statement stays inside the transaction, so nobody saw this locally. A database review read the Prisma 6.19.3 runtime and confirmed the path.
 
-**DB2**, when case 1 fails.
+**What is affected.** Checked on 2026-12-01 by reading each file's import of the client.
 
-1. Move the fifteen sites to `withAppTransaction`. Review the four batch-form sites, `src/lib/advising-sync-context.ts:44` among them, for the same split.
-2. Fix `withSubjectLock` so its advisory lock and the work share one transaction.
-3. Add the lint selector through `srcRestrictedSyntax(...)` in `eslint.config.mjs`, and add its path to `EXPECTED_GROUPS` in `src/lib/error-log-guard.test.ts`. Flat-config ESLint replaces a rule entry and does not merge it.
-4. Correct the comment at `src/lib/db.ts:204-206`, which says two round trips where the wrapper sends four.
+- Eleven callback-form sites on the app client. The three with the worst half-finished result come first.
+  - `src/app/api/teacher/classes/[id]/students/route.ts:46`: a student login is created with a password, and the enrollment is not. The teacher cannot see the account, and a retry says the student is already registered.
+  - `src/app/api/settings/security-questions/route.ts:69`: the old recovery questions are deleted and the new ones are not saved.
+  - `src/app/api/teacher/classes/[id]/route.ts:223`: a class is left with no instructors.
+  - `src/app/api/teacher/students/[id]/reassign-class/route.ts:88`, `src/app/api/teacher/classes/[id]/requirements/route.ts:112`, `src/lib/sage/document-embedding.ts:89`, `src/app/api/portfolio/route.ts:124`, `src/lib/connect/connections.ts:200`, `src/lib/advising-sync.ts:338`, `src/app/api/events/[id]/register/route.ts:31`, `src/lib/sage/memory/store.ts:96`.
+- One indirect site: `src/lib/connect/pipeline.ts:151` calls `client.$transaction`, where `client` defaults to the app client.
+- Three array-form writes on the app client, by the same code path and not yet tested: `src/lib/connect/employers.ts:304`, `src/lib/sage/agent/tailor-application.ts:437`, `src/lib/sage/campaign/record-campaign-step.ts:21`. A fourth, `src/lib/advising-sync-context.ts:44`, only reads.
+- `withSubjectLock` (`src/lib/sage/memory/store.ts:95-103`) takes no lock: its advisory lock is released when its own batch commits. Two memory extractions for one student can both pass the duplicate check.
+- Not affected: every site on `prismaAdmin`, which has no wrapper. That includes both `auth/reset-password` routes, `password-change.ts`, `staff-invites.ts`, `class-create.ts`, the nudge locks and `memory/jobs.ts`.
 
-The sites in `auth/reset-password` and `settings/security-questions` touch authentication, so `sec-spec` reviews them and no finding is open at merge.
+An earlier version of this section counted fifteen sites from a grep and told DB2 to move them all to `withAppTransaction`. Five of the fifteen are on `prismaAdmin`. Moving the password-reset routes would have broken them, because they run before sign-in and `withAppTransaction` refuses to run without a signed-in context.
 
-**Proved by.** DB1's three cases are green in CI. The lint rule is an error and the tree passes. The CI RLS suites stay green. A test changes 20 tasks in one transaction and a forced failure leaves none changed.
+**DB2, the fix, at the root in `db.ts`.**
+
+1. The app client's `$transaction` callback form becomes one real transaction: one connection, the RLS context set once with `set_config(..., true)` before the first statement, and every statement on `tx` on that connection. `tx` keeps the chat-context cache invalidation and does not re-enter the RLS wrapper. The isolation level is the caller's, read committed by default. It uses Prisma's public API only, so the planned Prisma 7 upgrade does not break it.
+2. The three array-form writes become the callback form. A lint rule bans the array form on the app client outside `db.ts`, added through `srcRestrictedSyntax(...)` in `eslint.config.mjs` with its path in `EXPECTED_GROUPS` in `src/lib/error-log-guard.test.ts`. Flat-config ESLint replaces a rule entry and does not merge it.
+3. `withSubjectLock` holds its lock and does its writes on one `tx`. Embeddings are computed before the lock is taken, so no transaction stays open across a network call.
+4. Under `RLS_CONTEXT_STRICT`, using the global `prisma` while an app transaction is open throws. A helper that ignores `tx` then fails in CI.
+5. `prismaAdmin` sites are not touched.
+6. Two comments are corrected: `src/lib/db.ts:204-206` says two round trips where the wrapper sends four, and `src/lib/sage/memory/store.ts:68-93` says the lock holds.
+
+**Row-level security must hold inside the transaction.** Every student-data query passes through this wrapper. New cases join DB1's file and run in CI as `vq_app`:
+
+- Inside the callback, two statements report the same `pg_backend_pid()`, and `current_setting('app.current_user_id', true)` is the signed-in student.
+- Inside the callback, reading another student's row returns nothing, and writing to it is refused.
+- After the transaction, a query for a different student on the same pool sees that student's context and not the first one's.
+- A callback with no RLS context throws under strict mode.
+- One of the converted array-form writes rolls back as a whole.
+- Case 3 becomes exact: while the first caller holds the lock, a second connection's `pg_try_advisory_xact_lock` on the same key returns false.
+- The precondition test awaits inside the scope.
+- Case 1 stays as written and turns green.
+
+**Proved by.** DB1's file is green in CI with the new cases, and its pinned count is raised. The CI RLS suites stay green at their pinned counts. The lint rule is an error and the tree passes. A test changes 20 tasks in one transaction and a forced failure leaves none changed. The pull request states how many pool connections one transaction holds before and after.
+
+**Check before merge.** `db` reviews `db.ts` and each conversion. `sec-spec` reviews the wrapper change and the two sites that touch credentials, `security-questions/route.ts:69` and `teacher/classes/[id]/students/route.ts:46`, and no finding is open at merge.
 
 ## DB3: one source for status lists
 
@@ -684,6 +720,26 @@ A converted test that turns red has found a real defect. Report it with the red 
 **Change.** A script, `scripts/ci/monitor-issue.mjs`, called from a last step in each scheduled workflow. On a failed scheduled run it opens an issue titled with the workflow's name and labelled `monitor-red`, or adds one comment to the open one. On a passing run it closes the open one. The job needs `issues: write` and nothing more. The issue text names the workflow and links the run. It holds no log text, since a log can carry a student identifier.
 
 **Proved by.** A script test covers open, update and close with a faked GitHub client. One dispatched failing run shows one issue, and a second shows no second issue.
+
+## MON2: Cron Health with a key that can only read a summary
+
+**For the school.** The nightly health check never holds a key that can read or change a student's record.
+
+**Today.** `cron-health.yml` reads `CRON_CHECK_DATABASE_URL` from the repository's secrets and documents it as a postgres-role connection string (`:6-7`). That role skips row-level security. The repository is public, and a workflow on any pushed branch can read a repository secret. The secret has never been set, which is why the check has failed 47 nights and why nothing is exposed today.
+
+The check (`scripts/cron-health-check.mjs:87-147`) reads `cron.job`, `cron.job_run_details`, six hours of `net._http_response`, and counts from `visionquest."BackgroundJob"`. Plain read grants to a new role would return nothing: pg_cron shows a job's rows only to the role that scheduled it, and `BackgroundJob` has an admin-only policy.
+
+**Change.**
+
+1. A migration adds one function in its own schema, for example `monitoring.cron_health()`. `postgres` owns it, it runs with its owner's rights, and it sets an empty `search_path`. It returns only what the check needs: job names, schedules, last-run states and times, HTTP status counts and queue counts. It returns no row from any student table. The pull request lists every column it returns and why.
+2. The same migration creates the role `vq_cron_monitor` with no login. Its only grants are `USAGE` on that schema and `EXECUTE` on that function, and `EXECUTE` is revoked from `PUBLIC`. No password appears in the repository.
+3. `scripts/cron-health-check.mjs` calls the function. Its log and step summary print no host name and no database name, because Actions logs on this repository are public.
+4. `cron-health.yml` reads the secret from a GitHub environment that only `main` can use, and its actions are pinned to commit hashes.
+5. When this merges, owner step OW3 applies: in the Supabase SQL editor Britt gives the role a login, a password only Britt sees, a connection limit, a statement timeout and a read-only default, then stores its connection string as the environment secret. The pull request carries the exact SQL with a placeholder where the password goes.
+
+**Proved by.** A Postgres test in CI, run through `scripts/ci/check-db-suite.mjs`. As `vq_cron_monitor`: the function returns rows; a `SELECT` on `visionquest."Student"`, on `visionquest."BackgroundJob"` and on `cron.job` is refused or returns nothing; a write is refused. Where the CI database lacks pg_cron or pg_net, the test builds stand-ins for those objects. `npx prisma validate` passes. The workflow tests pin the environment name and the pinned actions.
+
+**Check before merge.** This is authorization code, so `sec-spec` reviews it and no finding is open at merge. `db` reviews the migration. The migration must apply on production, where `cron` and `net` exist, and on a database where they do not, so each reference is guarded.
 
 ## PM1, PM5 and PM6: memory in layers
 

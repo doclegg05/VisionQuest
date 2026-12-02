@@ -3,7 +3,7 @@
 Automatically invoked for deployment-related tasks.
 
 ## Render Deployment
-- **Build**: `npm ci && npx prisma generate && npm run build`
+- **Build**: `npm ci && npx prisma generate && NODE_OPTIONS=--max-old-space-size=4096 npm run build`
 - **Start**: `npm run prisma:migrate:deploy && node .next/standalone/server.js`
 - **Auto-deploy**: Push to `main` triggers deploy on Render
 

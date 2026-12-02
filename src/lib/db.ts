@@ -9,6 +9,7 @@ import {
   type WriteThroughLookups,
 } from "./chat-context-write-through";
 import { logger } from "./logger";
+import { isInsideAppTransaction, runInAppTransactionScope } from "./app-transaction-scope";
 
 /**
  * Connection pool configuration.
@@ -193,6 +194,61 @@ function warnMissingRlsContext(model: string | undefined, operation: string): vo
   });
 }
 
+/** How often one call site may log the out-of-band warning below. */
+const OUT_OF_BAND_WARN_INTERVAL_MS = 10 * 60 * 1000;
+/** When each call site (model and operation) last logged it. */
+const outOfBandWarnedAt = new Map<string, number>();
+
+/**
+ * Log one warning per call site per interval: the model and the operation,
+ * never an id or an argument.
+ */
+function warnOncePerCallSite(message: string, model: string, operation: string): void {
+  const site = `${model}.${operation}`;
+  const now = Date.now();
+  const last = outOfBandWarnedAt.get(site);
+  if (last !== undefined && now - last < OUT_OF_BAND_WARN_INTERVAL_MS) return;
+  outOfBandWarnedAt.set(site, now);
+  logger.warn(message, { model, operation });
+}
+
+/**
+ * The global `prisma` was used while an app transaction was open on this
+ * async path. That query runs on a second pooled connection, outside the
+ * transaction, and does not roll back with it. Strict mode throws. Elsewhere,
+ * production included, it runs as it always has and warns once per call site.
+ */
+function refuseOutsideTransaction(model: string | undefined, operation: string): void {
+  const label = model ?? "(client)";
+  if (process.env.NODE_ENV !== "production" && process.env.RLS_CONTEXT_STRICT === "true") {
+    throw new Error(
+      `prisma.${label}.${operation} ran on the global client inside an open app transaction. Use the transaction's \`tx\`: the global client runs on another connection and does not roll back with it.`,
+    );
+  }
+  if (process.env.NODE_ENV !== "production" && process.env.DISABLE_RLS_CONTEXT_WARN === "true") return;
+  warnOncePerCallSite("prisma query ran on the global client inside an open app transaction", label, operation);
+}
+
+/**
+ * The array form of `$transaction` on the app client is not one transaction
+ * under injection: each element goes through the RLS wrapper as its own batch
+ * and commits alone. Lint bans the literal form; this catches a variable, an
+ * alias or a script. Strict mode throws, development warns, production runs it
+ * as before.
+ */
+function refuseArrayTransaction(): void {
+  if (process.env.RLS_CONTEXT_INJECTION !== "true" || process.env.NODE_ENV === "production") return;
+  const message =
+    "The array form of prisma.$transaction is not one transaction on the app client: each element commits on its own. Use the callback form.";
+  if (process.env.RLS_CONTEXT_STRICT === "true") throw new Error(message);
+  warnOncePerCallSite(message, "(client)", "$transaction[]");
+}
+
+/** Set the three RLS settings for the rest of `tx`'s transaction, and no longer. */
+async function setRlsContext(tx: { $executeRaw: PrismaClient["$executeRaw"] }, ctx: RlsContext): Promise<void> {
+  await tx.$executeRaw`SELECT set_config('app.current_user_id', ${ctx.userId}, true), set_config('app.current_role', ${ctx.role}, true), set_config('app.current_student_id', ${ctx.studentId}, true)`;
+}
+
 function runWithContext(
   client: PrismaClient,
   ctx: RlsContext,
@@ -201,12 +257,14 @@ function runWithContext(
 ): Promise<unknown> {
   const { userId, role, studentId } = ctx;
   return (async () => {
-    // Combine the three set_config calls into a single SELECT so the
-    // transaction round-trips only twice (set_configs + query) instead of
-    // four times. `is_local=true` requires a transaction, which
-    // $transaction([...]) provides. Every set_config(text, text, boolean)
-    // is independent — calling them as a comma-separated SELECT list runs
-    // them all in one statement.
+    // One batch transaction per query: BEGIN, one SELECT carrying all three
+    // set_config calls, the query, COMMIT. That is four round trips; folding
+    // the set_configs into one statement saves two more. `is_local=true`
+    // requires a transaction, which $transaction([...]) provides, and makes
+    // Postgres drop the settings at COMMIT, so nothing reaches the next user
+    // of the pooled connection. This batch commits on its own: it can never
+    // join a caller's transaction, which is why the app client's callback
+    // `$transaction` does not come through here (see appTransaction below).
     const results = await client.$transaction([
       client.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true), set_config('app.current_role', ${role}, true), set_config('app.current_student_id', ${studentId}, true)`,
       query(args) as unknown as Prisma.PrismaPromise<unknown>,
@@ -224,6 +282,11 @@ const rlsExtension = Prisma.defineExtension((client) =>
         // rebuilding the client. No context = unwrapped query (fail-closed
         // under vq_app once Slice C lands; currently a no-op under postgres).
         if (process.env.RLS_CONTEXT_INJECTION !== "true") return query(args);
+
+        // A query on the global client while an app transaction is open runs
+        // on another connection, outside the transaction. Strict mode refuses
+        // it so a helper that ignores `tx` fails in CI.
+        if (isInsideAppTransaction()) refuseOutsideTransaction(model, operation);
 
         // Fast path: API routes go through `withAuth`, which seeds ALS via
         // `withRlsContext` before ever touching Prisma. No extra awaits.
@@ -363,18 +426,139 @@ if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prismaAdmin = adminClient;
 }
 
+/** Every query wrapped with the RLS context, then the chat-context write-through. */
+const extendedAppClient = appClient
+  .$extends(rlsExtension)
+  .$extends(chatContextWriteThroughExtension);
+
+/**
+ * The client app transactions open on: the write-through, and NOT the RLS
+ * wrapper. Inside a transaction the context is set once on the transaction's
+ * own connection, and a per-query wrapper would move each statement to a
+ * batch of its own on another connection.
+ */
+const transactionClient = appClient.$extends(chatContextWriteThroughExtension);
+
+type CallbackTransactionArgs = Parameters<typeof transactionClient.$transaction>;
+/** The `tx` an app-client callback transaction receives. */
+export type AppTransactionClient = Parameters<CallbackTransactionArgs[0]>[0];
+type CallbackTransactionOptions = NonNullable<CallbackTransactionArgs[1]>;
+type TransactionCallback<R> = (tx: AppTransactionClient) => Promise<R>;
+
+/**
+ * How long an interactive transaction waits to start: as long as the pool
+ * waits for a connection. Prisma's own default is 2 s, which under a class of
+ * students fails a transaction while the pool would still have served it.
+ */
+const TRANSACTION_MAX_WAIT_MS = APP_POOL_TIMEOUT_SECONDS * 1000;
+
+/**
+ * How long an interactive transaction may run once it has its connection.
+ * Prisma's default is 5 s. These groups are a handful of short sequential
+ * queries, each a full round trip, so 5 s is enough on an idle database but
+ * tight when a whole class polls at once and every round trip slows. 10 s
+ * matches the pool wait, so neither phase is the shorter limit, and still
+ * frees a stuck connection well before the next poll wave queues behind it.
+ */
+const TRANSACTION_TIMEOUT_MS = 10_000;
+
+/**
+ * The RLS context a transaction should carry, or null when injection is off.
+ * With injection on and no context, strict mode throws here, before any
+ * connection is taken; otherwise the transaction runs with no settings, which
+ * fails closed under `vq_app`.
+ */
+async function transactionContext(): Promise<RlsContext | null> {
+  if (process.env.RLS_CONTEXT_INJECTION !== "true") return null;
+  const ctx = getRlsContext() ?? (await tryLoadContextFromHeaders());
+  if (!ctx) warnMissingRlsContext(undefined, "$transaction");
+  return ctx;
+}
+
+/**
+ * The callback form of `prisma.$transaction` on the app client: one real
+ * transaction on one connection. Its first statement sets the RLS context
+ * with `set_config(..., true)`, which Postgres drops at COMMIT or ROLLBACK, so
+ * no statement runs before the context and the context never outlives the
+ * transaction. Every statement on `tx` runs on that connection and rolls back
+ * with it. The isolation level is the caller's, read committed by default.
+ *
+ * The identity is fixed when the transaction opens. Statements on `tx` do not
+ * read the RLS context again, so a `withRlsContext` or `withStudentRlsContext`
+ * wrapped around statements inside the callback changes nothing: they still
+ * run as the identity the transaction opened with. (Before DB2, each
+ * statement took the context at the moment it ran.) To act as someone else,
+ * open a separate transaction outside this one.
+ */
+async function runCallbackTransaction<R>(
+  fn: TransactionCallback<R>,
+  options?: CallbackTransactionOptions,
+): Promise<R> {
+  if (isInsideAppTransaction()) refuseOutsideTransaction(undefined, "$transaction");
+  const ctx = await transactionContext();
+  return transactionClient.$transaction(
+    async (tx) => {
+      if (ctx) await setRlsContext(tx, ctx);
+      return runInAppTransactionScope(() => fn(tx));
+    },
+    transactionOptionsWithDefaults(options),
+  );
+}
+
+/**
+ * A callback transaction's options with this file's wait and run limits as
+ * defaults. An option passed as `undefined` keeps the default: a plain spread
+ * would let it replace the default, and Prisma would then use its own 2 s
+ * wait or 5 s run limit.
+ */
+export function transactionOptionsWithDefaults(options?: CallbackTransactionOptions): CallbackTransactionOptions {
+  return {
+    maxWait: options?.maxWait ?? TRANSACTION_MAX_WAIT_MS,
+    timeout: options?.timeout ?? TRANSACTION_TIMEOUT_MS,
+    ...(options?.isolationLevel !== undefined ? { isolationLevel: options.isolationLevel } : {}),
+  };
+}
+
+function isTransactionCallback(arg: unknown): arg is TransactionCallback<unknown> {
+  return typeof arg === "function";
+}
+
+/**
+ * `prisma.$transaction` on the app client. The callback form becomes one real
+ * transaction (runCallbackTransaction). The array form keeps Prisma's own
+ * path, where each element is wrapped and commits on its own; lint bans it on
+ * the app client outside this file (eslint.config.mjs, appArrayTransaction).
+ */
+function appTransaction(arg: unknown, options?: CallbackTransactionOptions): Promise<unknown> {
+  if (Array.isArray(arg)) {
+    try {
+      refuseArrayTransaction();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return extendedAppClient.$transaction(arg, options);
+  }
+  if (isTransactionCallback(arg)) return runCallbackTransaction(arg, options);
+  return Promise.reject(new TypeError("prisma.$transaction takes an array of queries or a callback."));
+}
+
 /**
  * App-layer Prisma client. When RLS_CONTEXT_INJECTION=true AND an RLS
  * context is active (populated by withAuth), every query wraps in a
  * transaction that sets the `app.current_*` GUCs. Otherwise queries pass
- * through unwrapped.
+ * through unwrapped. `$transaction` with a callback is one real transaction
+ * with the context set once (appTransaction above); everything else is the
+ * extended client unchanged.
  *
  * After Slice C, DATABASE_URL points at the `vq_app` role (no RLS
  * bypass); un-contextualized queries fail-closed.
  */
-export const prisma = appClient
-  .$extends(rlsExtension)
-  .$extends(chatContextWriteThroughExtension);
+export const prisma = new Proxy(extendedAppClient, {
+  get(target, property) {
+    if (property === "$transaction") return appTransaction;
+    return Reflect.get(target, property);
+  },
+});
 
 /**
  * Admin Prisma client — uses ADMIN_DATABASE_URL (postgres credentials)
@@ -405,32 +589,16 @@ export const prisma = appClient
  */
 export const prismaAdmin: PrismaClient = adminClient;
 
-/**
- * How long an interactive transaction waits to start: as long as the pool
- * waits for a connection. Prisma's own default is 2 s, which under a class of
- * students fails a transaction while the pool would still have served it.
- */
-const TRANSACTION_MAX_WAIT_MS = APP_POOL_TIMEOUT_SECONDS * 1000;
-
-/**
- * How long an interactive transaction may run once it has its connection.
- * Prisma's default is 5 s. These groups are a handful of short sequential
- * queries, each a full round trip, so 5 s is enough on an idle database but
- * tight when a whole class polls at once and every round trip slows. 10 s
- * matches the pool wait, so neither phase is the shorter limit, and still
- * frees a stuck connection well before the next poll wave queues behind it.
- */
-const TRANSACTION_TIMEOUT_MS = 10_000;
-
 async function runAppTransaction<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
   isolationLevel: Prisma.TransactionIsolationLevel,
 ): Promise<T> {
+  if (isInsideAppTransaction()) refuseOutsideTransaction(undefined, "$transaction");
   const ctx = getRlsContext() ?? await tryLoadContextFromHeaders();
   if (!ctx) throw new Error("Authenticated transaction requires RLS context");
   return appClient.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', ${ctx.userId}, true), set_config('app.current_role', ${ctx.role}, true), set_config('app.current_student_id', ${ctx.studentId}, true)`;
-    return work(tx);
+    await setRlsContext(tx, ctx);
+    return runInAppTransactionScope(() => work(tx));
   }, { isolationLevel, maxWait: TRANSACTION_MAX_WAIT_MS, timeout: TRANSACTION_TIMEOUT_MS });
 }
 

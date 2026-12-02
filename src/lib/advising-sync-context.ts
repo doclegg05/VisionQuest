@@ -41,7 +41,13 @@ export const SYNC_ALERT_TYPES = [
 ] as const;
 
 export async function loadStudentAlertSyncContext(studentId: string, now: Date) {
-  const [tasks, appointments, studentSignals, orientationItems, existing, recentMoodEntries] = await prisma.$transaction([
+  // Six independent reads, each with the caller's RLS context. Promise.all,
+  // not the array form of $transaction: under RLS injection the wrapper gave
+  // each element a batch of its own anyway, so it was never one snapshot,
+  // and lint now bans the array form on the app client (review findings DB2).
+  // withAppReadTransaction would give one snapshot but refuses to run with no
+  // context, which scripts and development rely on here.
+  const [tasks, appointments, studentSignals, orientationItems, existing, recentMoodEntries] = await Promise.all([
     prisma.studentTask.findMany({
       where: {
         studentId,

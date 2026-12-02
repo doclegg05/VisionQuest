@@ -74,6 +74,10 @@ const REJECTED: Record<string, string> = {
     'const log = flag ? logger.error : logger.info;\n    log("x", { error: String(err) });',
   ),
   "a logger method passed as an argument": `${PRELUDE}export function probe() {\n  each(logger.error);\n}\n`,
+  // A memory subject id is a student id on student turns (SG8).
+  "a subjectId shorthand": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subjectId });\n}\n`,
+  "a subjectId key": `${PRELUDE}export function probe(id: string) {\n  logger.error("x", { subjectId: id });\n}\n`,
+  "a subjectId value under another key": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subject: subjectId });\n}\n`,
 };
 
 const ALLOWED: Record<string, string> = {
@@ -114,6 +118,12 @@ const SYNC_PRELUDE = [
   "",
 ].join("\n");
 
+const TX_PRELUDE = [
+  "declare const prisma: { goal: { count: () => Promise<number> }; $transaction: (arg: unknown) => Promise<unknown> };",
+  "declare const prismaAdmin: typeof prisma;",
+  "",
+].join("\n");
+
 // One probe per selector group. Each must fire at every path listed for it.
 const GROUP_PROBES = {
   rawErrorText: inCatch("err", 'logger.error("x", { error: String(err) });'),
@@ -122,11 +132,12 @@ const GROUP_PROBES = {
   studentAlertDirectRead: "export const probe = (db: { studentAlert: unknown }) => db.studentAlert;\n",
   rawPalette: 'export const probe = "rounded bg-red-500 p-2";\n',
   awaitedAlertSync: `${SYNC_PRELUDE}export async function probe() {\n  await syncStudentAlerts("stu");\n}\n`,
+  appArrayTransaction: `${TX_PRELUDE}export async function probe() {\n  return prisma.$transaction([prisma.goal.count()]);\n}\n`,
 } as const;
 
 type Group = keyof typeof GROUP_PROBES;
 
-const EVERY_SRC_FILE: Group[] = ["rawErrorText", "studentIdInLogs"];
+const EVERY_SRC_FILE: Group[] = ["rawErrorText", "studentIdInLogs", "appArrayTransaction"];
 const APP_CODE: Group[] = [...EVERY_SRC_FILE, "openRouterDynamicImport"];
 
 const EXPECTED_GROUPS: Record<string, Group[]> = {
@@ -202,4 +213,32 @@ describe("awaited alert sync guard", () => {
       assert.equal(await awaitedSyncCount(SYNC_REJECTED["awaiting the sync"], path), 0);
     });
   }
+});
+
+// The app client's array form, `prisma.$transaction([...])`, sends each
+// element through the RLS wrapper, which gives it a batch of its own on
+// another pooled connection: nothing rolls back together (review findings
+// DB1, DB2). The callback form is one real transaction, and prismaAdmin has
+// no wrapper.
+async function arrayTransactionCount(code: string, filePath: string): Promise<number> {
+  const [result] = await eslint.lintText(code, { filePath });
+  return result.messages.filter(
+    (message) => message.ruleId === "no-restricted-syntax" && message.message.includes("array form"),
+  ).length;
+}
+
+describe("app client array-form transaction guard", () => {
+  it("rejects prisma.$transaction([...])", async () => {
+    assert.ok((await arrayTransactionCount(GROUP_PROBES.appArrayTransaction, "src/lib/probe.ts")) > 0);
+  });
+
+  it("allows the callback form", async () => {
+    const code = `${TX_PRELUDE}export async function probe() {\n  return prisma.$transaction(async () => 1);\n}\n`;
+    assert.equal(await arrayTransactionCount(code, "src/lib/probe.ts"), 0);
+  });
+
+  it("allows prismaAdmin's array form, which has no RLS wrapper", async () => {
+    const code = `${TX_PRELUDE}export async function probe() {\n  return prismaAdmin.$transaction([prismaAdmin.goal.count()]);\n}\n`;
+    assert.equal(await arrayTransactionCount(code, "src/lib/probe.ts"), 0);
+  });
 });
