@@ -15,7 +15,10 @@ before(async () => {
     getConfigValue: async () => key,
   } });
   const realLocal = await import("./ai/local-config");
-  mock.module("./ai/local-config", { namedExports: { ...realLocal, readLocalAiProviderConfig: async () => config } });
+    // Relay mode reads its token from the environment through the real function,
+  // so the probe is tested against the same source the chat path uses.
+  mock.module("./ai/local-config", { namedExports: { ...realLocal,
+    readLocalAiProviderConfig: async () => process.env.VQ_MAC_RELAY_ENABLED === "true" ? realLocal.readLocalAiProviderConfig() : config } });
   ({ createAvailabilityMonitor, getSageAvailability } = await import("./sage-availability"));
 });
 
@@ -91,12 +94,19 @@ describe("configured Sage connection", () => {
 });
 
 describe("Sage public connection flag", () => {
-  const original = process.env.VQ_MAC_RELAY_ENABLED;
-  beforeEach(() => { process.env.VQ_MAC_RELAY_ENABLED = "true"; invalidate("sage:availability"); });
+  const names = ["VQ_MAC_RELAY_ENABLED", "VQ_MAC_RELAY_APP_TOKEN"];
+  const original = new Map(names.map((name) => [name, process.env[name]]));
+  const appToken = "a".repeat(64);
+  beforeEach(() => {
+    process.env.VQ_MAC_RELAY_ENABLED = "true";
+    process.env.VQ_MAC_RELAY_APP_TOKEN = appToken;
+    invalidate("sage:availability");
+  });
   afterEach(() => {
     mock.restoreAll(); invalidate("sage:availability");
-    if (original === undefined) delete process.env.VQ_MAC_RELAY_ENABLED;
-    else process.env.VQ_MAC_RELAY_ENABLED = original;
+    for (const [name, value] of original) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
   });
   for (const connected of [true, false]) {
     it(`reports the relay connection as ${connected} without generating text`, async () => {
@@ -104,12 +114,29 @@ describe("Sage public connection flag", () => {
         assert.equal(url, "http://127.0.0.1:11437/health");
         assert.equal(options?.redirect, "error");
         assert.equal(options?.body, undefined);
-        return Response.json({ connected, privateValue: "must not leave server" });
+        assert.equal(new Headers(options?.headers).get("authorization"), `Bearer ${appToken}`);
+        return Response.json({ connected, privateValue: "must not leave server" }, { status: connected ? 200 : 503 });
       });
       const result = await getSageAvailability();
       assert.equal(result.connected, connected);
       assert.deepEqual(Object.keys(result).sort(), ["checkedAt", "connected"]);
       await getSageAvailability(); assert.equal(request.mock.callCount(), 1);
+    });
+  }
+  it("reports false when the relay refuses the app token", async () => {
+    mock.method(globalThis, "fetch", async () => Response.json({ error: "Unauthorized" }, { status: 401 }));
+    assert.equal((await getSageAvailability()).connected, false);
+  });
+  it("reports false on a 200 that does not say connected", async () => {
+    mock.method(globalThis, "fetch", async () => Response.json({ connected: "yes" }));
+    assert.equal((await getSageAvailability()).connected, false);
+  });
+  for (const [label, token] of [["missing", undefined], ["empty", ""], ["only spaces", "   "]] as const) {
+    it(`sends no request when the app token is ${label}`, async () => {
+      if (token === undefined) delete process.env.VQ_MAC_RELAY_APP_TOKEN; else process.env.VQ_MAC_RELAY_APP_TOKEN = token;
+      const request = mock.method(globalThis, "fetch", async () => Response.json({ connected: true }));
+      assert.equal((await getSageAvailability()).connected, false);
+      assert.equal(request.mock.callCount(), 0);
     });
   }
   it("a failed connection has no leaked endpoint or error text", async () => {
