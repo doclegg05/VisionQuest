@@ -29,7 +29,13 @@ export function createAvailabilityMonitor(now = Date.now, alarm = () => logger.e
 async function probeConnection(): Promise<boolean> {
   const options = { signal: AbortSignal.timeout(2500), redirect: "error" as const, cache: "no-store" as const };
   if (process.env.VQ_MAC_RELAY_ENABLED === "true") {
-    const response = await fetch("http://127.0.0.1:11437/health", options);
+    // The relay refuses any request without the app token, /health included.
+    // Take the token from the same config the chat path uses.
+    const config = await readLocalAiProviderConfig();
+    if (!config.url || !config.apiKey) return false;
+    const response = await fetch(`${config.url}/health`, {
+      ...options, headers: buildLocalAiHeaders(toLocalAiAuthConfig(config)),
+    });
     return response.ok && (await response.json()).connected === true;
   }
   if (isDemoLocalOnlyRequired() || await getPlainConfigValue("ai_provider") === "local") {
