@@ -12,7 +12,7 @@
     "preview:stop": "node scripts/developer-preview.mjs stop",
     "preview:reset": "node scripts/developer-preview.mjs reset",
     "test:preview": "node -e \"require('fs').mkdirSync('.developer-preview',{recursive:true})\" && node --test scripts/developer-preview.test.mjs scripts/developer-preview-storage.test.mjs",
-    "build": "next build && tsx scripts/prepare-standalone-assets.mjs",
+    "build": "node scripts/build.mjs",
     "start": "node scripts/start-production.mjs",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

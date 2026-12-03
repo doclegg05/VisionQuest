@@ -1,4 +1,4 @@
-// Runs via tsx (see package.json "build") so it can import the TS form
+// Runs via the tsx loader (see scripts/build.mjs) so it can import the TS form
 // catalog. STANDALONE_DIR is a test hook used by forms-delivery.test.ts to
 // stage into a scratch directory; production builds leave it unset.
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
