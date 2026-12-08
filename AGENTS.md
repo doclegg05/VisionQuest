@@ -83,3 +83,9 @@ Decisions are recorded in `docs/decisions/engineering-log.md`. Append new rows t
 - **Reference**: Khan Academy — warm, educational, progress-focused, not childish
 - **Accessibility**: WCAG AA + low literacy focus (plain language, visual cues, large touch targets, 6th-grade reading level)
 - **Design principles**: (1) Clarity over cleverness (2) Progress is visible (3) Warm but not childish (4) Action-first surfaces (5) Inclusive by default
+
+## Definition of done
+
+- After changing a documentation-map link, open its target in the same checkout.
+  - Check: follow the edited link from this file.
+    Expected: the referenced document opens and covers the named topic.
