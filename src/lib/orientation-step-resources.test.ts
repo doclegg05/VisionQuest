@@ -37,6 +37,29 @@ describe("getOrientationStepDetail", () => {
     assert.deepEqual(formIds, ["auth-release", "dohs-release", "ai-data-consent"]);
   });
 
+  // WVAdultEd Instructor Handbook 2026-2027, Section 16: SPOKES classes are
+  // open every weekday except these ten federal holidays.
+  it("lists the ten SPOKES holidays on the holidays-observed step", () => {
+    const detail = getOrientationStepDetail("Review Class Schedule/Holidays Observed");
+    const holidays = [
+      "New Year's Day",
+      "Martin Luther King Jr. Day",
+      "Presidents' Day",
+      "Memorial Day",
+      "Independence Day",
+      "Labor Day",
+      "Columbus Day",
+      "Veterans Day",
+      "Thanksgiving",
+      "Christmas",
+    ];
+
+    for (const holiday of holidays) {
+      assert.ok(detail.note?.includes(holiday), `note is missing ${holiday}`);
+    }
+    assert.match(detail.note ?? "", /every weekday/i);
+  });
+
   it("returns guidance for instructor-led steps with no PDF", () => {
     const detail = getOrientationStepDetail("Complete TABE Locator assessment");
 

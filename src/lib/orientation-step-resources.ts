@@ -89,7 +89,8 @@ const STEP_DEFINITIONS: OrientationStepDefinition[] = [
       "holidays observed",
       "holiday schedule",
     ],
-    note: "Review the class schedule and holiday calendar provided by your instructor. There is no standard program PDF attached to this step.",
+    // Holiday list: WVAdultEd Instructor Handbook 2026-2027, Section 16.
+    note: "SPOKES class is open every weekday except 10 holidays. No class on New Year's Day, Martin Luther King Jr. Day, Presidents' Day, or Memorial Day. No class on Independence Day, Labor Day, or Columbus Day. No class on Veterans Day, Thanksgiving, or Christmas. Your instructor will give you the class schedule. They will tell you about other days class is closed.",
   },
   {
     aliases: [
