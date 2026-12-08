@@ -6,11 +6,11 @@ Britt asked for every branch and worktree to be graded, then pruned down to the 
 
 | What | Where |
 |---|---|
-| Worktrees | The main checkout only, on `main`, clean. The session worktree that ran the cleanup is removed by Britt's last command. |
+| Worktrees | The main checkout only, on `main`, clean. The session worktree that ran the cleanup goes when its T3 thread is closed. |
 | Local branches | `main` only. 266 were deleted, each with a copy on GitHub, in `main`, or in the bundle (`cleanup-2.log` names the copy for each). |
 | Stashes | None. Both are saved as `stash-0.patch` and `stash-1.patch` in the backup folder. |
 | GitHub | 15 branches. `.claude/MEMORY.md` Open Items lists them and what each waits on. |
-| Backup folder | `~/VisionQuest-cleanup-2026-12-08/` on Britt's Mac only. |
+| Backup folder | `~/VisionQuest-cleanup-2026-12-08/` on Britt's Mac, plus a verified copy at `/Volumes/T9/VisionQuest-cleanup-2026-12-08/` (exFAT, not encrypted, by Britt's choice). |
 
 The backup folder holds:
 
@@ -34,7 +34,8 @@ git bundle list-heads ~/VisionQuest-cleanup-2026-12-08/all-refs.bundle
 - D3: the 2026-2027 handbook edits are `chore/handbook-2026-2027`, with no PR until Britt checks them against the handbook.
 - D4: the documentation-map Definition of done went into `AGENTS.md` and `CLAUDE.md`.
 - D5: `prototypes/visionquest-redesign/` moved to the backup folder.
-- D6: the 54 stale `origin/*` tracking refs stay until the backup folder has a second copy.
+- D6: the 54 stale `origin/*` tracking refs were to stay until the backup folder had a second copy. Britt pruned them a few minutes before the T9 copy finished; the copy then verified, so nothing was lost.
+- The T9 copy is a plain folder, not an encrypted image, at Britt's request. It holds the worktree archives' `uploads/` folders, which are test files while VisionQuest has no students.
 - `npm audit` on `main` found 58 findings. PR #329 cleared every critical, high and low one within current major versions (merged as `a8a58ebd`).
 
 ## What is not proven
@@ -45,7 +46,6 @@ git bundle list-heads ~/VisionQuest-cleanup-2026-12-08/all-refs.bundle
 
 ## Waiting on Britt
 
-- A second copy of `~/VisionQuest-cleanup-2026-12-08/` on another disk, then `git fetch --prune origin`.
 - The handbook check, then its PR.
 - The calls listed against each GitHub branch in Open Items.
 - 11 moderate `npm audit` findings in `glob` and `minimatch` need a major-version bump, a PR of its own.
