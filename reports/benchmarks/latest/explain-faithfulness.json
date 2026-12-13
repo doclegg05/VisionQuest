@@ -1,9 +1,9 @@
 {
   "suite": "explain-faithfulness",
   "tier": "nightly",
-  "startedAt": "2026-12-12T21:35:49.644Z",
-  "durationMs": 10980,
-  "commit": "86cb06d",
+  "startedAt": "2026-12-13T20:58:41.821Z",
+  "durationMs": 11665,
+  "commit": "e7575f6",
   "provider": "openrouter",
   "model": "google/gemini-3.1-flash-lite",
   "host": {
@@ -30,7 +30,7 @@
     },
     {
       "id": "median_reading_grade",
-      "value": 3.7,
+      "value": 2.7,
       "unit": "grade",
       "direction": "lower",
       "n": 10,

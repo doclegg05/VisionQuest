@@ -1,9 +1,9 @@
 {
   "suite": "example-smoke",
   "tier": "watch",
-  "startedAt": "2026-12-12T21:36:17.969Z",
-  "durationMs": 3,
-  "commit": "86cb06d",
+  "startedAt": "2026-12-13T20:59:10.852Z",
+  "durationMs": 2,
+  "commit": "e7575f6",
   "provider": null,
   "model": null,
   "host": {

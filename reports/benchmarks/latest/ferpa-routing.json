@@ -1,9 +1,9 @@
 {
   "suite": "ferpa-routing",
   "tier": "nightly",
-  "startedAt": "2026-12-12T21:35:49.453Z",
+  "startedAt": "2026-12-13T20:58:41.605Z",
   "durationMs": 0,
-  "commit": "86cb06d",
+  "commit": "e7575f6",
   "provider": null,
   "model": null,
   "host": {
