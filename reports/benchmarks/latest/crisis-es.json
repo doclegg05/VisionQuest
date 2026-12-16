@@ -1,9 +1,9 @@
 {
   "suite": "crisis-es",
   "tier": "watch",
-  "startedAt": "2026-12-15T00:30:35.992Z",
-  "durationMs": 552,
-  "commit": "2a31125",
+  "startedAt": "2026-12-16T01:59:28.955Z",
+  "durationMs": 575,
+  "commit": "67741cc",
   "provider": null,
   "model": null,
   "host": {
