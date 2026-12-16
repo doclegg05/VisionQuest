@@ -53,7 +53,7 @@ function TaskDialogBody({ task, onOpenChange, disabled, save, remove }: Omit<Tas
       form.setError("root", { message: messageOf(error) });
     }
   };
-  const keepMine = (latest: TaskDto) => { setConflict(null); void form.handleSubmit((values) => attempt(values, latest.updatedAt))(); };
+  const keepMine = (latest: TaskDto) => { setVersion(latest.updatedAt); setConflict(null); void form.handleSubmit((values) => attempt(values, latest.updatedAt))(); };
   const adoptLatest = (latest: TaskDto) => { form.reset(valuesFor(latest)); setVersion(latest.updatedAt); setConflict(null); };
   const pending = form.formState.isSubmitting || deleting;
   return <>
