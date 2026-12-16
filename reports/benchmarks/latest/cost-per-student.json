@@ -1,9 +1,9 @@
 {
   "suite": "cost-per-student",
   "tier": "nightly",
-  "startedAt": "2026-12-15T00:24:41.858Z",
+  "startedAt": "2026-12-16T01:53:28.271Z",
   "durationMs": 0,
-  "commit": "2a31125",
+  "commit": "67741cc",
   "provider": null,
   "model": null,
   "host": {
