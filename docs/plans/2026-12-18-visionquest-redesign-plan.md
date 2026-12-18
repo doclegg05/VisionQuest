@@ -7,11 +7,11 @@
 
 ## The plan in one paragraph
 
-Keep every promise VisionQuest makes, make the product work for any adult-education program, and pilot it branded for SPOKES. Rebuild around fewer, sturdier parts, in an order that spends effort only where measurement says it is needed. First measure the model students actually get and the production search path. Then delete what is dead and fix the behaviours that contradict Britt's decisions. Then shrink Sage so its prompt fits its model and each turn offers at most five tools, and move its knowledge to reviewed Markdown cards with a small keyword index. Real SPOKES students then choose between two versions of a short "Today" home screen in field tests. On that screen the next step is a button computed by rules, and Sage presents the secondary data on request. Staff keep the one queue that already exists, lose the duplicates, and get one record page and a reports page of checked exports. Larger replacements (auth, job queue, policy table, job matching, appliances) wait on a list after the pilot until a measured need pulls one forward (20).
+Keep every promise VisionQuest makes. Build it for SPOKES first, Britt's own class, in a way that lets West Virginia adult education and similar programs adopt it later. Rebuild around fewer, sturdier parts, in an order that spends effort only where measurement says it is needed. First measure the model students actually get and the production search path. Then delete what is dead and fix the behaviours that contradict Britt's decisions. Then shrink Sage so its prompt fits its model and each turn offers at most five tools, and move its knowledge to reviewed Markdown cards with a small keyword index. Real SPOKES students then choose between two versions of a short "Today" home screen in field tests. On that screen the next step is a button computed by rules, and Sage presents the secondary data on request. Staff keep the one queue that already exists, lose the duplicates, and get one record page and a reports page of checked exports. Larger replacements (auth, job queue, policy table, job matching, appliances) wait on a list after the pilot until a measured need pulls one forward (20).
 
 ## Britt's answers, 2026-12-18
 
-1. **D1, scope: answered.** VisionQuest becomes program-agnostic. The pilot is branded for SPOKES. Consequence: program name, branding, forms, policies, checklists and report definitions move into a per-program profile instead of code. `PRODUCT_GUIDE.md` ("SPOKES-specific, not generic SaaS") needs updating.
+1. **D1, scope: answered.** SPOKES first, because it is Britt's class. Other classrooms, such as West Virginia adult education or an adjacent program, should be able to adopt VisionQuest later. Consequence: program name, branding, forms, policies, checklists and report definitions move into a per-program profile instead of code, but only SPOKES is built and tested for the pilot. `PRODUCT_GUIDE.md` ("SPOKES-specific, not generic SaaS") needs updating to say SPOKES first, adoptable by others. Adult education adoption raises the value of hours tracking and LACES-compatible exports (D5, D13; reports 10, 11).
 2. **D2, user testing: answered.** Tests with real SPOKES students are approved, under the ethics conditions in Stage 0b (21).
 3. **D3, home screen: answered.** Real-world tests decide the home screen.
 4. **D4, instructor access to student chats: open.** Britt is weighing a summary view like school.ai's instead of verbatim transcripts. Options are below.
@@ -46,7 +46,7 @@ Keep every promise VisionQuest makes, make the product work for any adult-educat
 4. Replace a working part only when a measurement or a promise requires it. Everything else waits on the after-pilot list.
 5. Student data stays in Postgres under row-level security. Nothing from a real student is committed to the repo, which is public.
 6. Safety gates never weaken. A floor moves into a plain test, by name, before any benchmark that held it is deleted.
-7. Program-agnostic core, SPOKES-branded pilot.
+7. SPOKES first; nothing SPOKES-specific is written into code, so another program can adopt VisionQuest by adding a profile.
 
 ## Gates that hold across all stages
 
@@ -59,7 +59,7 @@ Keep every promise VisionQuest makes, make the product work for any adult-educat
 ## Target shape at the pilot
 
 ### Program profile (new, from D1)
-One record per program: name, logo and colours, course vendor list, forms and checklists, the handbook folder, report definitions, and which features are on. SPOKES is the first profile. Code stops naming SPOKES outside that profile.
+One record per program: name, logo and colours, course vendor list, forms and checklists, the handbook folder, report definitions, and which features are on. SPOKES is the only profile built for the pilot. Code stops naming SPOKES outside that profile, so a West Virginia adult education class or a similar program can be added later as a second profile. No multi-program administration screens are built before that second program exists.
 
 ### Students
 - **Today screen**, fitting a 375 x 667 phone without scrolling for the top part: one next step from `student-next-step.ts` (no model call), up to three time-bound items (forms due and unread instructor messages count here), one progress picture, and a Sage box with 3 fixed chips. At most 12 tap targets above the fold (22; estimate from the plan's parts, not rendered).

@@ -509,9 +509,10 @@ Britt's answers to the "decide before Stage 0" list in
 [the redesign plan](./plans/2026-12-18-visionquest-redesign-plan.md) (evidence in
 `docs/research/2026-12-18-redesign/`):
 
-- **Scope:** VisionQuest becomes program-agnostic. The pilot is branded for SPOKES. Program
-  name, branding, forms, policies, checklists and report definitions move into a per-program
-  profile. This supersedes the "SPOKES-specific, not a generic SaaS platform" and
+- **Scope:** SPOKES first, because it is Britt's class. Other classrooms, such as West
+  Virginia adult education or an adjacent program, should be able to adopt VisionQuest later.
+  Program name, branding, forms, policies, checklists and report definitions move into a
+  per-program profile, with SPOKES the only profile built for the pilot. This supersedes the "SPOKES-specific, not a generic SaaS platform" and
   "multi-tenancy is a non-goal" statements in `PRODUCT_GUIDE.md`, which needs updating
   before any build work.
 - **User testing:** tests with real SPOKES students are approved, under the ethics
