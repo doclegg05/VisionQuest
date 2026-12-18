@@ -1,16 +1,16 @@
 {
   "suite": "cost-per-student",
   "tier": "nightly",
-  "startedAt": "2026-12-16T16:41:13.217Z",
+  "startedAt": "2026-12-18T11:58:05.796Z",
   "durationMs": 0,
-  "commit": "8a4d783",
+  "commit": "5dcfdba",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
     "memGb": 15.6,
-    "node": "v24.22.3",
+    "node": "v24.24.0",
     "ollama": null
   },
   "metrics": [
