@@ -11,7 +11,7 @@ Keep every promise VisionQuest makes. Build it for SPOKES first, Britt's own cla
 
 ## Britt's answers, 2026-12-18
 
-1. **D1, scope: answered.** SPOKES first, because it is Britt's class. Other classrooms, such as West Virginia adult education or an adjacent program, should be able to adopt VisionQuest later. Consequence: program name, branding, forms, policies, checklists and report definitions move into a per-program profile instead of code, but only SPOKES is built and tested for the pilot. `PRODUCT_GUIDE.md` ("SPOKES-specific, not generic SaaS") needs updating to say SPOKES first, adoptable by others. Adult education adoption raises the value of hours tracking and LACES-compatible exports (D5, D13; reports 10, 11).
+1. **D1, scope: answered.** SPOKES first, because it is Britt's class. Other classrooms, such as West Virginia adult education or an adjacent program, should be able to adopt VisionQuest later. Consequence: program name, branding, forms, policies, checklists and report definitions move into a per-program profile instead of code, but only SPOKES is built and tested for the pilot. `PRODUCT_GUIDE.md` was updated on 2026-12-18 to say SPOKES first, adoptable by others. Adult education adoption raises the value of hours tracking and LACES-compatible exports (D5, D13; reports 10, 11).
 2. **D2, user testing: answered.** Tests with real SPOKES students are approved, under the ethics conditions in Stage 0b (21).
 3. **D3, home screen: answered.** Real-world tests decide the home screen.
 4. **D4, instructor access to student chats: open.** Britt is weighing a summary view like school.ai's instead of verbatim transcripts. Options are below.

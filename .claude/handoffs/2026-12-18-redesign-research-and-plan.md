@@ -14,7 +14,7 @@ Britt asked for information gathering and planning only: how to strengthen or re
 
 ## What was decided
 
-- SPOKES first (Britt's class), built so West Virginia adult education or an adjacent program can adopt it later through a per-program profile. `PRODUCT_GUIDE.md` still says SPOKES-specific and needs updating before build work.
+- SPOKES first (Britt's class), built so West Virginia adult education or an adjacent program can adopt it later through a per-program profile. `PRODUCT_GUIDE.md` now says SPOKES first too.
 - Real SPOKES students may take part in user tests; real-world tests choose the home screen.
 - VisionQuest is parked. Nothing in the plan is scheduled.
 

@@ -513,8 +513,8 @@ Britt's answers to the "decide before Stage 0" list in
   Virginia adult education or an adjacent program, should be able to adopt VisionQuest later.
   Program name, branding, forms, policies, checklists and report definitions move into a
   per-program profile, with SPOKES the only profile built for the pilot. This supersedes the "SPOKES-specific, not a generic SaaS platform" and
-  "multi-tenancy is a non-goal" statements in `PRODUCT_GUIDE.md`, which needs updating
-  before any build work.
+  "multi-tenancy is a non-goal" statements in `PRODUCT_GUIDE.md`, which was updated
+  the same day to say SPOKES first.
 - **User testing:** tests with real SPOKES students are approved, under the ethics
   conditions in the plan's Stage 0b (demo data only, a non-instructor recruits and
   facilitates, no recording, no payment until DoHS confirms the amount and card type).
