@@ -502,3 +502,25 @@ Decided during the build:
 
 Before deploying, run `node scripts/org-tree-preflight.mjs` from the Terminal panel.
 It prints counts only: teachers, coordinators and classes that would land unplaced.
+
+## 2026-12-18: Redesign scope answers; VisionQuest parked
+
+Britt's answers to the "decide before Stage 0" list in
+[the redesign plan](./plans/2026-12-18-visionquest-redesign-plan.md) (evidence in
+`docs/research/2026-12-18-redesign/`):
+
+- **Scope:** SPOKES first, because it is Britt's class. Other classrooms, such as West
+  Virginia adult education or an adjacent program, should be able to adopt VisionQuest later.
+  Program name, branding, forms, policies, checklists and report definitions move into a
+  per-program profile, with SPOKES the only profile built for the pilot. This supersedes the "SPOKES-specific, not a generic SaaS platform" and
+  "multi-tenancy is a non-goal" statements in `PRODUCT_GUIDE.md`, which was updated
+  the same day to say SPOKES first.
+- **User testing:** tests with real SPOKES students are approved, under the ethics
+  conditions in the plan's Stage 0b (demo data only, a non-instructor recruits and
+  facilitates, no recording, no payment until DoHS confirms the amount and card type).
+- **Home screen:** real-world tests decide it, using the decision rule written in the plan.
+- **Instructor access to student chats:** open. Britt is weighing a summary view instead of
+  verbatim transcripts. The 2026-07-20 "no teacher transcript access" rule stands until decided.
+- **Sage's model:** open. A measured comparison of candidate models decides it.
+- **Status:** VisionQuest is parked as of 2026-12-18. Nothing in the redesign plan is
+  scheduled or built until Britt unparks it.

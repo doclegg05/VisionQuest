@@ -9,6 +9,7 @@
 ## Current Status
 Summary as of the last handoff (2026-10-19). The full earlier text is in `.claude/handoffs/2026-10-21-status-archive.md`.
 - **Stage**: pre-launch. Not live, and not deployed to students or instructors (Britt, 2026-12-02). `CLAUDE.md`, Project Stage, has the full text.
+- **Parked (Britt, 2026-12-18)**: no build work until Britt unparks VisionQuest. The redesign plan is `docs/plans/2026-12-18-visionquest-redesign-plan.md`; Britt's scope answers are the 2026-12-18 entry in `docs/PRODUCT_DECISIONS.md`.
 - **Merged to `main`**: Sage chat-first coach, the 2026-09 security wave (#185 to #202), Match & Connect and the benchmark suite (#204, dark behind flags), the charter Phases 1 to 5 (#158), log-PII lint (#164), the crisis re-cut (#173), HIG Phases 1 and 2 (#223), Sage Evals and nightly benchmarks on OpenRouter (#234, #241), the benchmark runner stack (#243, #245, #246) and the scheduled stall detectors and alert sync (#240, #244, #247).
 - **Open PRs**: the task pull requests built from the 2026-12-01 review findings plan (#301, merged 2026-12-02); #324, #325 and #318 (DB2 follow-ups, `23c45c4b`) merged 2026-12-02. #306 (DB1) has an empty diff against `main`, because #310 carried it; closing it is recommended. The plan's Progress table lists each one and its state.
 - **SPOKES Design System**: PR 1 (#239) is merged. PR 2, the student sweep, starts on a new branch from `main`.
@@ -19,8 +20,8 @@ Summary as of the last handoff (2026-10-19). The full earlier text is in `.claud
 - **Branches**: after the 2026-12-08 cleanup the main checkout is the only worktree, on `main`, with no stashes and no other local branch. GitHub has 15 branches; Open Items lists them.
 
 ## Last Session
-- **Date**: 2026-12-08
-- **Handoff**: .claude/handoffs/2026-12-08-branch-and-worktree-cleanup.md
+- **Date**: 2026-12-18
+- **Handoff**: .claude/handoffs/2026-12-18-redesign-research-and-plan.md
 
 ## Open Items
 - [ ] **Review findings build plan, approved by Britt 2026-12-01**: `docs/plans/2026-12-01-review-findings-build-plan.md`, 73 tasks. Builders run on Opus 5.5 and the orchestrator does not build; the plan's Progress table has each task's state. Wave 0 is built and mostly merged. Wave 1 without the orientation lock merged as #325 (`aad9ae9f`, 2026-12-02), every check green, browser specs included. FS10 (the orientation lock) and FS14 are built and reviewed on `fs14/scheduled-messages-skip-locked` (`72cfb6c5`), on GitHub since 2026-12-08 with no PR; they need a new branch from `main`. Render deploys still fail in the build until the Render dashboard's Build Command carries the heap flag (#323 fixed `render.yaml` only). Of wave 2, FS8, FS13 and RH1 are built and reviewed on branches (FS8 and FS13 on GitHub with no PR since 2026-12-08) and the two home-screen mocks are ready; nothing else in wave 2 can start without Britt. RH1's page lists 35 gaps in today's access rules and is draft pull request #322 since 2026-12-02, when Britt allowed the list to be public; its database test passed its first CI run. Waiting on Britt: OW1 (the hosted build is still Nov 11; paste the new Build Command into the Render dashboard and deploy), the IH2a alert table, and the questions listed in `.claude/handoffs/2026-12-01-wave-0-and-wave-1-build.md`.

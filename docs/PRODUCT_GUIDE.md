@@ -6,6 +6,8 @@ Status: Window lapsed — the successor outcome frame is [docs/plans/2026-08-19-
 Effective window: March 23, 2026 through June 21, 2026 (ended). See "90-Day Outcomes" below for a per-outcome status against that lapsed window, and the charter linked above for what "better" means now.  
 Audience: AI agents, coding agents, and development contributors
 
+> **2026-12-18 scope note:** VisionQuest is built for SPOKES first, because SPOKES is Britt's own class. Other classrooms, such as West Virginia adult education or an adjacent program, should be able to adopt it later. The 2026-12-18 entry in [PRODUCT_DECISIONS.md](./PRODUCT_DECISIONS.md) records this decision. It replaces the older "SPOKES-specific, not a generic platform" and "no multi-tenancy" wording, and the sections below now follow it. VisionQuest is parked: no build work until Britt unparks it. The redesign plan is [2026-12-18-visionquest-redesign-plan.md](./plans/2026-12-18-visionquest-redesign-plan.md).
+
 > **2026-09-07 status note (E5):** The 2026-07-20 note below said "authoring the next 90-day charter is owner work" — that happened: Britt approved the "what better means" charter 2026-08-20 and its Phases 1–5 executed the same day (`.claude/MEMORY.md`, "Also 2026-08-20 — charter Phases 1–5"). It is the current product-shaping reference; this file's mission/JTBD/decision-lens sections below remain valid and unchanged, but its dated 90-Day Outcomes table is a record of the lapsed March–June window, not a live target.
 
 > **2026-07-20 status note:** The full-project maturity review and repair session is recorded in
@@ -63,13 +65,14 @@ flowchart LR
 - Program leadership using the system to understand progress, bottlenecks, and readiness
 
 **Not the main audience:**
-- External customers, generic schools, public self-serve users
+- Commercial customers and public self-serve users
+- Other programs, for now. West Virginia adult education and adjacent programs are possible later adopters, not pilot users.
 
-Agents should treat VisionQuest as a program-specific operational product, not a generic SaaS platform.
+Agents should treat VisionQuest as a SPOKES-first operational product, not a generic SaaS platform. Build for SPOKES. Keep program-specific facts, such as program names, forms, hour rules and branding, in one place, so that another program could adopt VisionQuest later by changing them there.
 
 ## What VisionQuest Is
 
-VisionQuest is the internal SPOKES student and staff portal. It is the place where student goals, orientation steps, class requirements, certifications, files, advising actions, and evidence of progress stay connected instead of living in separate tools or informal staff memory.
+VisionQuest is, first, the SPOKES student and staff portal. It is the place where student goals, orientation steps, class requirements, certifications, files, advising actions, and evidence of progress stay connected instead of living in separate tools or informal staff memory.
 
 VisionQuest includes Sage (the AI coach), but the product is not just "the chat app." Sage is one part of a larger system meant to help students move forward and help staff know when and how to intervene.
 
@@ -81,7 +84,7 @@ In this 90-day window, VisionQuest is not:
 
 - a second LMS built for its own sake
 - a generic case-management platform
-- a commercial multi-tenant SaaS product
+- a commercial SaaS product, or a multi-program platform built before a second program is ready to adopt it
 - a gamification-first product
 - a dashboard collection with no operational throughline
 - an AI experience where machine-generated suggestions replace human judgment
@@ -192,7 +195,7 @@ Every approved requirement must have: sponsor, accountable owner, user problem, 
 - Rebuilding student-facing SPOKES record as a separate workflow
 - Adding duplicate student edit surfaces for goals, courses, certifications, portfolio, or opportunities
 - Shipping public leaderboards, fake currency, or prize-shop mechanics
-- Building commercial multi-tenancy or a full setup wizard platform layer
+- Building commercial multi-tenancy, multi-program admin screens or a full setup wizard before a second program is ready to adopt VisionQuest
 - Letting AI-created goals count as final without human confirmation
 - Adding KPIs that do not change an instructor or product decision
 
@@ -235,7 +238,7 @@ After the core loops are clearer:
 Should not outrank core workflow compression:
 
 1. Additional gamification beyond narrowly justified pilots.
-2. Platform-like setup abstractions or multi-tenant thinking.
+2. Multi-program setup screens or multi-tenant features, until a second program is ready to adopt VisionQuest. Keeping SPOKES-specific facts in one place is fine now.
 3. Broader AI expansion not anchored to a clear workflow gain.
 
 ---
@@ -280,6 +283,6 @@ Ask these questions before making a product-shaping change:
 2. Does this make progress or missing progress easier to see?
 3. Does this reduce fragmentation for students or staff?
 4. Does this help a teacher decide what to do next?
-5. Does this preserve VisionQuest as a SPOKES-specific operational portal rather than drifting into a generic platform?
+5. Does this serve SPOKES first, without hard-coding SPOKES facts where another program could not change them later, and without drifting into a generic platform?
 
 If the answer to most of these is no, slow down and reconsider.
