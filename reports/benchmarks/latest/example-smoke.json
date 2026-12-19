@@ -1,15 +1,15 @@
 {
   "suite": "example-smoke",
   "tier": "watch",
-  "startedAt": "2026-12-18T12:05:16.556Z",
-  "durationMs": 4,
-  "commit": "5dcfdba",
+  "startedAt": "2026-12-19T11:32:53.520Z",
+  "durationMs": 2,
+  "commit": "94e2bb7",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
+    "memGb": 15.3,
     "node": "v24.24.0",
     "ollama": null
   },

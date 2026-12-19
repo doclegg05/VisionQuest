@@ -1,15 +1,15 @@
 {
   "suite": "cohort-simulation",
   "tier": "nightly",
-  "startedAt": "2026-12-18T11:58:05.566Z",
-  "durationMs": 228,
-  "commit": "5dcfdba",
+  "startedAt": "2026-12-19T11:28:15.055Z",
+  "durationMs": 155,
+  "commit": "94e2bb7",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
+    "memGb": 15.3,
     "node": "v24.24.0",
     "ollama": null
   },
