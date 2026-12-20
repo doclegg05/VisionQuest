@@ -1,15 +1,15 @@
 {
   "suite": "explain-faithfulness",
   "tier": "nightly",
-  "startedAt": "2026-12-19T11:32:48.277Z",
-  "durationMs": 1141,
-  "commit": "94e2bb7",
+  "startedAt": "2026-12-20T11:41:16.889Z",
+  "durationMs": 1255,
+  "commit": "faf2aa9",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.3,
+    "memGb": 15.6,
     "node": "v24.24.0",
     "ollama": null
   },
