@@ -1,9 +1,9 @@
 {
   "suite": "page-timing",
   "tier": "watch",
-  "startedAt": "2026-12-20T11:41:22.478Z",
+  "startedAt": "2026-12-21T14:16:45.862Z",
   "durationMs": 0,
-  "commit": "faf2aa9",
+  "commit": "e6b3d67",
   "provider": null,
   "model": null,
   "host": {
