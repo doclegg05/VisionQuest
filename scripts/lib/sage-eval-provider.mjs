@@ -333,6 +333,7 @@ export class EvalBudgetExhaustedError extends Error {
         : `${providerLabel} eval budget exhausted (credits or key limit) \u2014 evals not run.`,
     );
     this.name = "EvalBudgetExhaustedError";
+    this.notRun = "credits"; // read by scripts/bench/lib/not-run.mjs
     this.providerLabel = providerLabel;
     if (cause !== undefined) this.cause = cause;
   }
@@ -350,6 +351,7 @@ export class EvalProviderUnavailableError extends Error {
   constructor(cause, providerLabel = "OpenRouter") {
     super(`${providerLabel} provider or model unavailable (bad model id, key, or routing rule) — evals not run.`);
     this.name = "EvalProviderUnavailableError";
+    this.notRun = "unavailable"; // read by scripts/bench/lib/not-run.mjs
     this.providerLabel = providerLabel;
     if (cause !== undefined) this.cause = cause;
   }
