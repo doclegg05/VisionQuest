@@ -48,6 +48,9 @@ export default function CertTracker() {
         const result = await res.json();
         setData(result);
         setError(null);
+      } else {
+        // Without this the page says no requirements have been set up.
+        setError("Failed to load. Please try again.");
       }
     } catch (err) {
       console.error("Failed to load certification:", err instanceof Error ? err.message : "Unknown error");

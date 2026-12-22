@@ -13,6 +13,9 @@ interface FileRecord {
   uploadedAt: string;
 }
 
+const LOAD_FAILED = "Failed to load. Please try again.";
+const DELETE_FAILED = "We couldn't delete this file. Please try again.";
+
 const CATEGORY_LABELS: Record<string, string> = {
   general: "General",
   certification: "Certification",
@@ -39,6 +42,7 @@ export default function FileManager() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [deleteFailedId, setDeleteFailedId] = useState<string | null>(null);
   const categoryId = useId();
   const [category, setCategory] = useState("general");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,10 +59,13 @@ export default function FileManager() {
         const data = await res.json();
         setFiles(data.files || []);
         setError(null);
+      } else {
+        // Without this the page shows its empty state, as if the student's files were gone.
+        setError(LOAD_FAILED);
       }
     } catch (err) {
       console.error("Failed to load files:", err instanceof Error ? err.message : "Unknown error");
-      setError("Failed to load. Please try again.");
+      setError(LOAD_FAILED);
     } finally {
       setLoading(false);
     }
@@ -99,15 +106,19 @@ export default function FileManager() {
   async function handleDelete(id: string, filename: string) {
     if (!(await confirm({ title: `Delete "${filename}"?`, confirmLabel: "Delete" }))) return;
 
+    setDeleteFailedId(null);
     try {
       const res = await fetch("/api/files", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
-      if (res.ok) fetchFiles();
+      // 404: it is already gone, deleted in another tab, so the list only needs a refresh.
+      if (res.ok || res.status === 404) fetchFiles();
+      else setDeleteFailedId(id);
     } catch (err) {
       console.error("Delete failed:", err instanceof Error ? err.message : "Unknown error");
+      setDeleteFailedId(id);
     }
   }
 
@@ -207,38 +218,40 @@ export default function FileManager() {
             </h3>
             <div className="space-y-2">
               {catFiles.map((file) => (
-                <div
-                  key={file.id}
-                  className="surface-section flex flex-col gap-3 p-3.5 sm:flex-row sm:items-start sm:gap-4"
-                >
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[var(--surface-muted)] text-lg">
-                      {fileIcon(file.mimeType)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="break-all text-sm font-medium leading-5 text-[var(--ink-strong)]">{file.filename}</p>
-                      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]">
-                      {formatFileSize(file.sizeBytes)} &middot;{" "}
-                      {new Date(file.uploadedAt).toLocaleDateString()}
-                      </p>
+                <div key={file.id} className="surface-section p-3.5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[var(--surface-muted)] text-lg">
+                        {fileIcon(file.mimeType)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="break-all text-sm font-medium leading-5 text-[var(--ink-strong)]">{file.filename}</p>
+                        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]">
+                        {formatFileSize(file.sizeBytes)} &middot;{" "}
+                        {new Date(file.uploadedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      <a
+                        href={`/api/files/download?id=${file.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold text-info transition-colors hover:bg-[var(--surface-muted)]"
+                      >
+                        View
+                      </a>
+                      <button
+                        onClick={() => handleDelete(file.id, file.filename)}
+                        className="inline-flex min-h-11 items-center rounded-full border border-[var(--badge-error-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--badge-error-text)] transition-colors hover:bg-[var(--badge-error-bg)]"
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                    <a
-                      href={`/api/files/download?id=${file.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold text-info transition-colors hover:bg-[var(--surface-muted)]"
-                    >
-                      View
-                    </a>
-                    <button
-                      onClick={() => handleDelete(file.id, file.filename)}
-                      className="inline-flex min-h-11 items-center rounded-full border border-[var(--badge-error-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--badge-error-text)] transition-colors hover:bg-[var(--badge-error-bg)]"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  {deleteFailedId === file.id && (
+                    <p role="alert" className="mt-2 text-xs text-[var(--badge-error-text)]">{DELETE_FAILED}</p>
+                  )}
                 </div>
               ))}
             </div>

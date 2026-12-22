@@ -22,6 +22,10 @@ export interface VisionBoardItemData {
   zIndex: number;
 }
 
+type PinLayout = Pick<VisionBoardItemData, "posX" | "posY" | "width" | "zIndex">;
+
+const LOAD_FAILED_MESSAGE = "Failed to load vision board.";
+const LAYOUT_FAILED_MESSAGE = "Your last change to the board was not saved. Press Save again before you leave this page.";
 const REMOVE_FAILED_MESSAGE = "We couldn't remove that pin, so it is back on your board. Please try again.";
 
 /** Sends the real delete. Rejects on any failure so the undo queue restores the pin. */
@@ -33,6 +37,16 @@ export async function deletePin(id: string): Promise<void> {
     keepalive: true,
   });
   if (!res.ok) throw new Error(`Removing pin failed with status ${res.status}`);
+}
+
+/** Saves where a pin sits. Rejects on any failure so the board can say the change was not saved. */
+export async function savePinLayout(id: string, { posX, posY, width, zIndex }: PinLayout): Promise<void> {
+  const res = await fetch("/api/vision-board", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, posX, posY, width, zIndex }),
+  });
+  if (!res.ok) throw new Error(`Saving pin layout failed with status ${res.status}`);
 }
 
 /** Returns the list with the pin back at its old position, or the same list if it is already there. */
@@ -48,6 +62,7 @@ export default function VisionBoard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [unsavedPinIds, setUnsavedPinIds] = useState<string[]>([]);
   const saveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   // Pins hidden while their delete waits out the undo window. A refetch in that window must not bring them back.
   const pendingRemovalsRef = useRef<Set<string>>(new Set());
@@ -59,9 +74,12 @@ export default function VisionBoard() {
         const data: { items?: VisionBoardItemData[] } = await res.json();
         setItems((data.items ?? []).filter((entry) => !pendingRemovalsRef.current.has(entry.id)));
         setError(null);
+      } else {
+        // Without this the page shows an empty board, as if the student's pins were gone.
+        setError(LOAD_FAILED_MESSAGE);
       }
     } catch {
-      setError("Failed to load vision board.");
+      setError(LOAD_FAILED_MESSAGE);
     } finally {
       setLoading(false);
     }
@@ -83,55 +101,46 @@ export default function VisionBoard() {
     };
   }, []);
 
-  const saveItemLayout = useCallback((id: string, payload: Partial<Pick<VisionBoardItemData, "posX" | "posY" | "width" | "zIndex">>) => {
+  const scheduleLayoutSave = useCallback((id: string, layout: PinLayout) => {
     const existingTimer = saveTimersRef.current.get(id);
     if (existingTimer) clearTimeout(existingTimer);
 
-    const nextTimer = setTimeout(() => {
-      fetch("/api/vision-board", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...payload }),
-      }).catch(() => {});
+    const nextTimer = setTimeout(async () => {
       saveTimersRef.current.delete(id);
+      try {
+        await savePinLayout(id, layout);
+        setUnsavedPinIds((prev) => prev.filter((entry) => entry !== id));
+      } catch (err) {
+        console.error("Save pin layout failed:", err instanceof Error ? err.message : "Unknown error");
+        setUnsavedPinIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      }
     }, 350);
 
     saveTimersRef.current.set(id, nextTimer);
   }, []);
 
+  /**
+   * Applies a move or resize, brings the pin to the front and saves it. The new
+   * layout is worked out here, not inside a setItems updater: React may run an
+   * updater later, and reading its result early saved every resized pin at the
+   * left edge (posX 0) and every pin at zIndex 1.
+   */
+  const changeLayout = useCallback((id: string, change: (pin: VisionBoardItemData) => Partial<PinLayout>) => {
+    const pin = items.find((entry) => entry.id === id);
+    if (!pin) return;
+    const { posX, posY, width } = { ...pin, ...change(pin) };
+    const layout: PinLayout = { posX, posY, width, zIndex: Math.max(...items.map((entry) => entry.zIndex), 0) + 1 };
+    setItems((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...layout } : entry)));
+    scheduleLayoutSave(id, layout);
+  }, [items, scheduleLayoutSave]);
+
   const handleMove = useCallback((id: string, posX: number, posY: number) => {
-    let nextZ = 1;
-    setItems(prev => {
-      const maxZ = Math.max(...prev.map(i => i.zIndex), 0);
-      nextZ = maxZ + 1;
-      return prev.map(item =>
-        item.id === id ? { ...item, posX, posY, zIndex: nextZ } : item
-      );
-    });
-    saveItemLayout(id, { posX, posY, zIndex: nextZ });
-  }, [saveItemLayout]);
+    changeLayout(id, () => ({ posX, posY }));
+  }, [changeLayout]);
 
   const handleResize = useCallback((id: string, width: number) => {
-    let nextZ = 1;
-    let nextPosX = 0;
-    setItems((prev) => {
-      const maxZ = Math.max(...prev.map((entry) => entry.zIndex), 0);
-      nextZ = maxZ + 1;
-
-      return prev.map((item) => {
-        if (item.id !== id) return item;
-        nextPosX = Math.max(0, Math.min(100 - width, item.posX));
-        return {
-          ...item,
-          width,
-          posX: nextPosX,
-          zIndex: nextZ,
-        };
-      });
-    });
-
-    saveItemLayout(id, { width, posX: nextPosX, zIndex: nextZ });
-  }, [saveItemLayout]);
+    changeLayout(id, (pin) => ({ width, posX: Math.max(0, Math.min(100 - width, pin.posX)) }));
+  }, [changeLayout]);
 
   const handleDelete = useCallback((id: string) => {
     const index = items.findIndex((entry) => entry.id === id);
@@ -173,6 +182,15 @@ export default function VisionBoard() {
     setTimeout(() => checkProgression(), 1000);
   }, [fetchItems, checkProgression]);
 
+  // A pin removed since its save failed has nothing left to save.
+  const unsavedPins = items.filter((entry) => unsavedPinIds.includes(entry.id));
+
+  function saveAgain() {
+    // Cleared first, so a second failure is a new alert and screen readers announce it.
+    setUnsavedPinIds([]);
+    for (const pin of unsavedPins) scheduleLayoutSave(pin.id, pin);
+  }
+
   if (loading) return <p className="text-sm text-[var(--ink-muted)]">Loading your vision board...</p>;
   if (error) return (
     <div className="text-center py-12">
@@ -196,6 +214,14 @@ export default function VisionBoard() {
           <p role="alert" className="mb-3 rounded-xl bg-[var(--badge-error-bg)] px-4 py-3 text-sm text-[var(--badge-error-text)]">
             {removeError}
           </p>
+        )}
+        {unsavedPins.length > 0 && (
+          <div role="alert" className="mb-3 flex flex-col items-start gap-2 rounded-xl bg-[var(--badge-error-bg)] px-4 py-3 text-sm text-[var(--badge-error-text)] sm:flex-row sm:items-center sm:justify-between">
+            <p>{LAYOUT_FAILED_MESSAGE}</p>
+            <button type="button" onClick={saveAgain} className="inline-flex min-h-11 shrink-0 items-center font-semibold underline underline-offset-4">
+              Save again
+            </button>
+          </div>
         )}
         <CorkboardCanvas items={items} onMove={handleMove} onResize={handleResize} onDelete={handleDelete} />
       </div>

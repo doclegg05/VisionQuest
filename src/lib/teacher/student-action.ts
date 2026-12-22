@@ -7,11 +7,14 @@
  * on that page goes through here, so a failure always comes back as a message
  * that says what did not happen and then why. `StudentDetail.action-errors.test.tsx`
  * fails if a write skips it.
+ *
+ * The orientation and pathway screens send their writes through
+ * `sendStudentAction` too, for the same reason.
  */
 
 export interface StudentActionRequest {
   url: string;
-  method: "POST" | "PUT" | "PATCH";
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
   /** Sent as JSON. Leave out for a request with no body. */
   body?: unknown;
   /** What did not happen, as one sentence: "The note was not saved." Every failure starts with it. */
