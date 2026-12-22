@@ -35,14 +35,18 @@ Staff screens send writes through `sendStudentAction` and show `ActionNotice`, b
 | Certification requirements, course links, AI key | A failed save, delete or load said nothing | A message, and the form stays open |
 | Certification tracker | One failed tick or upload replaced the page | The message sits on that requirement |
 | Form statuses, welcome letter, class list, pathway suggestions | A failed check looked like "none" | "We could not check" or "We could not load", with Try Again |
+| Career, job list | Every search and every save took the list down while it loaded again, so a status or note not saved yet was lost, and Update could send the old status | The list stays up. "Updating jobs..." shows by the heading. |
+
+The job list fault was already on `main`. CI found it: `e2e/jobs-journey.spec.ts` failed on some runs of #349 and #352 when a reload ended between picking "Applied" and pressing Update.
 
 `LoadFailed` (`src/components/ui/LoadFailed.tsx`) is the shared message with its Try Again button. Use it for the next screen that loads something.
 
 ## What was checked
 
-- Typecheck, ESLint, the pipeline validators and the full unit suite pass on each branch. #352 ran 14,069 tests: 14,067 passed, 2 skipped.
+- Typecheck, ESLint, the pipeline validators and the full unit suite pass on each branch. #352 ran 14,073 tests: 14,071 passed, 2 skipped.
 - The new tests (`*.failures.test.tsx` in each component folder) were also run against the old code. In #349, 39 of 46 failed there. In #352, 62 failed, with at least one in every file. The rest cover behavior that was already right.
 - #349's failures were also replayed in real React on jsdom, installed outside the repo, before and after the change.
+- The job list fault was replayed on jsdom at 36 speed combinations: 12 sent the wrong status before the fix, none after.
 - #350's three delete cases passed on Postgres in CI.
 
 ## What is not proven
@@ -52,6 +56,6 @@ Staff screens send writes through `sendStudentAction` and show `ActionNotice`, b
 
 ## Seen on the way, not changed
 
-- Three small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the hidden failures".
+- Six small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the hidden failures".
 - Cron Health (issue #321) failed again on 2026-12-22 at 14:37 UTC.
 - #342 also edits `.claude/MEMORY.md` and may conflict with #349.
