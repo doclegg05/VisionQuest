@@ -1,9 +1,9 @@
 {
   "suite": "explain-faithfulness",
   "tier": "nightly",
-  "startedAt": "2026-12-21T14:16:38.741Z",
-  "durationMs": 1431,
-  "commit": "e6b3d67",
+  "startedAt": "2026-12-22T13:31:29.779Z",
+  "durationMs": 1239,
+  "commit": "800a9aa",
   "provider": null,
   "model": null,
   "host": {
