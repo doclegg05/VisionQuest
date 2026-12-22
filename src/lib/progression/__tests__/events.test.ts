@@ -7,13 +7,15 @@ import { before, beforeEach, describe, it, mock } from "node:test";
 //
 // `awardEvent` keys idempotency on the unique constraint
 //   (studentId, eventType, sourceType, sourceId)
-// declared on ProgressionEvent. When Prisma raises P2002 on a duplicate
-// insert, the function must return false and skip the state mutation.
+// declared on ProgressionEvent. The insert is ON CONFLICT DO NOTHING, so a
+// repeat comes back as no rows: the function must return false and skip the
+// state mutation. It must not be an insert that fails, because every failed
+// insert writes an ERROR to the Postgres log and most calls are repeats.
 //
 // Covers Tests review #2 / #7 in the 2026-05-08 remediation pass.
 // ---------------------------------------------------------------------------
 
-const mockCreate = mock.fn() as any;
+const mockInsert = mock.fn() as any;
 const mockDelete = mock.fn() as any;
 const mockUpdateProgression = mock.fn() as any;
 
@@ -21,13 +23,13 @@ mock.module("@/lib/db", {
   namedExports: {
     prisma: {
       progressionEvent: {
-        create: mockCreate,
+        createManyAndReturn: mockInsert,
         delete: mockDelete,
       },
     },
     prismaAdmin: {
       progressionEvent: {
-        create: mockCreate,
+        createManyAndReturn: mockInsert,
         delete: mockDelete,
       },
     },
@@ -48,7 +50,7 @@ before(async () => {
 
 describe("awardEvent idempotency", () => {
   beforeEach(() => {
-    mockCreate.mock.resetCalls();
+    mockInsert.mock.resetCalls();
     mockDelete.mock.resetCalls();
     mockUpdateProgression.mock.resetCalls();
     mockUpdateProgression.mock.mockImplementation(async () => undefined);
@@ -57,15 +59,10 @@ describe("awardEvent idempotency", () => {
 
   it("the same (studentId, eventType, sourceType, sourceId) cannot award twice", async () => {
     let callCount = 0;
-    mockCreate.mock.mockImplementation(async () => {
+    mockInsert.mock.mockImplementation(async () => {
       callCount += 1;
-      if (callCount === 1) return { id: "evt-1" };
-      // Simulate Prisma's P2002 unique-constraint violation on the second
-      // insert with the same key tuple.
-      const err = Object.assign(new Error("Unique constraint violation"), {
-        code: "P2002",
-      });
-      throw err;
+      // The second insert has the same key tuple, so Postgres skips it.
+      return callCount === 1 ? [{ id: "evt-1" }] : [];
     });
     const mutate = mock.fn();
 
@@ -91,14 +88,17 @@ describe("awardEvent idempotency", () => {
 
     assert.equal(first, true, "first call should award");
     assert.equal(second, false, "duplicate call should no-op");
-    // create was attempted both times (the unique key is enforced server-side).
-    assert.equal(mockCreate.mock.callCount(), 2);
+    // The insert was sent both times (the unique key is enforced server-side).
+    assert.equal(mockInsert.mock.callCount(), 2);
+    for (const call of mockInsert.mock.calls) {
+      assert.equal(call.arguments[0].skipDuplicates, true, "a repeat must be skipped, not raise a database error");
+    }
     // updateProgression should run exactly once — only on the successful insert.
     assert.equal(mockUpdateProgression.mock.callCount(), 1);
   });
 
   it("different sourceId values award independently", async () => {
-    mockCreate.mock.mockImplementation(async () => ({ id: "evt-x" }));
+    mockInsert.mock.mockImplementation(async () => [{ id: "evt-x" }]);
     const mutate = mock.fn();
 
     const first = await events.awardEvent({
@@ -123,7 +123,7 @@ describe("awardEvent idempotency", () => {
 
     assert.equal(first, true);
     assert.equal(second, true);
-    assert.equal(mockCreate.mock.callCount(), 2);
+    assert.equal(mockInsert.mock.callCount(), 2);
     assert.equal(mockUpdateProgression.mock.callCount(), 2);
   });
 
@@ -136,13 +136,9 @@ describe("awardEvent idempotency", () => {
     // dedupe key get a single "first writer wins" award rather than an
     // explicit error. Documenting the current behavior here.
     let callCount = 0;
-    mockCreate.mock.mockImplementation(async () => {
+    mockInsert.mock.mockImplementation(async () => {
       callCount += 1;
-      if (callCount === 1) return { id: "evt-empty-1" };
-      const err = Object.assign(new Error("Unique constraint violation"), {
-        code: "P2002",
-      });
-      throw err;
+      return callCount === 1 ? [{ id: "evt-empty-1" }] : [];
     });
 
     const first = await events.awardEvent({
@@ -162,13 +158,13 @@ describe("awardEvent idempotency", () => {
       rethrowOnFailure: false,
     });
 
-    // First award succeeds; second collapses into a no-op via P2002.
+    // First award succeeds; second collapses into a no-op.
     assert.equal(first, true);
     assert.equal(second, false);
   });
 
-  it("returns false on non-P2002 Prisma errors and does NOT mutate progression", async () => {
-    mockCreate.mock.mockImplementation(async () => {
+  it("returns false on a failed insert and does NOT mutate progression", async () => {
+    mockInsert.mock.mockImplementation(async () => {
       const err = Object.assign(new Error("some other DB error"), { code: "P9999" });
       throw err;
     });
@@ -184,16 +180,16 @@ describe("awardEvent idempotency", () => {
       rethrowOnFailure: false,
     });
 
-    assert.equal(result, false, "non-P2002 error should also return false");
+    assert.equal(result, false, "a failed insert should also return false");
     assert.equal(mockUpdateProgression.mock.callCount(), 0, "no state mutation on error");
   });
 
-  it("rethrowOnFailure rethrows a non-P2002 create failure instead of swallowing it (W2)", async () => {
-    // Without this option, awardEvent returns false on ANY create failure —
+  it("rethrowOnFailure rethrows a failed insert instead of swallowing it (W2)", async () => {
+    // Without this option, awardEvent returns false on ANY failed insert —
     // indistinguishable from the idempotent "already recorded" false. A
     // caller that needs to tell the two apart (e.g. a route that must 500 on
     // a real write failure rather than 200) opts in per-call.
-    mockCreate.mock.mockImplementation(async () => {
+    mockInsert.mock.mockImplementation(async () => {
       const err = Object.assign(new Error("connection reset"), { code: "P9999" });
       throw err;
     });
@@ -215,11 +211,8 @@ describe("awardEvent idempotency", () => {
     assert.equal(mockUpdateProgression.mock.callCount(), 0, "no state mutation on error");
   });
 
-  it("rethrowOnFailure still returns false (no throw) on P2002 — idempotency is preserved (W2)", async () => {
-    mockCreate.mock.mockImplementation(async () => {
-      const err = Object.assign(new Error("Unique constraint violation"), { code: "P2002" });
-      throw err;
-    });
+  it("rethrowOnFailure still returns false (no throw) on a repeat — idempotency is preserved (W2)", async () => {
+    mockInsert.mock.mockImplementation(async () => []);
 
     const result = await events.awardEvent({
       studentId: "stu-1",
@@ -234,7 +227,7 @@ describe("awardEvent idempotency", () => {
   });
 
   it("rethrowOnFailure: false swallows a real failure and returns false", async () => {
-    mockCreate.mock.mockImplementation(async () => {
+    mockInsert.mock.mockImplementation(async () => {
       const err = Object.assign(new Error("connection reset"), { code: "P9999" });
       throw err;
     });
@@ -252,7 +245,7 @@ describe("awardEvent idempotency", () => {
   });
 
   it("rolls back the event row when updateProgression fails, so a retry re-applies", async () => {
-    mockCreate.mock.mockImplementation(async () => ({ id: "evt-rollback" }));
+    mockInsert.mock.mockImplementation(async () => [{ id: "evt-rollback" }]);
     mockUpdateProgression.mock.mockImplementation(async () => {
       throw new Error("progression write hard-failed");
     });
