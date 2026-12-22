@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { ActionNotice } from "./student-detail/ActionNotice";
+import { sendStudentAction, type Notice } from "@/lib/teacher/student-action";
 
 interface LmsLink {
   id: string;
@@ -28,6 +30,7 @@ export default function LmsManager() {
   const [links, setLinks] = useState<LmsLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -50,6 +53,9 @@ export default function LmsManager() {
         const data = await res.json();
         setLinks(data.links || []);
         setError(null);
+      } else {
+        // Without this the page says there are none yet.
+        setError("Failed to load. Please try again.");
       }
     } catch (err) {
       console.error("Failed to load links:", err instanceof Error ? err.message : "Unknown error");
@@ -62,24 +68,20 @@ export default function LmsManager() {
   async function handleSave() {
     if (!form.title.trim() || !form.url.trim()) return;
 
-    const method = editingId ? "PUT" : "POST";
-    const body = editingId
-      ? { id: editingId, ...form }
-      : form;
-
-    try {
-      const res = await fetch("/api/teacher/lms", {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        resetForm();
-        fetchLinks();
-      }
-    } catch (err) {
-      console.error("Failed to save link:", err instanceof Error ? err.message : "Unknown error");
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/lms",
+      method: editingId ? "PUT" : "POST",
+      body: editingId ? { id: editingId, ...form } : form,
+      failed: "That course link was not saved.",
+    });
+    // On a failure the form stays open with what was typed.
+    if (!result.ok) {
+      setNotice({ kind: "error", text: result.message });
+      return;
     }
+    resetForm();
+    fetchLinks();
   }
 
   async function handleDelete(id: string) {
@@ -93,16 +95,15 @@ export default function LmsManager() {
       return;
     }
 
-    try {
-      const res = await fetch("/api/teacher/lms", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      if (res.ok) fetchLinks();
-    } catch (err) {
-      console.error("Failed to delete link:", err instanceof Error ? err.message : "Unknown error");
-    }
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/lms",
+      method: "DELETE",
+      body: { id },
+      failed: "That course link was not deleted.",
+    });
+    if (result.ok) fetchLinks();
+    else setNotice({ kind: "error", text: result.message });
   }
 
   function startEdit(link: LmsLink) {
@@ -127,7 +128,7 @@ export default function LmsManager() {
 
   if (error) return (
     <div className="surface-section px-6 py-10 text-center">
-      <p className="mb-4 text-sm text-[var(--badge-error-text)]">{error}</p>
+      <p role="alert" className="mb-4 text-sm text-[var(--badge-error-text)]">{error}</p>
       <button onClick={fetchLinks} className="primary-button px-4 py-2 text-sm pointer-coarse:min-h-11">
         Try Again
       </button>
@@ -273,6 +274,7 @@ export default function LmsManager() {
           + Add Course Link
         </button>
       )}
+      <ActionNotice notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

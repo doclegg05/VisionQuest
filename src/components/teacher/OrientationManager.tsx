@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { ActionNotice } from "./student-detail/ActionNotice";
 import { sendStudentAction, type Notice } from "@/lib/teacher/student-action";
@@ -17,19 +18,27 @@ interface OrientationItem {
 
 function WelcomeLetterSlot() {
   const [exists, setExists] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { confirm, confirmDialog } = useConfirm();
 
-  useEffect(() => {
-    fetch("/api/teacher/welcome-letter")
-      .then((r) => r.ok ? r.json() : { exists: false })
-      .then((d) => setExists(d.exists))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const checkForLetter = useCallback(async () => {
+    try {
+      const res = await fetch("/api/teacher/welcome-letter");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      setExists(Boolean((await res.json()).exists));
+      setLoad("ready");
+    } catch (err) {
+      console.error("Failed to check for a welcome letter:", err instanceof Error ? err.message : "Unknown error");
+      setLoad("failed");
+    }
   }, []);
+
+  useEffect(() => {
+    void checkForLetter();
+  }, [checkForLetter]);
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -66,7 +75,7 @@ function WelcomeLetterSlot() {
     }
   }
 
-  if (loading) return null;
+  if (load === "loading") return null;
 
   return (
     <div className="theme-card rounded-xl p-4 space-y-2">
@@ -74,7 +83,9 @@ function WelcomeLetterSlot() {
       <p className="text-xs text-[var(--ink-muted)]">
         Upload a welcome letter PDF that students can view from the orientation checklist.
       </p>
-      {exists ? (
+      {load === "failed" ? (
+        <LoadFailed message="We could not check for a welcome letter." onRetry={checkForLetter} />
+      ) : exists ? (
         <div className="flex items-center gap-3">
           <a
             href="/api/forms/download?formId=welcome-letter&mode=view"

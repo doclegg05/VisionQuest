@@ -5,9 +5,11 @@ import {
   SERVER_ERROR,
   alertsIn,
   buttonIn,
+  childIn,
   createHookTable,
   elementsIn,
   fire,
+  retryIn,
   stubServer,
   type Answer,
   type SentRequest,
@@ -65,6 +67,16 @@ function editForm() {
   return elementsIn(table.render(OrientationManager)).find((el) => "onSave" in el.props);
 }
 
+/** The welcome letter card on its own, opened against this server. */
+async function openLetter(server: (request: SentRequest) => Answer): Promise<() => React.ReactNode> {
+  await open(() => SERVER_ERROR);
+  const letter = childIn(table.render(OrientationManager), "WelcomeLetterSlot");
+  serve(server);
+  table.reset();
+  await table.mount(letter);
+  return letter;
+}
+
 describe("OrientationManager failures", () => {
   it("a list the server could not load is an error, not an empty list", async () => {
     serve(() => SERVER_ERROR);
@@ -118,18 +130,35 @@ describe("OrientationManager failures", () => {
   });
 
   it("a welcome letter that was not deleted says so and stays listed", async () => {
-    await open(() => SERVER_ERROR);
-    const slot = elementsIn(table.render(OrientationManager)).find(
-      (el) => typeof el.type === "function" && el.type.name === "WelcomeLetterSlot",
-    );
-    const WelcomeLetterSlot = slot?.type as () => React.ReactNode;
-    serve(({ method }) => (method === "GET" ? { status: 200, body: { exists: true } } : SERVER_ERROR));
-    table.reset();
-    await table.mount(WelcomeLetterSlot);
-    await fire(buttonIn(table.render(WelcomeLetterSlot), "Delete"), "onClick");
-    const html = table.html(WelcomeLetterSlot);
+    const letter = await openLetter(({ method }) => (method === "GET" ? { status: 200, body: { exists: true } } : SERVER_ERROR));
+    await fire(buttonIn(table.render(letter), "Delete"), "onClick");
+    const html = table.html(letter);
 
     assert.deepEqual(alertsIn(html), ["Delete failed"]);
     assert.ok(html.includes("View current letter"));
+  });
+
+  for (const answer of [SERVER_ERROR, "down"] as const) {
+    it(`a welcome letter it could not check for is not a missing one (${answer === "down" ? "no answer" : "refused"})`, async () => {
+      const html = table.html(await openLetter(() => answer));
+      assert.deepEqual(alertsIn(html), ["We could not check for a welcome letter."]);
+      assert.ok(!html.includes("Upload Welcome Letter"));
+    });
+  }
+
+  it("Try Again finds the welcome letter", async () => {
+    let answer: Answer = SERVER_ERROR;
+    const letter = await openLetter(() => answer);
+    answer = { status: 200, body: { exists: true } };
+    await fire(retryIn(table.render(letter)), "onRetry");
+    const html = table.html(letter);
+    assert.deepEqual(alertsIn(html), []);
+    assert.ok(html.includes("View current letter"));
+  });
+
+  it("still offers the first upload when there is no letter", async () => {
+    const html = table.html(await openLetter(() => ({ status: 200, body: { exists: false } })));
+    assert.deepEqual(alertsIn(html), []);
+    assert.ok(html.includes("Upload Welcome Letter"));
   });
 });

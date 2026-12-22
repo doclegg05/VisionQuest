@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+import { LoadFailed } from "@/components/ui/LoadFailed";
+import { api } from "@/lib/api";
+import { sendStudentAction } from "@/lib/teacher/student-action";
 
 /**
  * The personal AI key section of Settings, moved out of SettingsView.
@@ -55,42 +59,59 @@ function useKeyState() {
   const [keys, setKeys] = useState<KeyState>({ hasKey: false, keyHint: null, platformKeyConfigured: false });
   const [showTutorial, setShowTutorial] = useState(true);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/settings/api-key")
-      .then((res) => res.json())
-      .then((data: { hasKey?: boolean; keyHint?: string | null; platformKeyConfigured?: boolean }) => {
-        if (cancelled) return;
-        const next = {
-          hasKey: Boolean(data.hasKey),
-          keyHint: data.keyHint ?? null,
-          platformKeyConfigured: Boolean(data.platformKeyConfigured),
-        };
-        setKeys(next);
-        if (next.hasKey || next.platformKeyConfigured) setShowTutorial(false);
-      })
-      .catch((error: unknown) => {
-        console.error("Failed to load AI key settings:", error instanceof Error ? error.message : "Unknown error");
-      });
-    return () => {
-      cancelled = true;
-    };
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.get<Partial<KeyState>>("/api/settings/api-key");
+      const next = {
+        hasKey: Boolean(data.hasKey),
+        keyHint: data.keyHint ?? null,
+        platformKeyConfigured: Boolean(data.platformKeyConfigured),
+      };
+      setKeys(next);
+      if (next.hasKey || next.platformKeyConfigured) setShowTutorial(false);
+      setLoadFailed(false);
+    } catch (error) {
+      console.error("Failed to load AI key settings:", error instanceof Error ? error.message : "Unknown error");
+      setLoadFailed(true);
+    }
   }, []);
 
-  return { keys, setKeys, showTutorial, setShowTutorial };
+  useEffect(() => {
+    void (async () => {
+      await load();
+    })();
+  }, [load]);
+
+  return { keys, setKeys, showTutorial, setShowTutorial, loadFailed, load };
 }
 
 export function ApiKeySection() {
-  const { keys, setKeys, showTutorial, setShowTutorial } = useKeyState();
+  const { keys, setKeys, showTutorial, setShowTutorial, loadFailed, load } = useKeyState();
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const handleRemove = async () => {
-    const res = await fetch("/api/settings/api-key", { method: "DELETE" });
-    if (res.ok) setKeys((current) => ({ ...current, hasKey: false, keyHint: null }));
+    setRemoveError(null);
+    const result = await sendStudentAction({
+      url: "/api/settings/api-key",
+      method: "DELETE",
+      failed: "Your key was not removed.",
+    });
+    if (result.ok) setKeys((current) => ({ ...current, hasKey: false, keyHint: null }));
+    else setRemoveError(result.message);
   };
 
   return (
     <>
-      {(keys.hasKey || keys.platformKeyConfigured) && <KeyStatusCard keys={keys} onRemove={handleRemove} />}
+      {loadFailed && (
+        <div className="mb-6">
+          <LoadFailed message="We could not check for a saved key." onRetry={load} />
+        </div>
+      )}
+      {(keys.hasKey || keys.platformKeyConfigured) && (
+        <KeyStatusCard keys={keys} onRemove={handleRemove} removeError={removeError} />
+      )}
       <div className="surface-section p-6">
         <KeyTutorial
           open={showTutorial}
@@ -106,7 +127,14 @@ export function ApiKeySection() {
   );
 }
 
-function KeyStatusCard({ keys, onRemove }: { keys: KeyState; onRemove: () => void }) {
+interface KeyStatusCardProps {
+  keys: KeyState;
+  onRemove: () => void;
+  /** Why the last Remove did not work, or null. */
+  removeError: string | null;
+}
+
+function KeyStatusCard({ keys, onRemove, removeError }: KeyStatusCardProps) {
   return (
     <div className="surface-section mb-6 flex items-center justify-between gap-4 p-5">
       <div>
@@ -119,6 +147,7 @@ function KeyStatusCard({ keys, onRemove }: { keys: KeyState; onRemove: () => voi
             ? `Stored key ending in ${keys.keyHint}`
             : "Students can chat with Sage without adding their own API key."}
         </p>
+        {removeError && <p role="alert" className="mt-2 text-sm text-danger">{removeError}</p>}
       </div>
       {keys.hasKey && (
         <button

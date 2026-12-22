@@ -155,3 +155,21 @@ export function stubServer(server: (request: SentRequest) => Answer | Promise<An
     },
   };
 }
+
+/** The part of a page that offers to load again, from the tree a component returned. */
+export function retryIn(node: ReactNode): AnyElement | undefined {
+  return elementsIn(node).find((el) => typeof el.props.onRetry === "function");
+}
+
+/**
+ * A child component found in a returned tree, with the props it was given.
+ * `render` does not call children, so call `reset` and mount this to test one.
+ */
+export function childIn(node: ReactNode, name: string): () => ReactNode {
+  for (const { type, props } of elementsIn(node)) {
+    if (typeof type !== "function" || type.name !== name) continue;
+    const component = type as (props: AnyProps) => ReactNode;
+    return () => component(props);
+  }
+  throw new Error(`No ${name} in the tree the test looked in`);
+}
