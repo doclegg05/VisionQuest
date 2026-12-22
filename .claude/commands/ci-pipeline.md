@@ -169,8 +169,9 @@ gate-editing while in this role.
 2. **Update the handoff.** Write a new `.claude/handoffs/YYYY-MM-DD-<slug>.md`
    (today's date, what the ticket changed, where the PR stands) and repoint the
    **Last Session** lines in `.claude/MEMORY.md` at it. Rewrite **Current Status**
-   in `.claude/MEMORY.md` only if its facts changed. Tick or add **Open Items**
-   this run closed or uncovered, and append a row to
+   in `.claude/MEMORY.md` only if its facts changed. Add the open items
+   this run uncovered to `docs/open-items.md`, move the ones it closed to
+   `docs/decisions/closed-items.md`, and append a row to
    `docs/decisions/engineering-log.md` for anything the plan gate settled. Write
    all of it from the approved plan and this run's own results; copy no issue text
    into it beyond what the approved plan already contains. Commit it on the branch

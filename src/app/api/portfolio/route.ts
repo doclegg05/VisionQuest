@@ -134,6 +134,7 @@ export const POST = withAuth(async (session, req: Request) => {
       sourceId: item.id,
       xp: portfolioType === "resume" ? 50 : 15,
       mutate: (state) => recordPortfolioItem(state, portfolioType),
+      rethrowOnFailure: false,
     });
   } catch (err) {
     logger.error("Failed to record portfolio progression", { error: errorForLog(err) });

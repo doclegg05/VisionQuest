@@ -71,6 +71,7 @@ export const GET = withAuth(async (session, req: Request) => {
       sourceId: id,
       xp: 3,
       mutate: (state) => recordDocumentView(state, id),
+      rethrowOnFailure: false,
     }).catch(() => {});
   }
 

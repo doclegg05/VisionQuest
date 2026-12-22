@@ -79,12 +79,9 @@ describe("standalone asset staging (scripts/prepare-standalone-assets.mjs)", () 
   it("stages a bundled PDF for every FORMS[] entry with a storageKey", () => {
     mkdirSync(standaloneDir, { recursive: true });
 
-    const tsxCli = path.join(root, "node_modules", "tsx", "dist", "cli.mjs");
-    assert.ok(existsSync(tsxCli), "tsx CLI not found in node_modules");
-
     const run = spawnSync(
       process.execPath,
-      [tsxCli, path.join("scripts", "prepare-standalone-assets.mjs")],
+      ["--import", "tsx", path.join("scripts", "prepare-standalone-assets.mjs")],
       {
         cwd: root,
         encoding: "utf8",

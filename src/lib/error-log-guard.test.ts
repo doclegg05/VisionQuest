@@ -133,11 +133,13 @@ const GROUP_PROBES = {
   rawPalette: 'export const probe = "rounded bg-red-500 p-2";\n',
   awaitedAlertSync: `${SYNC_PRELUDE}export async function probe() {\n  await syncStudentAlerts("stu");\n}\n`,
   appArrayTransaction: `${TX_PRELUDE}export async function probe() {\n  return prisma.$transaction([prisma.goal.count()]);\n}\n`,
+  certEarnedAward: 'declare function awardEvent(event: object): Promise<boolean>;\nexport const probe = () => awardEvent({ eventType: "cert_earned" });\n',
 } as const;
 
 type Group = keyof typeof GROUP_PROBES;
 
-const EVERY_SRC_FILE: Group[] = ["rawErrorText", "studentIdInLogs", "appArrayTransaction"];
+const SHARED: Group[] = ["rawErrorText", "studentIdInLogs", "appArrayTransaction"];
+const EVERY_SRC_FILE: Group[] = [...SHARED, "certEarnedAward"];
 const APP_CODE: Group[] = [...EVERY_SRC_FILE, "openRouterDynamicImport"];
 
 const EXPECTED_GROUPS: Record<string, Group[]> = {
@@ -152,6 +154,8 @@ const EXPECTED_GROUPS: Record<string, Group[]> = {
   "src/components/certifications/CertTracker.tsx": [...APP_CODE, "studentAlertDirectRead", "rawPalette"],
   // Exempt from the OpenRouter import rules, not from the rest.
   "src/lib/ai/openrouter-embedding-provider.ts": EVERY_SRC_FILE,
+  // The one module that may award cert_earned keeps everything else.
+  "src/lib/certification-progress.ts": [...SHARED, "openRouterDynamicImport"],
 };
 
 describe("error-log guard: every no-restricted-syntax block keeps every group", () => {
@@ -165,6 +169,26 @@ describe("error-log guard: every no-restricted-syntax block keeps every group", 
       });
     }
   }
+});
+
+// A completed certification is worth 100 XP however it was completed, so one
+// module awards it. When three writers each did it themselves, one forgot.
+describe("cert_earned award guard", () => {
+  const PROGRESS_MODULE = "src/lib/certification-progress.ts";
+
+  it("allows the award in the module that owns it", async () => {
+    assert.equal(await restrictedSyntaxCount(GROUP_PROBES.certEarnedAward, PROGRESS_MODULE), 0);
+  });
+
+  it("rejects a member call to awardEvent", async () => {
+    const code = 'declare const events: { awardEvent: (event: object) => Promise<boolean> };\nexport const probe = () => events.awardEvent({ eventType: "cert_earned" });\n';
+    assert.ok((await restrictedSyntaxCount(code, "src/lib/probe.ts")) > 0);
+  });
+
+  it("allows other awards, and reading the event type", async () => {
+    const code = 'declare function awardEvent(event: object): Promise<boolean>;\nexport const labels = { cert_earned: "Earned" };\nexport const probe = () => awardEvent({ eventType: "cert_started" });\n';
+    assert.equal(await restrictedSyntaxCount(code, "src/lib/probe.ts"), 0);
+  });
 });
 
 // A student-facing write route must not await the alert sync: one student

@@ -19,7 +19,7 @@ Agents should read docs based on what they are doing. Do not read everything —
 
 ### Level 0: Always Read First
 - **This file (CLAUDE.md)** — project overview, operating rules, production environment, design context
-- **[.claude/MEMORY.md](./.claude/MEMORY.md)** — project state and handoff: current status, last session pointer, open items, architecture notes, known issues (imported below, so it loads with this file). Session history lives in `.claude/handoffs/`; decisions in `docs/decisions/engineering-log.md`
+- **[.claude/MEMORY.md](./.claude/MEMORY.md)** — project state and handoff: current status, last session pointer, architecture notes, and the known issues that can bite in any task (imported below, so it loads with this file). The backlog is [docs/open-items.md](./docs/open-items.md); the other known issues are in [docs/known-issues.md](./docs/known-issues.md), and `MEMORY.md` says when to read each. Session history lives in `.claude/handoffs/`; decisions in `docs/decisions/engineering-log.md`
 
 ### Level 1: Product-Shaping Work
 Read before any change that affects what users see or how workflows behave.
@@ -68,7 +68,7 @@ and an agent that doesn't know they exist will draw confident, incomplete conclu
 - `docs/archive/SETUP_WIZARD_PLAN.md` — frozen planning artifact
 
 ## Project Memory (state, handoff, engineering decisions)
-The live handoff (current status, last session pointer, open items, architecture notes, and known issues) is maintained in `.claude/MEMORY.md` and imported here so it loads with this file. At session end, write a new `.claude/handoffs/YYYY-MM-DD-<slug>.md` and repoint the `## Last Session` lines at it. Edit other `.claude/MEMORY.md` sections only when their facts change. Append decisions to `docs/decisions/engineering-log.md`. `npm run memory:validate` enforces the shape.
+The live handoff is maintained in `.claude/MEMORY.md` and imported here so it loads with this file. At session end, write a new `.claude/handoffs/YYYY-MM-DD-<slug>.md` and repoint the `## Last Session` lines at it. Edit other `.claude/MEMORY.md` sections only when their facts change. Backlog items go in `docs/open-items.md` and new traps in `docs/known-issues.md`. Append decisions to `docs/decisions/engineering-log.md`. `npm run memory:validate` enforces the shape and the 25 KB limit.
 
 @.claude/MEMORY.md
 

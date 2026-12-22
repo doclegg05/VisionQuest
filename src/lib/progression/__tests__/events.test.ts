@@ -76,6 +76,7 @@ describe("awardEvent idempotency", () => {
       sourceId: "conv-1",
       xp: 10,
       mutate,
+      rethrowOnFailure: false,
     });
 
     const second = await events.awardEvent({
@@ -85,6 +86,7 @@ describe("awardEvent idempotency", () => {
       sourceId: "conv-1",
       xp: 10,
       mutate,
+      rethrowOnFailure: false,
     });
 
     assert.equal(first, true, "first call should award");
@@ -106,6 +108,7 @@ describe("awardEvent idempotency", () => {
       sourceId: "conv-A",
       xp: 10,
       mutate,
+      rethrowOnFailure: false,
     });
 
     const second = await events.awardEvent({
@@ -115,6 +118,7 @@ describe("awardEvent idempotency", () => {
       sourceId: "conv-B",
       xp: 10,
       mutate,
+      rethrowOnFailure: false,
     });
 
     assert.equal(first, true);
@@ -147,6 +151,7 @@ describe("awardEvent idempotency", () => {
       sourceType: "conversation",
       sourceId: "",
       xp: 10,
+      rethrowOnFailure: false,
     });
     const second = await events.awardEvent({
       studentId: "stu-1",
@@ -154,6 +159,7 @@ describe("awardEvent idempotency", () => {
       sourceType: "conversation",
       sourceId: "",
       xp: 10,
+      rethrowOnFailure: false,
     });
 
     // First award succeeds; second collapses into a no-op via P2002.
@@ -175,6 +181,7 @@ describe("awardEvent idempotency", () => {
       sourceId: "conv-X",
       xp: 10,
       mutate,
+      rethrowOnFailure: false,
     });
 
     assert.equal(result, false, "non-P2002 error should also return false");
@@ -226,7 +233,7 @@ describe("awardEvent idempotency", () => {
     assert.equal(result, false, "idempotent repeat must not throw even with rethrowOnFailure");
   });
 
-  it("omitting rethrowOnFailure keeps the original swallow-and-return-false contract (W2 regression guard)", async () => {
+  it("rethrowOnFailure: false swallows a real failure and returns false", async () => {
     mockCreate.mock.mockImplementation(async () => {
       const err = Object.assign(new Error("connection reset"), { code: "P9999" });
       throw err;
@@ -238,9 +245,10 @@ describe("awardEvent idempotency", () => {
       sourceType: "conversation",
       sourceId: "conv-Y",
       xp: 10,
+      rethrowOnFailure: false,
     });
 
-    assert.equal(result, false, "existing callers must see no behavior change");
+    assert.equal(result, false, "a caller that chose false gets false, not a throw");
   });
 
   it("rolls back the event row when updateProgression fails, so a retry re-applies", async () => {
@@ -254,11 +262,12 @@ describe("awardEvent idempotency", () => {
       () =>
         events.awardEvent({
           studentId: "stu-1",
-          eventType: "cert_earned",
+          eventType: "orientation_complete",
           sourceType: "certification",
           sourceId: "cert-1",
           xp: 100,
           mutate,
+          rethrowOnFailure: false,
         }),
       /progression write hard-failed/,
     );

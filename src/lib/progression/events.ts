@@ -14,24 +14,22 @@ interface AwardEventParams {
   /** Mutation to apply to the progression state snapshot (same as engine functions). */
   mutate?: (state: ProgressionState) => void;
   /**
-   * When true, a non-P2002 create failure is rethrown instead of being
-   * swallowed into a `false` return. Default false preserves the original
-   * contract for every existing caller, where `false` means "no-op" without
-   * distinguishing "already recorded" (P2002 — genuinely idempotent) from
-   * "the write actually failed" (any other error). A caller that needs a
-   * real failure to surface as an error (e.g. an API route that must 500,
-   * not 200, when the ledger write breaks) opts in per-call. P2002 still
-   * returns false either way — this only changes what happens to a REAL
-   * failure, never the idempotent path.
+   * What a REAL ledger failure does. `true` rethrows it. `false` logs it and
+   * returns `false`, which then reads the same as "already awarded": right
+   * when the award is a side effect the caller must survive, wrong when the
+   * caller retries, rolls back or reports on failure. Required, so each caller
+   * decides: a hidden default of `false` cost certifications their retry
+   * (PR #346). A duplicate (P2002) returns `false` either way.
    */
-  rethrowOnFailure?: boolean;
+  rethrowOnFailure: boolean;
 }
 
 /**
  * Award a progression event with idempotency.
  *
  * 1. Attempts to insert a ProgressionEvent row
- * 2. If duplicate (unique constraint), returns false (no-op)
+ * 2. If duplicate (unique constraint), returns false (no-op). Any other
+ *    failure follows `rethrowOnFailure`
  * 3. If new, updates the Progression state snapshot via updateProgression()
  * 4. Returns true if newly awarded
  *
@@ -43,6 +41,7 @@ interface AwardEventParams {
  *     sourceId: conversationId,
  *     xp: 10,
  *     mutate: (state) => recordChatSession(state),
+ *     rethrowOnFailure: false,
  *   });
  */
 export async function awardEvent({
@@ -53,7 +52,7 @@ export async function awardEvent({
   xp,
   metadata,
   mutate,
-  rethrowOnFailure = false,
+  rethrowOnFailure,
 }: AwardEventParams): Promise<boolean> {
   let createdEventId: string;
   try {
