@@ -62,7 +62,6 @@ The backlog: work that is known and not done, apart from the dated plans, which 
 - [ ] **Out-of-order migration (merge of `origin/main` into `codex/Supabasedesign-integrate`, 2026-10-26)**: `20260903120000_add_student_must_change_password` sorts before migrations prod has already applied (20260905* onward). `prisma migrate deploy` will still apply it, out of order; review before deploy. Do not rename it (the ledger tracks folder names). Detail: `.superpowers/integrate/resolution-log.md`
 - [ ] **Follow-ups from the 2026-10-16 merge sweep**:
   - The evidence-gap route test "escalates a gap to high once the enrollment is 14 days old" is timing-flaky: `daysAgo(14)` runs inside the mock, after the route reads the clock.
-  - `main`'s `.claude/MEMORY.md` carries the 2026-10-13 discovery-extraction session entry twice.
   - The non-required `grok-review` status comes from Grok's PR Reviewer routine, posted from Britt's account (found 2026-10-19). Grok does not re-run when checks finish, so it can sit at pending after CI is green. Don't make it a required check until that is fixed.
   - #255's prompt line that rephrasing never makes a student fact acceptable is not in #256.
   - The deploy of #240 and #247 schedules new pg_cron jobs, so expect a first-morning burst of evidence-gap alerts.
