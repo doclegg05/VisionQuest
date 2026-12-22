@@ -51,8 +51,14 @@ function commitTime(entry, now) {
   return time;
 }
 
+/**
+ * Whether a commit asks in its title to stay undeployed. Render reads the whole
+ * message, so a phrase quoted in the body skips a deploy by accident, and that
+ * is a stale production this check must still report.
+ */
 function skipsDeploy(entry) {
-  return SKIPS_DEPLOY.test(entry?.commit?.message ?? "");
+  const [title] = String(entry?.commit?.message ?? "").split("\n", 1);
+  return SKIPS_DEPLOY.test(title);
 }
 
 /** main's first-parent chain from its head back to the commit after production. */

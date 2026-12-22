@@ -85,6 +85,13 @@ test("a commit that needs a deploy still fails when skipped commits sit around i
   await assert.rejects(checkDeployedCommit(DEPLOYED, { fetchImpl: compare(mixed), now: NOW }), /behind main by 1 commit.*45 minutes/);
 });
 
+test("a commit whose body only mentions the skip phrase still counts as behind", async () => {
+  const [entry] = linear(45);
+  const message = "docs: explain nightly commits\n\nThey carry [skip render] in their title.";
+  const mentions = [{ ...entry, commit: { ...entry.commit, message } }];
+  await assert.rejects(checkDeployedCommit(DEPLOYED, { fetchImpl: compare(mentions), now: NOW }), /behind main by 1 commit/);
+});
+
 test("a skipped commit does not hide unreadable history", async () => {
   const future = undeployed([node("c0", -90, ["base"])]);
   await assert.rejects(checkDeployedCommit(DEPLOYED, { fetchImpl: compare(future), now: NOW }), /dated in the future/);

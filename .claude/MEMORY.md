@@ -23,7 +23,7 @@ Summary as of the last handoff (2026-10-19). The full earlier text is in `.claud
 - **Handoff**: .claude/handoffs/2026-12-08-branch-and-worktree-cleanup.md
 
 ## Open Items
-- The backlog is `docs/open-items.md`: read its "Waiting on Britt" section before you ask Britt for a decision or plan new work, and search it for the area you are changing. Add, tick and move items there.
+- The backlog is `docs/open-items.md`: read its "Waiting on Britt" section before you ask Britt for a decision or plan new work, and search it for the area you are changing. Add items there, and move finished ones to `docs/decisions/closed-items.md`.
 - In progress: the 2026-12-01 review findings build plan, `docs/plans/2026-12-01-review-findings-build-plan.md` (73 tasks; its Progress table has each one's state).
 
 ## History and Decisions
