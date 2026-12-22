@@ -6,8 +6,9 @@
  *     [--needs-embeddings] -- <eval command...>
  *
  * Every model-backed step runs through here, so "a skipped or unrunnable eval
- * never reads as a pass" is decided in one tested place. Each step writes one
- * line to the job summary:
+ * never reads as a pass" is decided in one tested place. Each step writes its
+ * result to the job summary, with the eval's score lines under it, and repeats
+ * both at the end of the log:
  *
  *   PASSED / REPORTED  the eval ran and exited 0 (REPORTED for --informational
  *                      steps, which have no pass criterion)
@@ -50,6 +51,23 @@ const EXIT_UNAVAILABLE = 4;
 const FLAGS = new Set(["--informational", "--needs-embeddings"]);
 const USAGE =
   'Usage: sage-eval-ci-step.mjs --label="<name>" [--informational] [--needs-embeddings] -- <command...>';
+
+const HEADING = /^=== .+ ===$/;
+const MAX_SCORE_LINES = 40;
+
+/**
+ * The eval's scores: every eval closes with an "=== Name ===" heading and its
+ * results, so this is everything from the last heading on. Empty when the
+ * eval stopped before printing one.
+ */
+export function scoreLines(output) {
+  const lines = output.split("\n").map((entry) => entry.trimEnd()).filter((entry) => entry !== "" && !entry.startsWith("::"));
+  const start = lines.findLastIndex((entry) => HEADING.test(entry));
+  if (start === -1) return [];
+  const block = lines.slice(start).map((entry) => entry.replaceAll("`", "'"));
+  if (block.length <= MAX_SCORE_LINES) return block;
+  return [...block.slice(0, MAX_SCORE_LINES), `… ${block.length - MAX_SCORE_LINES} more line(s) in the step log`];
+}
 
 /** Parses the step's own flags and the eval command after the first `--`. */
 export function parseStepArgs(argv) {
@@ -160,9 +178,15 @@ export async function runStep(step, env, run) {
   return outcomeForExit(step, "eval", code, env);
 }
 
-function spawnCommand([command, ...args], env) {
+/** Runs a command, passing its stdout to the log and to `onOutput`. */
+function spawnCommand([command, ...args], env, onOutput) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { env, stdio: "inherit" });
+    const child = spawn(command, args, { env, stdio: ["inherit", "pipe", "inherit"] });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (text) => {
+      process.stdout.write(text);
+      onOutput(text);
+    });
     child.on("error", (error) => {
       console.error(`Could not start ${command}: ${error.message}`);
       resolve(1);
@@ -171,16 +195,20 @@ function spawnCommand([command, ...args], env) {
   });
 }
 
-function report(outcome, env) {
+function report(outcome, scores, env) {
   if (outcome.annotation) console.log(outcome.annotation);
-  console.log(outcome.summary);
-  if (present(env.GITHUB_STEP_SUMMARY)) appendFileSync(env.GITHUB_STEP_SUMMARY, `${outcome.summary}\n`);
+  console.log([outcome.summary, ...scores].join("\n"));
+  if (!present(env.GITHUB_STEP_SUMMARY)) return;
+  const block = scores.length > 0 ? `\n\`\`\`text\n${scores.join("\n")}\n\`\`\`\n\n` : "";
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `${outcome.summary}\n${block}`);
 }
 
 async function main() {
   const step = parseStepArgs(process.argv.slice(2));
-  const outcome = await runStep(step, process.env, spawnCommand);
-  report(outcome, process.env);
+  let output = "";
+  const run = (command, env) => spawnCommand(command, env, (text) => { output += text; });
+  const outcome = await runStep(step, process.env, run);
+  report(outcome, scoreLines(output), process.env);
   process.exitCode = outcome.exitCode;
 }
 

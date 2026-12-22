@@ -10,6 +10,7 @@ import {
   outcomeForExit,
   parseStepArgs,
   runStep,
+  scoreLines,
   skipReason,
 } from "../../../scripts/lib/sage-eval-ci-step.mjs";
 
@@ -222,16 +223,36 @@ describe("runStep", () => {
   });
 });
 
+describe("scoreLines", () => {
+  it("returns everything from the last === heading ===", () => {
+    assert.deepEqual(scoreLines("a\n=== One ===\nx\n=== Two ===\ny: 1\n\nz: 2\n"), ["=== Two ===", "y: 1", "z: 2"]);
+  });
+
+  it("is empty when the eval printed no heading", () => {
+    assert.deepEqual(scoreLines("just\nlog lines\n"), []);
+  });
+
+  it("caps a long block and says so", () => {
+    const lines = scoreLines(`=== Long ===\n${Array.from({ length: 100 }, (_, i) => `row ${i}`).join("\n")}`);
+    assert.equal(lines.length, 41);
+    assert.match(lines[40], /61 more line/);
+  });
+
+  it("cannot close the code fence it is printed in", () => {
+    assert.doesNotMatch(scoreLines("=== X ===\n```\nbad").join("\n"), /```/);
+  });
+});
+
 describe("the CLI propagates the outcome to the job", () => {
   const CLI = path.resolve("scripts/lib/sage-eval-ci-step.mjs");
 
-  function runCli(childExit: number, env: Env) {
+  function runCli(childExit: number, env: Env, script = `process.exit(${childExit})`) {
     const dir = mkdtempSync(path.join(tmpdir(), "sage-eval-ci-step-"));
     const summaryFile = path.join(dir, "summary.md");
     try {
       const result = spawnSync(
         process.execPath,
-        [CLI, "--label=Fake eval", "--", process.execPath, "-e", `process.exit(${childExit})`],
+        [CLI, "--label=Fake eval", "--", process.execPath, "-e", script],
         {
           encoding: "utf8",
           // Blank every variable the runner reads, so the runner's own
@@ -263,6 +284,29 @@ describe("the CLI propagates the outcome to the job", () => {
     assert.equal(code, 4);
     assert.match(stdout, /::error::Fake eval NOT RUN/);
     assert.equal(summary, "- **Fake eval**: NOT RUN — OpenRouter key, model or connection unavailable\n");
+  });
+
+  it("puts the eval's score lines in the job summary and after its log", () => {
+    const script = [
+      'console.log("[1/20] noise");',
+      'console.log("\\n=== Fake Eval ===");',
+      'console.log("Retrieval hit rate: 96.0% (24/25)");',
+      'console.log("Gates: PASS");',
+    ].join("");
+    const { code, stdout, summary } = runCli(0, READY_ENV, script);
+    assert.equal(code, 0);
+    assert.match(stdout, /\[1\/20\] noise/, "the eval's own output still streams to the log");
+    assert.match(summary, /^- \*\*Fake eval\*\*: PASSED\n/);
+    assert.match(summary, /Retrieval hit rate: 96\.0% \(24\/25\)/);
+    assert.doesNotMatch(summary, /noise/);
+    assert.ok(stdout.lastIndexOf("Retrieval hit rate") > stdout.indexOf("PASSED"), "the scores close the log");
+  });
+
+  it("keeps the scores of a failed eval", () => {
+    const { code, summary } = runCli(1, READY_ENV, 'console.log("=== Fake Eval ===\\nHit rate: 10%"); process.exitCode = 1;');
+    assert.equal(code, 1);
+    assert.match(summary, /FAILED \(exit 1\)/);
+    assert.match(summary, /Hit rate: 10%/);
   });
 
   it("exits 0 on a fork and 4 on this repository when the secret is absent, without running the eval", () => {
