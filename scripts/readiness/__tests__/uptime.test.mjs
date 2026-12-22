@@ -63,6 +63,33 @@ test("diverged history is measured on main's first-parent chain and warns", asyn
   assert.match(recent.warning, /main does not have/);
 });
 
+const NIGHTLY = "chore(bench): nightly benchmark results [skip ci] [skip render]";
+/** The same commits, each marked as one Render was told not to deploy. */
+const undeployed = (commits) => commits.map((entry) => ({ ...entry, commit: { ...entry.commit, message: NIGHTLY } }));
+
+test("main moving only by commits Render skips is not behind, however old they are", async () => {
+  const result = await checkDeployedCommit(DEPLOYED, { fetchImpl: compare(undeployed(linear(5000, 2000))), now: NOW });
+  assert.equal(result.behindBy, 0);
+});
+
+test("an old skipped commit does not age a new one that needs a deploy", async () => {
+  const commits = linear(5000, 5);
+  const mixed = [...undeployed(commits.slice(0, 1)), commits[1]];
+  const result = await checkDeployedCommit(DEPLOYED, { fetchImpl: compare(mixed), now: NOW });
+  assert.equal(result.behindBy, 1);
+});
+
+test("a commit that needs a deploy still fails when skipped commits sit around it", async () => {
+  const commits = linear(5000, 45, 10);
+  const mixed = [...undeployed(commits.slice(0, 1)), commits[1], ...undeployed(commits.slice(2))];
+  await assert.rejects(checkDeployedCommit(DEPLOYED, { fetchImpl: compare(mixed), now: NOW }), /behind main by 1 commit.*45 minutes/);
+});
+
+test("a skipped commit does not hide unreadable history", async () => {
+  const future = undeployed([node("c0", -90, ["base"])]);
+  await assert.rejects(checkDeployedCommit(DEPLOYED, { fetchImpl: compare(future), now: NOW }), /dated in the future/);
+});
+
 test("a compare answer too large to walk fails rather than passing", async () => {
   const fetchImpl = compare(linear(1, 1), { total_commits: 400 });
   await assert.rejects(checkDeployedCommit(DEPLOYED, { fetchImpl, now: NOW }), /too far behind main to walk/);
