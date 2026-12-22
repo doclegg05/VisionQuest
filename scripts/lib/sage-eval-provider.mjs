@@ -359,16 +359,17 @@ export class EvalProviderUnavailableError extends Error {
 
 /**
  * Thrown by `wrapWithBudgetDetection` when a call fails at the network level
- * (the connection never happened) before any call in the run has succeeded:
- * the provider was never reached, so nothing was evaluated. A subclass of the
- * unavailable error, so every eval's per-case catch already rethrows it and
- * the run exits 4. Before this, each case was graded as a miss and a dead
- * connection read as "0.0%" (exit 0 without a floor, 1 with one).
+ * (the connection never happened) or with a server error, before any call in
+ * the run has succeeded: the provider was down, so nothing was evaluated. A
+ * subclass of the unavailable error, so every eval's per-case catch already
+ * rethrows it and the run exits 4. Before this, each case was graded as a miss
+ * and a dead connection read as "0.0%" (exit 0 without a floor, 1 with one).
  */
 export class EvalProviderUnreachableError extends EvalProviderUnavailableError {
   constructor(cause, providerLabel) {
     super(cause, providerLabel);
-    this.message = `${providerLabel} could not be reached (network) before any call succeeded — evals not run.`;
+    const how = isServerError(cause) ? `answered with a server error (HTTP ${cause.status})` : "could not be reached (network)";
+    this.message = `${providerLabel} ${how} before any call succeeded — evals not run.`;
     this.name = "EvalProviderUnreachableError";
   }
 }
@@ -376,12 +377,26 @@ export class EvalProviderUnreachableError extends EvalProviderUnavailableError {
 /**
  * True when a call failed because no connection happened: OpenRouter's
  * "network" kind, or the "fetch failed" Gemini's SDK reports. Timeouts, 5xx
- * and broken replies are not network failures; the provider answered.
+ * and broken replies are not network failures; see `isServerError` for 5xx.
  */
 export function isNetworkFailure(error) {
   if (error?.name === "OpenRouterError") return error.kind === "network";
   const text = [error?.message, error?.cause?.message].filter((part) => typeof part === "string").join(" ");
   return /fetch failed/i.test(text);
+}
+
+/**
+ * True when the provider answered that it is down: a 408 or any 5xx. A timeout
+ * on our side has no status and stays an ordinary failure, because a model that
+ * has become too slow is something these evals should report.
+ */
+function isServerError(error) {
+  return typeof error?.status === "number" && (error.status === 408 || error.status >= 500);
+}
+
+/** A failure that means the provider is down, if no call in the run has succeeded yet. */
+function isProviderDown(error) {
+  return isNetworkFailure(error) || isServerError(error);
 }
 
 const PROVIDER_LABELS = { openrouter: "OpenRouter", gemini: "Gemini", ollama: "Ollama" };
@@ -452,7 +467,7 @@ function classifyAndRethrow(error, run) {
   if (isOpenRouterUnavailable(error)) throw new EvalProviderUnavailableError(error, "OpenRouter");
   const { status, bodyText } = describeProviderError(error);
   if (isBudgetExhausted(status, bodyText)) throw new EvalBudgetExhaustedError(error);
-  if (!run.reached && isNetworkFailure(error)) throw new EvalProviderUnreachableError(error, run.label);
+  if (!run.reached && isProviderDown(error)) throw new EvalProviderUnreachableError(error, run.label);
   throw error;
 }
 
@@ -462,13 +477,13 @@ const EMBEDDING_LABEL = "OpenRouter embeddings";
  * The memory and answer-quality evals embed through OpenRouter, and the app
  * swallows embedding errors, so scripts/sage-embedding-preflight.mjs checks
  * the key with one call. Returns the not-run error for exhausted credits, a
- * refused key or model, or a connection that never happened, and the
- * original error for anything else.
+ * refused key or model, or a provider that is down, and the original error for
+ * anything else.
  */
 export function classifyEmbeddingFailure(error) {
   if (error?.name !== "OpenRouterError") return error;
   if (error.kind === "credits") return new EvalBudgetExhaustedError(error, EMBEDDING_LABEL);
-  if (error.kind === "network") return new EvalProviderUnreachableError(error, EMBEDDING_LABEL);
+  if (isProviderDown(error)) return new EvalProviderUnreachableError(error, EMBEDDING_LABEL);
   if (isOpenRouterUnavailable(error)) return new EvalProviderUnavailableError(error, EMBEDDING_LABEL);
   return error;
 }

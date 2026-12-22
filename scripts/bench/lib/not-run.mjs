@@ -14,7 +14,7 @@
 /** Why a model could not be reached, in words that go straight into a report. */
 export const NOT_RUN_REASONS = Object.freeze({
   credits: "The AI account is out of credit or over its spending limit",
-  unavailable: "The AI provider could not be reached, or refused the key or the model",
+  unavailable: "The AI provider was down, could not be reached, or refused the key or the model",
 });
 
 /** `bench --compare` and `bench:compare`: nothing regressed, but a suite could not reach its model. */

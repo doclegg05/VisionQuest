@@ -69,11 +69,13 @@ for (const suite of ["sage-readability", "explain-faithfulness"]) {
     assert.match(result.error.split("\n")[0], /out of credit/);
   });
 
-  test(`${suite} says it did not run when OpenRouter cannot be reached`, async () => {
-    const result = await runWithOpenRouter(suite, "network");
-    assert.equal(result.status, "error");
-    assert.equal(result.notRun, "unavailable", result.error);
-  });
+  for (const [name, status] of [["cannot be reached", "network"], ["answers every call with a 503", 503]]) {
+    test(`${suite} says it did not run when OpenRouter ${name}`, async () => {
+      const result = await runWithOpenRouter(suite, status);
+      assert.equal(result.status, "error");
+      assert.equal(result.notRun, "unavailable", result.error);
+    });
+  }
 }
 
 test("a script that crashes is still a broken benchmark, not one that did not run", async () => {
