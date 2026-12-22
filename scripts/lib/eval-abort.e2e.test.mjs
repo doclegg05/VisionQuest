@@ -17,8 +17,8 @@ const LOOPBACK_DB = "postgresql://none@127.0.0.1:1/none";
 
 function runEval(script, extraArgs, status) {
   const result = spawnSync(
-    "npx",
-    ["tsx", "--import", PRELOAD, script, "--provider=openrouter", ...extraArgs],
+    process.execPath,
+    ["--import", "tsx", "--import", PRELOAD, script, "--provider=openrouter", ...extraArgs],
     {
       cwd: REPO_ROOT,
       encoding: "utf8",
@@ -105,7 +105,7 @@ describe("eval runs that cannot evaluate exit with 'not run' codes", () => {
 describe("sage-memory-eval checks the provider before touching the database", () => {
   it("refuses a non-local database before any delete runs", () => {
     const remote = "postgresql://app:pw@db.unreachable.invalid:5432/postgres";
-    const result = spawnSync("npx", ["tsx", "scripts/sage-memory-eval.mjs", "--provider=openrouter"], {
+    const result = spawnSync(process.execPath, ["--import", "tsx", "scripts/sage-memory-eval.mjs", "--provider=openrouter"], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       timeout: 120_000,
@@ -188,7 +188,7 @@ describe("sage-embedding-preflight says whether OpenRouter embeddings work", () 
 /** Runs sage:models:compare on the harness eval with every OpenRouter call billed at costUsd. */
 function runCompare(costUsd) {
   return new Promise((resolve, reject) => {
-    const child = spawn("npx", ["tsx", "scripts/sage-models-compare.mjs", "--models=stub/model", "--evals=harness"], {
+    const child = spawn(process.execPath, ["--import", "tsx", "scripts/sage-models-compare.mjs", "--models=stub/model", "--evals=harness"], {
       cwd: REPO_ROOT,
       env: {
         ...process.env,
