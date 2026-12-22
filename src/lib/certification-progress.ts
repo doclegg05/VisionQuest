@@ -175,6 +175,8 @@ async function settleCertification(
       sourceId: certificationId,
       xp: CERT_EARNED_XP,
       mutate: recordCertificationEarned,
+      // Without this a failed ledger insert returns false, which reads as "already awarded".
+      rethrowOnFailure: true,
     });
   } catch (error) {
     logger.error("Failed to record certification earned", { error: errorForLog(error) });

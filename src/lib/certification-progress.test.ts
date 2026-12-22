@@ -18,7 +18,7 @@ interface Certification {
   id: string; studentId: string; certType: string; status: string; completedAt: Date | null;
   verificationStatus: string | null; verifiedBy: string | null; verifiedAt: Date | null;
 }
-interface AwardInput { studentId: string; eventType: string; sourceType: string; sourceId: string; xp: number }
+interface AwardInput { studentId: string; eventType: string; sourceType: string; sourceId: string; xp: number; rethrowOnFailure?: boolean }
 interface ById { where: { id: string } }
 
 let template: Template;
@@ -114,10 +114,10 @@ describe("submitRequirement", () => {
       ok: true, label: "Resume", certCompleted: true, awaitingVerification: false, alongside: undefined,
     });
     assert.equal(certification.status, "completed");
-    const { studentId, eventType, sourceType, sourceId, xp } = awardEvent.mock.calls[0].arguments[0];
+    const { studentId, eventType, sourceType, sourceId, xp, rethrowOnFailure } = awardEvent.mock.calls[0].arguments[0];
     assert.deepEqual(
-      { studentId, eventType, sourceType, sourceId, xp },
-      { studentId: STUDENT_ID, eventType: "cert_earned", sourceType: "certification", sourceId: CERT_ID, xp: 100 },
+      { studentId, eventType, sourceType, sourceId, xp, rethrowOnFailure },
+      { studentId: STUDENT_ID, eventType: "cert_earned", sourceType: "certification", sourceId: CERT_ID, xp: 100, rethrowOnFailure: true },
     );
   });
 
