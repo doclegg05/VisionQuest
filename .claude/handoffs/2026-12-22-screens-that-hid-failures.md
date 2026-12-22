@@ -8,7 +8,7 @@ Britt asked to "improve VisionQuest". The redesign stays parked, so this session
 |---|---|---|
 | 1 | #349 | The first set of screens, the Vision Board layout and the daily check-in insert |
 | 2 | #350, contains #349 | Program Setup lists are admin only, and a delete removes everything or nothing |
-| 3 | `fix/remaining-silent-failures`, contains both | The remaining screens (S1 to S6 in the plan) |
+| 3 | #352, contains both | The remaining screens (S1 to S6 in the plan) |
 | Any time | #351 | The nightly report says "not run" when the AI provider refuses or is down |
 
 Issues #339 and #319 should close themselves after the next green nightly run. Next session: read that run.
@@ -26,7 +26,7 @@ Issues #339 and #319 should close themselves after the next green nightly run. N
 
 Staff screens send writes through `sendStudentAction` and show `ActionNotice`, both built for the instructor's student page.
 
-## What changed in the third pull request
+## What changed in #352
 
 | Screen | Before | Now |
 |---|---|---|
@@ -40,8 +40,8 @@ Staff screens send writes through `sendStudentAction` and show `ActionNotice`, b
 
 ## What was checked
 
-- Typecheck, ESLint, the pipeline validators and the full unit suite pass on each branch. The third pull request ran 14,069 tests: 14,067 passed, 2 skipped.
-- The new tests (`*.failures.test.tsx` in each component folder) were also run against the old code. In #349, 39 of 46 failed there. In the third pull request, 62 failed, with at least one in every file. The rest cover behavior that was already right.
+- Typecheck, ESLint, the pipeline validators and the full unit suite pass on each branch. #352 ran 14,069 tests: 14,067 passed, 2 skipped.
+- The new tests (`*.failures.test.tsx` in each component folder) were also run against the old code. In #349, 39 of 46 failed there. In #352, 62 failed, with at least one in every file. The rest cover behavior that was already right.
 - #349's failures were also replayed in real React on jsdom, installed outside the repo, before and after the change.
 - #350's three delete cases passed on Postgres in CI.
 
