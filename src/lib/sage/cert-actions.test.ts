@@ -1,87 +1,30 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- mock scaffolding must accept many signatures */
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
+import { READY_TO_WORK_FAMILY_CERT_TYPES } from "@/lib/certifications";
 
-// P1-4: mark_certification_complete is a student self-report, so the parent
-// Certification row must be stamped verificationStatus="self_reported" (with
-// any prior instructor sign-off cleared) every time Sage records progress.
+// The write rules (self-reported stamp, status, award) are proven in
+// src/lib/certification-progress.test.ts. This file covers what the Sage
+// wrapper adds: plain-word refusals, the alert sync, and the read-only lookup.
 
-const mockRequirementFindFirst = mock.fn() as any;
-const mockRequirementUpdate = mock.fn(async () => ({})) as any;
-const mockCertificationUpdate = mock.fn(async () => ({})) as any;
-const mockFileFindFirst = mock.fn(async () => ({ id: "file-1" })) as any;
-const mockRecompute = mock.fn(async () => ({ status: "in_progress", requirements: [] })) as any;
-const mockValidate = mock.fn(() => null) as any;
+const mockSubmit = mock.fn() as any;
+const mockRecompute = mock.fn() as any;
 const mockSyncAlerts = mock.fn(async () => undefined) as any;
-const mockAwardEvent = mock.fn(async () => undefined) as any;
 const mockTemplateFindMany = mock.fn(async () => []) as any;
-const mockCertificationFindUnique = mock.fn(async () => null) as any;
+const mockCertificationFindFirst = mock.fn(async () => null) as any;
 const mockCertificationCreate = mock.fn(async () => ({})) as any;
 
 mock.module("@/lib/db", {
   namedExports: {
     prisma: {
-      certRequirement: {
-        get findFirst() {
-          return mockRequirementFindFirst;
-        },
-        get update() {
-          return mockRequirementUpdate;
-        },
-      },
-      certification: {
-        get update() {
-          return mockCertificationUpdate;
-        },
-        get findUnique() {
-          return mockCertificationFindUnique;
-        },
-        get create() {
-          return mockCertificationCreate;
-        },
-      },
-      certTemplate: {
-        get findMany() {
-          return mockTemplateFindMany;
-        },
-      },
-      fileUpload: {
-        get findFirst() {
-          return mockFileFindFirst;
-        },
-      },
+      certification: { findFirst: mockCertificationFindFirst, create: mockCertificationCreate },
+      certTemplate: { findMany: mockTemplateFindMany },
     },
   },
 });
-
-mock.module("@/lib/advising", {
-  namedExports: { syncStudentAlerts: mockSyncAlerts },
-});
-
-mock.module("@/lib/certifications", {
-  namedExports: { validateRequirementUpdate: mockValidate },
-});
-
-mock.module("@/lib/certification-service", {
-  namedExports: { recomputeCertificationStatus: mockRecompute },
-});
-
-mock.module("@/lib/progression/engine", {
-  namedExports: {
-    recordCertificationStarted: (state: unknown) => state,
-    recordCertificationEarned: (state: unknown) => state,
-  },
-});
-
-mock.module("@/lib/progression/events", {
-  namedExports: { awardEvent: mockAwardEvent },
-});
-
-mock.module("@/lib/logger", {
-  namedExports: {
-    logger: { error: mock.fn(), warn: mock.fn(), info: mock.fn() },
-  },
-});
+mock.module("@/lib/advising", { namedExports: { syncStudentAlerts: mockSyncAlerts } });
+mock.module("@/lib/certification-progress", { namedExports: { submitRequirement: mockSubmit } });
+mock.module("@/lib/certification-service", { namedExports: { recomputeCertificationStatus: mockRecompute } });
 
 let certActions: typeof import("./cert-actions");
 
@@ -93,98 +36,39 @@ const STUDENT_ID = "stu-1";
 const REQUIREMENT_ID = "req-1";
 const CERTIFICATION_ID = "cert-1";
 
-function requirementFixture(overrides: Record<string, unknown> = {}) {
-  return {
-    id: REQUIREMENT_ID,
-    certificationId: CERTIFICATION_ID,
-    templateId: "tpl-1",
-    completed: false,
-    fileId: null,
-    verifiedBy: null,
-    certification: { studentId: STUDENT_ID },
-    template: {
-      id: "tpl-1",
-      certType: "ready-to-work",
-      required: true,
-      needsFile: false,
-      needsVerify: true,
-      label: "Resume draft",
-    },
-    ...overrides,
-  };
-}
-
-describe("markRequirementComplete (P1-4 self-report stamp)", () => {
+describe("markRequirementComplete", () => {
   beforeEach(() => {
-    mockRequirementFindFirst.mock.resetCalls();
-    mockRequirementUpdate.mock.resetCalls();
-    mockCertificationUpdate.mock.resetCalls();
-    mockRecompute.mock.resetCalls();
-    mockValidate.mock.resetCalls();
+    mockSubmit.mock.resetCalls();
     mockSyncAlerts.mock.resetCalls();
-    mockAwardEvent.mock.resetCalls();
-
-    mockRequirementFindFirst.mock.mockImplementation(async () => requirementFixture());
-    mockValidate.mock.mockImplementation(() => null);
-    mockRecompute.mock.mockImplementation(async () => ({ status: "in_progress", requirements: [] }));
   });
 
-  it("stamps the parent certification self_reported and clears prior verification", async () => {
-    const result = await certActions.markRequirementComplete({
-      studentId: STUDENT_ID,
-      requirementId: REQUIREMENT_ID,
+  const mark = () => certActions.markRequirementComplete({ studentId: STUDENT_ID, requirementId: REQUIREMENT_ID });
+
+  it("submits the item as completed, then refreshes the student's alerts", async () => {
+    mockSubmit.mock.mockImplementation(async () => ({
+      ok: true, label: "Resume draft", certCompleted: false, awaitingVerification: true, alongside: undefined,
+    }));
+
+    assert.deepEqual(await mark(), {
+      ok: true, label: "Resume draft", certCompleted: false, awaitingVerification: true,
     });
-
-    assert.equal(result.ok, true);
-    assert.equal(mockCertificationUpdate.mock.callCount(), 1);
-    const call = mockCertificationUpdate.mock.calls[0].arguments[0];
-    assert.deepEqual(call.where, { id: CERTIFICATION_ID });
-    assert.equal(call.data.verificationStatus, "self_reported");
-    assert.equal(call.data.verifiedBy, null);
-    assert.equal(call.data.verifiedAt, null);
-    // Still records the requirement completion itself.
-    assert.equal(mockRequirementUpdate.mock.callCount(), 1);
-    assert.equal(mockSyncAlerts.mock.callCount(), 1);
-  });
-
-  it("reports awaiting instructor verification for needsVerify items", async () => {
-    const result = await certActions.markRequirementComplete({
-      studentId: STUDENT_ID,
-      requirementId: REQUIREMENT_ID,
+    assert.deepEqual(mockSubmit.mock.calls[0].arguments[0], {
+      studentId: STUDENT_ID, requirementId: REQUIREMENT_ID, completed: true,
     });
-
-    assert.equal(result.ok, true);
-    if (result.ok) {
-      assert.equal(result.awaitingVerification, true);
-    }
+    assert.deepEqual(mockSyncAlerts.mock.calls[0].arguments, [STUDENT_ID]);
   });
 
-  it("does not stamp the certification when the requirement is not the student's", async () => {
-    mockRequirementFindFirst.mock.mockImplementation(async () =>
-      requirementFixture({ certification: { studentId: "someone-else" } }),
-    );
-
-    const result = await certActions.markRequirementComplete({
-      studentId: STUDENT_ID,
-      requirementId: REQUIREMENT_ID,
+  for (const [refusal, reason] of [
+    [{ ok: false, reason: "requirement_not_found" }, "That certification item wasn't found on your account."],
+    [{ ok: false, reason: "file_not_found" }, "That attached file wasn't found on your account."],
+    [{ ok: false, reason: "invalid", message: "Attach the file first." }, "Attach the file first."],
+  ] as const) {
+    it(`explains a refusal in plain words: ${refusal.reason}`, async () => {
+      mockSubmit.mock.mockImplementation(async () => refusal);
+      assert.deepEqual(await mark(), { ok: false, reason });
+      assert.equal(mockSyncAlerts.mock.callCount(), 0);
     });
-
-    assert.equal(result.ok, false);
-    assert.equal(mockCertificationUpdate.mock.callCount(), 0);
-    assert.equal(mockRequirementUpdate.mock.callCount(), 0);
-  });
-
-  it("does not stamp the certification when validation rejects the update", async () => {
-    mockValidate.mock.mockImplementation(() => "This item needs a file first.");
-
-    const result = await certActions.markRequirementComplete({
-      studentId: STUDENT_ID,
-      requirementId: REQUIREMENT_ID,
-    });
-
-    assert.equal(result.ok, false);
-    assert.equal(mockCertificationUpdate.mock.callCount(), 0);
-  });
+  }
 });
 
 // SAGE-03 / VQ-R-009: lookup_cert_progress is a read-tier tool. Its helper
@@ -197,16 +81,16 @@ describe("lookupCertProgress (read-only)", () => {
   ];
 
   beforeEach(() => {
+    mockSubmit.mock.resetCalls();
     mockTemplateFindMany.mock.resetCalls();
-    mockCertificationFindUnique.mock.resetCalls();
+    mockCertificationFindFirst.mock.resetCalls();
     mockCertificationCreate.mock.resetCalls();
-    mockAwardEvent.mock.resetCalls();
     mockRecompute.mock.resetCalls();
     mockTemplateFindMany.mock.mockImplementation(async () => templates);
   });
 
   it("returns a not-started view without creating a row or awarding XP when no certification exists", async () => {
-    mockCertificationFindUnique.mock.mockImplementation(async () => null);
+    mockCertificationFindFirst.mock.mockImplementation(async () => null);
 
     const progress = await certActions.lookupCertProgress(STUDENT_ID);
 
@@ -218,7 +102,7 @@ describe("lookupCertProgress (read-only)", () => {
       ["Resume draft", "Mock interview"],
     );
     assert.equal(mockCertificationCreate.mock.callCount(), 0);
-    assert.equal(mockAwardEvent.mock.callCount(), 0);
+    assert.equal(mockSubmit.mock.callCount(), 0);
     assert.equal(mockRecompute.mock.callCount(), 0);
   });
 
@@ -232,11 +116,15 @@ describe("lookupCertProgress (read-only)", () => {
         { id: "req-2", templateId: "tpl-2", completed: false, fileId: null, verifiedBy: null },
       ],
     };
-    mockCertificationFindUnique.mock.mockImplementation(async () => cert);
+    mockCertificationFindFirst.mock.mockImplementation(async () => cert);
     mockRecompute.mock.mockImplementation(async () => cert);
 
     const progress = await certActions.lookupCertProgress(STUDENT_ID);
 
+    assert.deepEqual(mockCertificationFindFirst.mock.calls[0].arguments[0].where, {
+      studentId: STUDENT_ID,
+      certType: { in: [...READY_TO_WORK_FAMILY_CERT_TYPES] },
+    });
     assert.ok(progress);
     assert.equal(progress.started, true);
     if (progress.started) {
@@ -250,14 +138,14 @@ describe("lookupCertProgress (read-only)", () => {
       assert.equal(resume?.awaitingVerification, true);
     }
     assert.equal(mockCertificationCreate.mock.callCount(), 0);
-    assert.equal(mockAwardEvent.mock.callCount(), 0);
+    assert.equal(mockSubmit.mock.callCount(), 0);
   });
 
   it("returns null when no templates are seeded", async () => {
     mockTemplateFindMany.mock.mockImplementation(async () => []);
 
     assert.equal(await certActions.lookupCertProgress(STUDENT_ID), null);
-    assert.equal(mockCertificationFindUnique.mock.callCount(), 0);
+    assert.equal(mockCertificationFindFirst.mock.callCount(), 0);
     assert.equal(mockCertificationCreate.mock.callCount(), 0);
   });
 });

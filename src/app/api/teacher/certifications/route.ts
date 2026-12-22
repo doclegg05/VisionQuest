@@ -8,7 +8,8 @@ import { prisma } from "@/lib/db";
 import { isValidUrl, MAX_LENGTHS } from "@/lib/validation";
 import { getCertificationProgress } from "@/lib/certifications";
 import { logAuditEvent } from "@/lib/audit";
-import { recomputeCertificationStatus, recomputeCertificationStatusesForType } from "@/lib/certification-service";
+import { verifyRequirement } from "@/lib/certification-progress";
+import { recomputeCertificationStatusesForType } from "@/lib/certification-service";
 import { CERTIFICATIONS } from "@/lib/spokes/certifications";
 import { recordCertVerificationMemory } from "@/lib/sage/memory/operation-memory";
 import { parseBody } from "@/lib/schemas";
@@ -207,14 +208,7 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
     if (!requirement.completed) {
       return NextResponse.json({ error: "Only completed requirements can be verified." }, { status: 400 });
     }
-    await prisma.certRequirement.update({
-      where: { id: requirementId },
-      data: {
-        verifiedBy: verified ? session.id : null,
-        verifiedAt: verified ? new Date() : null,
-      },
-    });
-    await recomputeCertificationStatus(requirement.certificationId, requirement.certification.certType);
+    await verifyRequirement({ requirement, verified: verified === true, verifierId: session.id });
 
     // Operation-sourced memory: verification is the step that makes a
     // student's cert progress real, and Sage could not see it. Only the

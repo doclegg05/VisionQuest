@@ -5,19 +5,18 @@ import { deferPerStudent } from "@/lib/after-response";
 import { prisma } from "@/lib/db";
 import {
   getCertificationProgress,
-  validateRequirementUpdate,
   READY_TO_WORK_CERT_TYPE,
   READY_TO_WORK_FAMILY_CERT_TYPES,
 } from "@/lib/certifications";
 import { CERTIFICATIONS } from "@/lib/spokes/certifications";
+import { submitRequirement } from "@/lib/certification-progress";
 import { recomputeCertificationStatus } from "@/lib/certification-service";
 import { withAuth, badRequest, notFound } from "@/lib/api-error";
 import { parseBody } from "@/lib/schemas";
-import { recordCertificationStarted, recordCertificationEarned } from "@/lib/progression/engine";
+import { recordCertificationStarted } from "@/lib/progression/engine";
 import { awardEvent } from "@/lib/progression/events";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
-import { OUTCOME_VERIFICATION } from "@/lib/outcome-verification";
 
 const certUpdateSchema = z.object({
   requirementId: z.string().cuid(),
@@ -168,102 +167,10 @@ export const GET = withAuth(async (session, req: Request) => {
 export const POST = withAuth(async (session, req: Request) => {
   const { requirementId, completed, fileId, notes } = await parseBody(req, certUpdateSchema);
 
-  // Verify the requirement belongs to this student's certification
-  const requirement = await prisma.certRequirement.findFirst({
-    where: { id: requirementId },
-    include: {
-      certification: true,
-      template: {
-        select: {
-          id: true,
-          certType: true,
-          required: true,
-          needsFile: true,
-          needsVerify: true,
-        },
-      },
-    },
-  });
-
-  if (!requirement || requirement.certification.studentId !== session.id) {
-    throw notFound("Requirement not found");
-  }
-
-  if (fileId !== undefined && fileId !== null) {
-    const file = await prisma.fileUpload.findFirst({
-      where: { id: fileId, studentId: session.id },
-      select: { id: true },
-    });
-
-    if (!file) throw notFound("Attached file was not found");
-  }
-
-  const nextState = {
-    templateId: requirement.templateId,
-    completed: typeof completed === "boolean" ? completed : requirement.completed,
-    verifiedBy: typeof completed === "boolean" && !completed ? null : requirement.verifiedBy,
-    fileId: fileId !== undefined ? (fileId || null) : requirement.fileId,
-  };
-  if (typeof completed === "boolean" || fileId !== undefined) {
-    const validationError = validateRequirementUpdate(requirement.template, nextState);
-
-    if (validationError) throw badRequest(validationError);
-  }
-
-  const data: Record<string, unknown> = {};
-  if (typeof completed === "boolean") {
-    data.completed = completed;
-    data.completedAt = completed ? new Date() : null;
-    if (!completed) {
-      data.verifiedBy = null;
-      data.verifiedAt = null;
-    }
-  }
-  if (fileId !== undefined) data.fileId = fileId || null;
-  if (notes !== undefined) data.notes = notes;
-
-  await prisma.certRequirement.update({
-    where: { id: requirementId },
-    data,
-  });
-
-  // A student progress claim supersedes any earlier instructor sign-off on
-  // the parent certification — mirror the Sage path (cert-actions.ts).
-  if (data.completed === true) {
-    await prisma.certification.update({
-      where: { id: requirement.certificationId },
-      data: {
-        verificationStatus: OUTCOME_VERIFICATION.SELF_REPORTED,
-        verifiedBy: null,
-        verifiedAt: null,
-      },
-    });
-  }
-
-  // Check if all required requirements are truly satisfied.
-  const updatedCert = await recomputeCertificationStatus(requirement.certificationId, requirement.template.certType);
-
-  // Record certification earned if just completed
-  if (updatedCert.status === "completed") {
-    try {
-      await awardEvent({
-        studentId: session.id,
-        eventType: "cert_earned",
-        sourceType: "certification",
-        sourceId: requirement.certificationId,
-        xp: 100,
-        mutate: (state) => recordCertificationEarned(state),
-      });
-    } catch (err) {
-      // The cert is already marked completed above. Swallowing an award
-      // failure here leaves a "phantom" cert — completed with no XP —
-      // which corrupts grant counts. awardEvent is idempotent (events.ts),
-      // so surfacing the error lets the request retry and reconcile rather
-      // than silently diverging. (Full atomicity would wrap update+recompute
-      // +award in a single $transaction; tracked as a follow-up.)
-      logger.error("Failed to record certification earned", { error: errorForLog(err) });
-      throw err;
-    }
+  const result = await submitRequirement({ studentId: session.id, requirementId, completed, fileId, notes });
+  if (!result.ok) {
+    if (result.reason === "invalid") throw badRequest(result.message);
+    throw notFound(result.reason === "file_not_found" ? "Attached file was not found" : "Requirement not found");
   }
 
   deferPerStudent(session.id, { surface: "certifications", effect: "syncStudentAlerts" }, () =>

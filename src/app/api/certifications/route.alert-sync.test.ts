@@ -23,6 +23,8 @@ mock.module("@/lib/db", {
         }),
         update: async () => ({}),
       },
+      $transaction: async (work: (tx: unknown) => Promise<unknown>) =>
+        work({ certRequirement: { update: async () => ({}) } }),
     },
   },
 });

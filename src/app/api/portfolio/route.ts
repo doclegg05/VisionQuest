@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
+import type { PortfolioItem } from "@prisma/client";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
-import { recomputeCertificationStatus } from "@/lib/certification-service";
-import { validateRequirementUpdate } from "@/lib/certifications";
+import { prisma, type AppTransactionClient } from "@/lib/db";
+import { submitRequirement } from "@/lib/certification-progress";
 import { isValidUrl } from "@/lib/validation";
 import { withAuth, badRequest, notFound } from "@/lib/api-error";
 import { parseBody, deleteByIdSchema } from "@/lib/schemas";
@@ -11,7 +11,7 @@ import {
   normalizePortfolioItemType,
   type PortfolioItemType,
 } from "@/lib/portfolio";
-import { recordCertificationEarned, recordPortfolioItem } from "@/lib/progression/engine";
+import { recordPortfolioItem } from "@/lib/progression/engine";
 import { awardEvent } from "@/lib/progression/events";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
@@ -46,6 +46,26 @@ const portfolioUpdateSchema = portfolioCreateSchema.partial().extend({
   id: z.string().cuid(),
 });
 
+/** The portfolio item and the checklist item its file completes are saved together or not at all. */
+async function createItemAsEvidence(
+  studentId: string,
+  requirementId: string,
+  fileId: string | null | undefined,
+  createItem: (db: AppTransactionClient) => Promise<PortfolioItem>,
+): Promise<PortfolioItem> {
+  const result = await submitRequirement({
+    studentId, requirementId, completed: true, fileId, alongside: createItem,
+  });
+  if (!result.ok) {
+    if (result.reason === "invalid") throw badRequest(result.message);
+    throw notFound(
+      result.reason === "file_not_found" ? "Attached file was not found" : "Certification requirement was not found",
+    );
+  }
+  if (!result.alongside) throw new Error("The portfolio item was not created with its certification evidence.");
+  return result.alongside;
+}
+
 // GET — list student's portfolio items
 export const GET = withAuth(async (session) => {
   const items = await prisma.portfolioItem.findMany({
@@ -73,29 +93,12 @@ export const POST = withAuth(async (session, req: Request) => {
     throw badRequest("Attach the certification file before submitting it for Ready to Work review.");
   }
 
-  // file ownership, certification ownership, and maxOrder are independent — run together.
-  const [file, certificationRequirement, maxOrder] = await Promise.all([
+  // file ownership and maxOrder are independent — run together.
+  const [file, maxOrder] = await Promise.all([
     fileId
       ? prisma.fileUpload.findFirst({
           where: { id: fileId, studentId: session.id },
           select: { id: true },
-        })
-      : Promise.resolve(null),
-    certificationRequirementId
-      ? prisma.certRequirement.findFirst({
-          where: { id: certificationRequirementId },
-          include: {
-            certification: true,
-            template: {
-              select: {
-                id: true,
-                certType: true,
-                required: true,
-                needsFile: true,
-                needsVerify: true,
-              },
-            },
-          },
         })
       : Promise.resolve(null),
     prisma.portfolioItem.aggregate({
@@ -104,25 +107,9 @@ export const POST = withAuth(async (session, req: Request) => {
     }),
   ]);
   if (fileId && !file) throw notFound("Attached file was not found");
-  if (
-    certificationRequirementId &&
-    (!certificationRequirement || certificationRequirement.certification.studentId !== session.id)
-  ) {
-    throw notFound("Certification requirement was not found");
-  }
 
-  if (certificationRequirement) {
-    const validationError = validateRequirementUpdate(certificationRequirement.template, {
-      templateId: certificationRequirement.templateId,
-      completed: true,
-      verifiedBy: certificationRequirement.verifiedBy,
-      fileId: fileId || null,
-    });
-    if (validationError) throw badRequest(validationError);
-  }
-
-  const item = await prisma.$transaction(async (tx) => {
-    const created = await tx.portfolioItem.create({
+  const createItem = (db: AppTransactionClient) =>
+    db.portfolioItem.create({
       data: {
         studentId: session.id,
         title,
@@ -133,42 +120,9 @@ export const POST = withAuth(async (session, req: Request) => {
         sortOrder: (maxOrder._max.sortOrder ?? -1) + 1,
       },
     });
-
-    if (certificationRequirement) {
-      await tx.certRequirement.update({
-        where: { id: certificationRequirement.id },
-        data: {
-          completed: true,
-          completedAt: certificationRequirement.completedAt || new Date(),
-          fileId,
-        },
-      });
-    }
-
-    return created;
-  });
-
-  if (certificationRequirement) {
-    const updatedCert = await recomputeCertificationStatus(
-      certificationRequirement.certificationId,
-      certificationRequirement.template.certType,
-    );
-
-    if (updatedCert.status === "completed") {
-      try {
-        await awardEvent({
-          studentId: session.id,
-          eventType: "cert_earned",
-          sourceType: "certification",
-          sourceId: certificationRequirement.certificationId,
-          xp: 100,
-          mutate: (state) => recordCertificationEarned(state),
-        });
-      } catch (err) {
-        logger.error("Failed to record certification earned", { error: errorForLog(err) });
-      }
-    }
-  }
+  const item = certificationRequirementId
+    ? await createItemAsEvidence(session.id, certificationRequirementId, fileId, createItem)
+    : await prisma.$transaction(createItem);
 
   // Record portfolio progression
   try {
