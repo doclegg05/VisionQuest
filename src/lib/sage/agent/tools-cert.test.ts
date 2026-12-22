@@ -10,7 +10,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret-32-chars-minimum
 // and awarded the 25 XP cert_started event, on every call.
 
 const mockTemplateFindMany = mock.fn(async () => []) as any;
-const mockCertificationFindUnique = mock.fn(async () => null) as any;
+const mockCertificationFindFirst = mock.fn(async () => null) as any;
 const mockCertificationCreate = mock.fn(async () => ({})) as any;
 const mockAwardEvent = mock.fn(async () => undefined) as any;
 const mockRecompute = mock.fn(async () => ({})) as any;
@@ -22,13 +22,12 @@ const prismaMock = {
     },
   },
   certification: {
-    get findUnique() {
-      return mockCertificationFindUnique;
+    get findFirst() {
+      return mockCertificationFindFirst;
     },
     get create() {
       return mockCertificationCreate;
     },
-    findFirst: mock.fn(async () => null),
     update: mock.fn(async () => ({})),
   },
   certRequirement: {
@@ -112,12 +111,12 @@ interface ProgressData {
 describe("lookup_cert_progress — read-only", () => {
   beforeEach(() => {
     mockTemplateFindMany.mock.resetCalls();
-    mockCertificationFindUnique.mock.resetCalls();
+    mockCertificationFindFirst.mock.resetCalls();
     mockCertificationCreate.mock.resetCalls();
     mockAwardEvent.mock.resetCalls();
     mockRecompute.mock.resetCalls();
     mockTemplateFindMany.mock.mockImplementation(async () => TEMPLATES);
-    mockCertificationFindUnique.mock.mockImplementation(async () => null);
+    mockCertificationFindFirst.mock.mockImplementation(async () => null);
     mockCertificationCreate.mock.mockImplementation(async () => CREATED_CERT);
     mockRecompute.mock.mockImplementation(async (id: string) =>
       id === EXISTING_CERT.id ? EXISTING_CERT : CREATED_CERT,
@@ -162,7 +161,7 @@ describe("lookup_cert_progress — read-only", () => {
   });
 
   it("reports an existing row's progress as before, still without creating or awarding", async () => {
-    mockCertificationFindUnique.mock.mockImplementation(async () => EXISTING_CERT);
+    mockCertificationFindFirst.mock.mockImplementation(async () => EXISTING_CERT);
     const tool = getToolByName("lookup_cert_progress");
     assert.ok(tool);
 
