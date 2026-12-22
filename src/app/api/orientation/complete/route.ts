@@ -76,6 +76,7 @@ export const POST = withAuth(async (session, req: Request) => {
     mutate: (state) => {
       if (!state.orientationComplete) recordOrientationComplete(state);
     },
+    rethrowOnFailure: false,
   });
 
   // Bust cached reads that depend on orientation state so the UI reflects

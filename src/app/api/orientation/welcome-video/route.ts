@@ -41,6 +41,7 @@ export const POST = withAuth(async (session) => {
     sourceId: WELCOME_VIDEO_ORIENTATION_ITEM_ID,
     xp: WELCOME_VIDEO_XP,
     mutate: recordOrientationWelcomeVideo,
+    rethrowOnFailure: false,
   });
 
   deferPerStudent(session.id, { surface: "orientation/welcome-video", effect: "syncStudentAlerts" }, () =>

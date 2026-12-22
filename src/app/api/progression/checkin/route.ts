@@ -21,6 +21,7 @@ export const POST = withAuth(async (session) => {
     sourceId: today,
     xp: 15,
     mutate: (state) => recordDailyCheckin(state),
+    rethrowOnFailure: false,
   });
 
   // Readiness achievements crossed since the last check (also moved off GET).
@@ -37,6 +38,7 @@ export const POST = withAuth(async (session) => {
       sourceId: today,
       xp: 0,
       mutate: (snapshot) => checkReadinessAchievements(snapshot, readiness.score),
+      rethrowOnFailure: false,
     });
   }
 

@@ -42,6 +42,7 @@ export const POST = withAuth(async (session, req: Request) => {
       sourceId: stored.id,
       xp: 50,
       mutate: (state) => recordPortfolioItem(state, "resume"),
+      rethrowOnFailure: false,
     });
   } catch (err) {
     logger.warn("Failed to record resume progression", {

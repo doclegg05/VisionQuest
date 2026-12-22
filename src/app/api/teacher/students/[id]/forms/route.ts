@@ -225,6 +225,7 @@ export const PATCH = withTeacherAuth(async (
         sourceId: submission.id,
         xp: 20,
         mutate: (state) => { state.xp += 20; },
+        rethrowOnFailure: false,
       });
     } catch (err) {
       logger.error("Failed to award form approval XP", { error: errorForLog(err) });

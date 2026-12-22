@@ -89,6 +89,7 @@ export const GET = withAuth(async (session, req: Request) => {
         sourceId: cert.id,
         xp: 25,
         mutate: (state) => recordCertificationStarted(state),
+        rethrowOnFailure: false,
       });
     } catch (err) {
       logger.error("Failed to record certification started", { error: errorForLog(err) });
