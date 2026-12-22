@@ -194,7 +194,8 @@ function InlineEditForm({
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 
-export default function OrientationManager() {
+/** Every class shares these steps, so only an admin edits them. Instructors get the list. */
+export default function OrientationManager({ canEdit }: { canEdit: boolean }) {
   const [items, setItems] = useState<OrientationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -339,12 +340,14 @@ export default function OrientationManager() {
     <div className="space-y-4">
       <WelcomeLetterSlot />
 
-      <p className="text-xs text-[var(--ink-muted)]">Drag items to reorder. Click Edit to modify.</p>
+      <p className="text-xs text-[var(--ink-muted)]">
+        {canEdit ? "Drag items to reorder. Click Edit to modify." : "Every class uses these steps. Ask an admin to change them."}
+      </p>
 
       {/* Item list */}
       {items.length === 0 ? (
         <div className="text-center text-[var(--ink-muted)] py-8 text-sm">
-          No orientation items yet. Add one to get started.
+          No orientation items yet.{canEdit && " Add one to get started."}
         </div>
       ) : (
         <div className="space-y-2">
@@ -363,14 +366,15 @@ export default function OrientationManager() {
             return (
               <div
                 key={item.id}
-                draggable
+                draggable={canEdit}
                 onDragStart={() => handleDragStart(item.id)}
                 onDragOver={(e) => handleDragOver(e, item.id)}
                 onDragLeave={handleDragLeave}
                 onDrop={() => handleDrop(item.id)}
                 onDragEnd={handleDragEnd}
                 className={[
-                  "bg-[var(--surface-raised)] rounded-xl border p-4 flex items-start justify-between gap-3 cursor-grab active:cursor-grabbing transition-all",
+                  "bg-[var(--surface-raised)] rounded-xl border p-4 flex items-start justify-between gap-3 transition-all",
+                  canEdit ? "cursor-grab active:cursor-grabbing" : "",
                   dragOverId === item.id
                     ? "border-[var(--accent-blue)] bg-[var(--badge-info-bg)]/50 scale-[1.01]"
                     : dragId === item.id
@@ -379,7 +383,9 @@ export default function OrientationManager() {
                 ].join(" ")}
               >
                 <div className="flex items-start gap-3 flex-1 min-w-0">
-                  <span className="mt-1 text-[var(--ink-faint)] text-sm select-none" aria-hidden="true">&#x2630;</span>
+                  {canEdit && (
+                    <span className="mt-1 text-[var(--ink-faint)] text-sm select-none" aria-hidden="true">&#x2630;</span>
+                  )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-[var(--ink-strong)]">
                       {item.label}
@@ -392,20 +398,22 @@ export default function OrientationManager() {
                     )}
                   </div>
                 </div>
-                <div className="flex gap-2 shrink-0">
-                  <button
-                    onClick={() => setEditingId(item.id)}
-                    className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-info-text)] px-2 py-1 rounded hover:bg-[var(--badge-info-bg)] transition-colors"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => handleDelete(item.id)}
-                    className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-error-text)] px-2 py-1 rounded hover:bg-[var(--badge-error-bg)] transition-colors"
-                  >
-                    Delete
-                  </button>
-                </div>
+                {canEdit && (
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      onClick={() => setEditingId(item.id)}
+                      className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-info-text)] px-2 py-1 rounded hover:bg-[var(--badge-info-bg)] transition-colors"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => handleDelete(item.id)}
+                      className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-error-text)] px-2 py-1 rounded hover:bg-[var(--badge-error-bg)] transition-colors"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -413,7 +421,7 @@ export default function OrientationManager() {
       )}
 
       {/* Add new form */}
-      {addingNew ? (
+      {canEdit && (addingNew ? (
         <InlineEditForm
           initial={{ label: "", description: "", required: true }}
           onSave={(data) => handleSave(null, data)}
@@ -426,7 +434,7 @@ export default function OrientationManager() {
         >
           + Add Orientation Item
         </button>
-      )}
+      ))}
       <ActionNotice notice={notice} onDismiss={() => setNotice(null)} />
       {confirmDialog}
     </div>

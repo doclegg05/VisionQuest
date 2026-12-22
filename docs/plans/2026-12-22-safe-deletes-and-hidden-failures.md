@@ -16,8 +16,8 @@ This plan fixes the three problems reported after the 2026-12-22 session (`.clau
 
 | Pull request | Holds | Needs | State |
 | --- | --- | --- | --- |
-| 1 | The screens and check-in work of 2026-12-22 | Nothing | Built |
-| 2 | F2, safe deletes | PR 1 (both edit `OrientationManager.tsx`) | Not started |
+| 1 | The screens and check-in work of 2026-12-22 | Nothing | Built, #349 |
+| 2 | F2, safe deletes | PR 1 (both edit `OrientationManager.tsx`) | Built |
 | 3 | F1, honest nightly report | Nothing. Can run beside PR 2 | Not started |
 | 4 | F3, the remaining screens | PR 1 (test helper), PR 2 (both edit `CertManager.tsx`) | Not started |
 
@@ -38,7 +38,7 @@ So the student rows go, the database refuses the second delete, and the instruct
 
 1. Refuse a non-admin before any database write. Use `withAdminAuth` for orientation `POST`, `PUT` and `DELETE`, SPOKES config `POST`, `PUT` and `DELETE`, and certifications `POST` and `DELETE`. Certifications `PUT` also carries the instructor's sign-off, so only its template branch gets the check.
 2. Make each delete one unit. Orientation: drop the `deleteMany`, because the foreign key already cascades (`OrientationProgress_itemId_fkey`, `ON DELETE CASCADE`). Certifications: put both deletes in one `prisma.$transaction`, because that key is `RESTRICT`.
-3. Answer 404 for an id that does not exist, instead of 500.
+3. Answer 404 when deleting an id that does not exist, instead of 500. An edit of a missing id still answers 500.
 4. Hide add, edit, delete and reorder from instructors in `OrientationManager`, `CertManager` and `SpokesManager`. `ManageDashboard` already receives admin-only flags from its page, so this is one more. Instructors keep the lists.
 5. Update finding P3 and regenerate `docs/permissions/who-can-do-what.md`.
 
@@ -47,7 +47,7 @@ No migration. The rules in the database do not change.
 **Tests.**
 
 - Route tests, red first: an instructor gets 403 and the fake database records no write. An admin's delete works. A missing id gets 404. An instructor can still sign off a requirement.
-- Database tests in CI (`src/lib/rls.test.ts`): an admin's orientation delete, run as `vq_app`, removes the progress rows by cascade. A failure inside the certification transaction leaves both tables unchanged.
+- Database tests in CI (`src/lib/db.transactions.db.test.ts`, run as `vq_app`): an instructor's delete of either kind is refused and removes nothing. An admin's removes the item and its student rows.
 - Component tests: an instructor sees the lists with no edit controls. An admin sees them.
 
 ## F1: the nightly report calls an unpaid bill a regression

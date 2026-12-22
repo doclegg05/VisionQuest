@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { withTeacherAuth } from "@/lib/api-error";
+import { notFound, withAdminAuth, withTeacherAuth } from "@/lib/api-error";
 import { prisma } from "@/lib/db";
 import { logAuditEvent } from "@/lib/audit";
+import { deleteOrientationItem } from "@/lib/program-setup";
 import { MAX_LENGTHS } from "@/lib/validation";
 import { parseBody } from "@/lib/schemas";
 
@@ -34,8 +35,11 @@ export const GET = withTeacherAuth(async (_session) => {
   return NextResponse.json({ items });
 });
 
+// Every class shares this list, so only an admin changes it. Row security says
+// the same.
+
 // POST — create a new orientation item
-export const POST = withTeacherAuth(async (session, req: Request) => {
+export const POST = withAdminAuth(async (session, req: Request) => {
   const { label, description, required } = await parseBody(req, orientationItemCreateSchema);
 
   const maxOrder = await prisma.orientationItem.aggregate({ _max: { sortOrder: true } });
@@ -58,7 +62,7 @@ export const POST = withTeacherAuth(async (session, req: Request) => {
 });
 
 // PUT — update an orientation item
-export const PUT = withTeacherAuth(async (session, req: Request) => {
+export const PUT = withAdminAuth(async (session, req: Request) => {
   const { id, label, description, required, sortOrder } = await parseBody(
     req,
     orientationItemUpdateSchema,
@@ -85,20 +89,11 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
 });
 
 // DELETE — remove an orientation item
-export const DELETE = withTeacherAuth(async (session, req: Request) => {
+export const DELETE = withAdminAuth(async (session, req: Request) => {
   const { id } = await parseBody(req, orientationItemDeleteSchema);
 
-  // findUnique (for audit log) is independent of deleteMany — run together.
-  const [item] = await Promise.all([
-    prisma.orientationItem.findUnique({
-      where: { id },
-      select: { id: true, label: true },
-    }),
-    // Delete progress records first (FK constraint requires this before
-    // deleting the parent OrientationItem below).
-    prisma.orientationProgress.deleteMany({ where: { itemId: id } }),
-  ]);
-  await prisma.orientationItem.delete({ where: { id } });
+  const item = await deleteOrientationItem(id);
+  if (!item) throw notFound("Orientation item not found.");
 
   await logAuditEvent({
     actorId: session.id,
@@ -106,7 +101,7 @@ export const DELETE = withTeacherAuth(async (session, req: Request) => {
     action: "teacher.orientation.delete",
     targetType: "orientation_item",
     targetId: id,
-    summary: item ? `Deleted orientation item "${item.label}".` : "Deleted an orientation item.",
+    summary: `Deleted orientation item "${item.label}".`,
   });
 
   return NextResponse.json({ ok: true });

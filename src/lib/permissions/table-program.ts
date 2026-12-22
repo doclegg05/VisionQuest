@@ -144,8 +144,7 @@ export const PROGRAM_TABLE = {
 
   /**
    * Orientation steps, SPOKES checklist and module lists, certificate
-   * templates. The teacher routes admit instructors but RLS lets only admin
-   * write these tables, so an instructor's change fails (finding P3).
+   * templates. The routes and RLS let only admin write these tables.
    */
   curriculumTemplates: {
     student: READ_ALL,

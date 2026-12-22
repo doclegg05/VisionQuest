@@ -14,7 +14,8 @@ interface CertTemplate {
   sortOrder: number;
 }
 
-export default function CertManager() {
+/** Every class shares these requirements, so only an admin edits them. Instructors get the list. */
+export default function CertManager({ canEdit }: { canEdit: boolean }) {
   const { confirm, confirmDialog } = useConfirm();
   const [templates, setTemplates] = useState<CertTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,9 +126,12 @@ export default function CertManager() {
 
   return (
     <div className="space-y-4">
+      {!canEdit && (
+        <p className="text-xs text-[var(--ink-muted)]">Every class uses these requirements. Ask an admin to change them.</p>
+      )}
       {templates.length === 0 ? (
         <div className="text-center text-[var(--ink-muted)] py-8 text-sm">
-          No certification requirements yet. Add one to define the Ready to Work certification.
+          No certification requirements yet.{canEdit && " Add one to define the Ready to Work certification."}
         </div>
       ) : (
         <div className="space-y-2">
@@ -159,20 +163,22 @@ export default function CertManager() {
                   )}
                 </div>
               </div>
-              <div className="flex gap-2">
-                <button onClick={() => startEdit(t)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-info-text)] hover:bg-[var(--badge-info-bg)] px-2 py-1">
-                  Edit
-                </button>
-                <button onClick={() => handleDelete(t.id)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-error-text)] hover:bg-[var(--badge-error-bg)] px-2 py-1">
-                  Delete
-                </button>
-              </div>
+              {canEdit && (
+                <div className="flex gap-2">
+                  <button onClick={() => startEdit(t)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-info-text)] hover:bg-[var(--badge-info-bg)] px-2 py-1">
+                    Edit
+                  </button>
+                  <button onClick={() => handleDelete(t.id)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-error-text)] hover:bg-[var(--badge-error-bg)] px-2 py-1">
+                    Delete
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
 
-      {showForm ? (
+      {canEdit && (showForm ? (
         <div className="theme-card rounded-xl p-4 space-y-3">
           <h3 className="text-sm font-semibold text-[var(--ink-strong)]">
             {editingId ? "Edit Requirement" : "New Certification Requirement"}
@@ -234,7 +240,7 @@ export default function CertManager() {
         >
           + Add Certification Requirement
         </button>
-      )}
+      ))}
       {confirmDialog}
     </div>
   );

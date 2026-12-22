@@ -27,10 +27,12 @@ const ITEMS = ["a", "b", "c"].map((id, sortOrder) => ({
 }));
 const EDITED = { label: "New label", description: "", required: true };
 
-let OrientationManager: typeof import("./OrientationManager").default;
+let Manager: typeof import("./OrientationManager").default;
+/** The editor as an admin gets it. */
+const OrientationManager = () => Manager({ canEdit: true });
 
 before(async () => {
-  ({ default: OrientationManager } = await import("./OrientationManager"));
+  ({ default: Manager } = await import("./OrientationManager"));
 });
 
 beforeEach(() => {
