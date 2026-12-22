@@ -11,6 +11,8 @@ import type { Session } from "@/lib/api-error";
 let currentSession: Session = mockStudentSession();
 
 const mockItemFindUnique = mock.fn<(args: unknown) => Promise<unknown>>();
+const mockItemFindMany = mock.fn<(args: unknown) => Promise<unknown[]>>(async () => []);
+const mockProgressionFindUnique = mock.fn<(args: { where: { studentId: string } }) => Promise<{ state: string } | null>>();
 const mockProgressUpsert = mock.fn<(args: {
   where: { studentId_itemId: { studentId: string; itemId: string } };
   update: Record<string, unknown>;
@@ -55,6 +57,10 @@ mock.module("@/lib/db", {
     prisma: {
       orientationItem: {
         findUnique: mockItemFindUnique,
+        findMany: mockItemFindMany,
+      },
+      progression: {
+        findUnique: mockProgressionFindUnique,
       },
       orientationProgress: {
         upsert: mockProgressUpsert,
@@ -69,6 +75,12 @@ mock.module("@/lib/db", {
 mock.module("@/lib/advising", {
   namedExports: {
     syncStudentAlerts: mockSyncStudentAlerts,
+  },
+});
+
+mock.module("@/lib/audit", {
+  namedExports: {
+    recordStudentView: async () => undefined,
   },
 });
 
@@ -386,4 +398,29 @@ describe("POST /api/orientation (verification flow)", () => {
     assert.equal(outcome.status, 200);
     assert.equal(mockSyncStudentAlerts.mock.callCount(), 1, "the sync is still started");
   });
+});
+
+// The staff checklist shows "Orientation complete!" from this field. A list
+// that is fully ticked is not enough: marking it finished is a separate write.
+describe("GET /api/orientation (marked finished)", () => {
+  const SAVED: Array<[string, { state: string } | null, boolean]> = [
+    ["finished", { state: JSON.stringify({ orientationComplete: true }) }, true],
+    ["not finished", { state: JSON.stringify({ orientationComplete: false }) }, false],
+    ["no saved progress yet", null, false],
+  ];
+
+  for (const [name, saved, expected] of SAVED) {
+    it(`reports a student with ${name} as ${expected}`, async () => {
+      currentSession = mockTeacherSession();
+      mockAssertStaffCanManageStudent.mock.mockImplementation(async (_session, studentId) => ({ id: studentId }));
+      mockProgressionFindUnique.mock.resetCalls();
+      mockProgressionFindUnique.mock.mockImplementation(async () => saved);
+
+      const res = await route.GET(mockRequest(`/api/orientation?studentId=${OTHER_STUDENT_ID}`) as never);
+      const body = await res.json();
+
+      assert.equal(body.orientationComplete, expected);
+      assert.deepEqual(mockProgressionFindUnique.mock.calls[0].arguments[0].where, { studentId: OTHER_STUDENT_ID });
+    });
+  }
 });
