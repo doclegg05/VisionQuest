@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Briefcase, MapPin, CurrencyDollar, BookmarkSimple, ArrowSquareOut, X, EyeSlash } from "@phosphor-icons/react";
 import type { JobMatchReason, JobWorkMode, SavedJobStatus } from "@/lib/job-board/types";
 import { formatJobWorkMode } from "@/lib/job-board/work-mode";
@@ -194,6 +194,7 @@ export function JobCard({
   const [draftNotes, setDraftNotes] = useState(savedNotes ?? "");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const statusMenuRef = useRef<HTMLSelectElement>(null);
 
   // Adjust-during-render: keep the drafts in sync with the saved* props
   // without an effect (React's documented pattern for resetting state when
@@ -322,6 +323,7 @@ export function JobCard({
           {savedStatus ? (
             <div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
               <select
+                ref={statusMenuRef}
                 value={draftStatus}
                 onChange={(event) => setDraftStatus(event.target.value as SavedJobStatus)}
                 aria-label="Application status"
@@ -354,9 +356,10 @@ export function JobCard({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* On a tracked job this shows the status. It must not save: that sent "saved" and undid "Applied". */}
             <button
               type="button"
-              onClick={() => void persistTracking({ status: "saved" })}
+              onClick={() => (savedStatus ? statusMenuRef.current?.focus() : void persistTracking({ status: "saved" }))}
               disabled={saving}
               className={`flex min-h-11 items-center gap-1 text-xs px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${
                 savedStatus
