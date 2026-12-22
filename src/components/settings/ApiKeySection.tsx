@@ -104,7 +104,7 @@ export function ApiKeySection() {
 
   return (
     <>
-      {loadFailed && (
+      {loadFailed && !keys.hasKey && (
         <div className="mb-6">
           <LoadFailed message="We could not check for a saved key." onRetry={load} />
         </div>

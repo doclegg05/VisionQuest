@@ -64,6 +64,15 @@ describe("ApiKeySection failures", () => {
     assert.match(html, /Personal API key connected/);
   });
 
+  it("saving a key after a failed check takes the message down", async () => {
+    await open({ load: SERVER_ERROR });
+    await fire(elementsIn(table.render(ApiKeySection)).find((el) => typeof el.props.onSaved === "function"), "onSaved", "...test");
+
+    const html = table.html(ApiKeySection);
+    assert.deepEqual(alertsIn(html), []);
+    assert.match(html, /Personal API key connected/);
+  });
+
   for (const remove of [SERVER_ERROR, "down"] as const) {
     it(`a remove that did not work says so and keeps the key on screen (${remove === "down" ? "no answer" : "refused"})`, async () => {
       await open({ load: WITH_KEY, remove });
