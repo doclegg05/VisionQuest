@@ -24,6 +24,16 @@ export async function getProgression(studentId: string): Promise<{ state: Progre
 }
 
 /**
+ * Whether the server has this student's orientation marked finished. Every
+ * step being ticked is not proof: that write is separate and can fail. Reads
+ * only, so a GET can use it (`getProgression` creates a missing row).
+ */
+export async function isOrientationFinished(studentId: string): Promise<boolean> {
+  const saved = await prisma.progression.findUnique({ where: { studentId }, select: { state: true } });
+  return saved ? parseState(saved.state).orientationComplete : false;
+}
+
+/**
  * Apply a mutation to progression state with optimistic locking.
  *
  * The `mutate` callback receives the current state and can modify it in place.

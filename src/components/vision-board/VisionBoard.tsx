@@ -64,6 +64,8 @@ export default function VisionBoard() {
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [unsavedPinIds, setUnsavedPinIds] = useState<string[]>([]);
   const saveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // The newest layout of each pin that the server has not confirmed. A refetch must not undo these.
+  const unsavedLayoutsRef = useRef<Map<string, PinLayout>>(new Map());
   // Pins hidden while their delete waits out the undo window. A refetch in that window must not bring them back.
   const pendingRemovalsRef = useRef<Set<string>>(new Set());
 
@@ -72,7 +74,11 @@ export default function VisionBoard() {
       const res = await fetch("/api/vision-board");
       if (res.ok) {
         const data: { items?: VisionBoardItemData[] } = await res.json();
-        setItems((data.items ?? []).filter((entry) => !pendingRemovalsRef.current.has(entry.id)));
+        setItems(
+          (data.items ?? [])
+            .filter((entry) => !pendingRemovalsRef.current.has(entry.id))
+            .map((entry) => ({ ...entry, ...unsavedLayoutsRef.current.get(entry.id) })),
+        );
         setError(null);
       } else {
         // Without this the page shows an empty board, as if the student's pins were gone.
@@ -102,6 +108,8 @@ export default function VisionBoard() {
   }, []);
 
   const scheduleLayoutSave = useCallback((id: string, layout: PinLayout) => {
+    const unsaved = unsavedLayoutsRef.current;
+    unsaved.set(id, layout);
     const existingTimer = saveTimersRef.current.get(id);
     if (existingTimer) clearTimeout(existingTimer);
 
@@ -109,9 +117,13 @@ export default function VisionBoard() {
       saveTimersRef.current.delete(id);
       try {
         await savePinLayout(id, layout);
+        // A newer change to this pin has its own save, which decides.
+        if (unsaved.get(id) !== layout) return;
+        unsaved.delete(id);
         setUnsavedPinIds((prev) => prev.filter((entry) => entry !== id));
       } catch (err) {
         console.error("Save pin layout failed:", err instanceof Error ? err.message : "Unknown error");
+        if (unsaved.get(id) !== layout) return;
         setUnsavedPinIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
       }
     }, 350);
@@ -188,7 +200,7 @@ export default function VisionBoard() {
   function saveAgain() {
     // Cleared first, so a second failure is a new alert and screen readers announce it.
     setUnsavedPinIds([]);
-    for (const pin of unsavedPins) scheduleLayoutSave(pin.id, pin);
+    for (const pin of unsavedPins) scheduleLayoutSave(pin.id, unsavedLayoutsRef.current.get(pin.id) ?? pin);
   }
 
   if (loading) return <p className="text-sm text-[var(--ink-muted)]">Loading your vision board...</p>;

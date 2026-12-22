@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 /** The board loads two pins; every save gets the answer `saves` returns at that moment. */
-async function openBoard(saves: () => Answer): Promise<SentRequest[]> {
+async function openBoard(saves: () => Answer | Promise<Answer>): Promise<SentRequest[]> {
   const stub = stubServer(({ method }) =>
     method === "GET" ? { status: 200, body: { items: [pin("a", 50, 1), pin("b", 30, 4)] } } : saves(),
   );
@@ -66,7 +66,7 @@ async function openBoard(saves: () => Answer): Promise<SentRequest[]> {
   return stub.sent;
 }
 
-async function change(prop: "onMove" | "onResize", ...args: unknown[]): Promise<void> {
+async function change(prop: "onMove" | "onResize" | "onItemAdded", ...args: unknown[]): Promise<void> {
   await fire(elementsIn(table.render(VisionBoard)).find((el) => prop in el.props), prop, ...args);
 }
 
@@ -134,4 +134,37 @@ describe("VisionBoard failures", () => {
       assert.deepEqual(alertsIn(table.html(VisionBoard)), []);
     });
   }
+
+  it("a new pin does not undo a move that failed to save", async () => {
+    let next: Answer = SERVER_ERROR;
+    const sent = await openBoard(() => next);
+    await change("onMove", "a", 12, 34);
+    await waitForSave();
+
+    await change("onItemAdded");
+    assert.match(alertsIn(table.html(VisionBoard)).join(), NOT_SAVED);
+
+    next = { status: 200 };
+    await fire(buttonIn(table.render(VisionBoard), "Save again"), "onClick");
+    await waitForSave();
+
+    const layout = { id: "a", posX: 12, posY: 34, width: 20, zIndex: 5 };
+    assert.deepEqual(saved(sent), [layout, layout]);
+    assert.deepEqual(alertsIn(table.html(VisionBoard)), []);
+  });
+
+  it("an old save that fails after a newer one worked is not reported", async () => {
+    const answers: Array<(answer: Answer) => void> = [];
+    await openBoard(() => new Promise<Answer>((resolve) => { answers.push(resolve); }));
+    await change("onMove", "a", 12, 34);
+    await waitForSave();
+    await change("onMove", "a", 60, 34);
+    await waitForSave();
+
+    answers[1]({ status: 200 });
+    await settle();
+    answers[0](SERVER_ERROR);
+    await settle();
+    assert.deepEqual(alertsIn(table.html(VisionBoard)), []);
+  });
 });

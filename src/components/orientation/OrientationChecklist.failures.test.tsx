@@ -64,11 +64,18 @@ function serve(server: (request: SentRequest) => Answer | Promise<Answer>): Sent
 
 const checklist = () => OrientationChecklist({ targetStudentId: "student-1" });
 
-/** Opens the checklist with these steps. `writes` answers every tick and the finish call. */
-async function open(steps: Step[], writes: (request: SentRequest) => Answer | Promise<Answer>): Promise<SentRequest[]> {
+/**
+ * Opens the checklist with these steps. `writes` answers every tick and the
+ * finish call. `finished` is whether the server has orientation marked finished.
+ */
+async function open(
+  steps: Step[],
+  writes: (request: SentRequest) => Answer | Promise<Answer>,
+  finished = false,
+): Promise<SentRequest[]> {
   const sent = serve((request) => {
     if (request.method !== "GET") return writes(request);
-    return { status: 200, body: { items: steps.map(item), submissions: [] } };
+    return { status: 200, body: { items: steps.map(item), orientationComplete: finished, submissions: [] } };
   });
   await table.mount(checklist);
   return sent;
@@ -83,6 +90,7 @@ function finishCalls(sent: SentRequest[]): number {
 }
 
 const LAST_STEP_OPEN: Step[] = [{ id: "1", completed: true }, { id: "2", completed: false }];
+const ALL_TICKED: Step[] = [{ id: "1", completed: true }, { id: "2", completed: true }];
 
 describe("OrientationChecklist failures", () => {
   it("a refused tick names the step and unticks the box", async () => {
@@ -147,5 +155,58 @@ describe("OrientationChecklist failures", () => {
     await settle();
     assert.equal(finishCalls(sent), 1);
     assert.deepEqual(alertsIn(table.html(checklist)), []);
+  });
+
+  it("a list that opens fully ticked but not marked finished says so, and can finish it", async () => {
+    const sent = await open(ALL_TICKED, () => ({ status: 200 }));
+    assert.ok(!table.html(checklist).includes(DONE));
+    assert.equal(finishCalls(sent), 0, "opening the page writes nothing");
+
+    await fire(buttonIn(table.render(checklist), "Mark it finished"), "onClick");
+    assert.equal(finishCalls(sent), 1);
+    assert.ok(table.html(checklist).includes(DONE));
+  });
+
+  it("a list the server has marked finished says so, with nothing to press", async () => {
+    await open(ALL_TICKED, () => ({ status: 200 }), true);
+    const html = table.html(checklist);
+
+    assert.ok(html.includes(DONE));
+    assert.ok(!html.includes("Mark it finished"));
+  });
+
+  it("does not say orientation is complete while the last save is still on its way", async () => {
+    let release = () => {};
+    await open(LAST_STEP_OPEN, ({ url }) =>
+      url === FINISH_URL ? new Promise((resolve) => { release = () => resolve({ status: 200 }); }) : { status: 200 },
+    );
+    void fire(boxes()[1], "onChange");
+    await settle();
+    const waiting = table.html(checklist);
+    assert.ok(!waiting.includes(DONE));
+    assert.ok(!waiting.includes("Mark it finished"));
+
+    release();
+    await settle();
+    assert.ok(table.html(checklist).includes(DONE));
+  });
+
+  it("the last tick still finishes orientation when an untick made after it is refused", async () => {
+    let refuseUntick = () => {};
+    const sent = await open(LAST_STEP_OPEN, ({ url, body }) => {
+      const untick = url !== FINISH_URL && JSON.stringify(body).includes('"completed":false');
+      return untick ? new Promise((resolve) => { refuseUntick = () => resolve(SERVER_ERROR); }) : { status: 200 };
+    });
+    void fire(boxes()[1], "onChange");
+    void fire(boxes()[0], "onChange");
+    await settle();
+    assert.equal(finishCalls(sent), 0);
+
+    refuseUntick();
+    await settle();
+    assert.equal(finishCalls(sent), 1);
+    const html = table.html(checklist);
+    assert.match(alertsIn(html).join(), /^"Step 1" was not unchecked\./);
+    assert.ok(html.includes(DONE));
   });
 });

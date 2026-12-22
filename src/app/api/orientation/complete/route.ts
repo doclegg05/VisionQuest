@@ -76,7 +76,9 @@ export const POST = withAuth(async (session, req: Request) => {
     mutate: (state) => {
       if (!state.orientationComplete) recordOrientationComplete(state);
     },
-    rethrowOnFailure: false,
+    // Answering ok here would tell the instructor orientation is finished while
+    // the student stays locked out. A repeat of a finished one is not a failure.
+    rethrowOnFailure: true,
   });
 
   // Bust cached reads that depend on orientation state so the UI reflects

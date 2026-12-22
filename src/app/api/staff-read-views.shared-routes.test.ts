@@ -54,6 +54,7 @@ const fakePrisma = {
   },
   formSubmission: { findMany: async (args: any) => (dataQueries.push(args), []) },
   orientationItem: { findMany: async (args: any) => (dataQueries.push(args), []) },
+  progression: { findUnique: async (args: any) => (dataQueries.push(args), null) },
   sageInsight: { findMany: async () => [] },
   goal: {
     findFirst: async () => ({ id: GOAL_ID, studentId: STUDENT.id, level: "monthly", content: "GED", status: "active", parentId: null, createdAt: now }),

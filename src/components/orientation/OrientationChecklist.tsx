@@ -5,7 +5,7 @@ import OrientationFormDetail from "./OrientationFormDetail";
 import BirthdatePromptModal from "./BirthdatePromptModal";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { ActionNotice } from "@/components/teacher/student-detail/ActionNotice";
-import { sendStudentAction } from "@/lib/teacher/student-action";
+import { sendStudentAction, type StudentActionRequest, type StudentActionResult } from "@/lib/teacher/student-action";
 import { getOrientationStepDetail } from "@/lib/orientation-step-resources";
 
 interface OrientationItem {
@@ -29,12 +29,18 @@ interface OrientationChecklistProps {
   emptyStateHint?: string;
 }
 
-async function fetchOrientationItems(targetStudentId?: string): Promise<OrientationItem[]> {
+interface SavedChecklist {
+  items: OrientationItem[];
+  /** The server has orientation marked finished. Every step being ticked does not prove it. */
+  finished: boolean;
+}
+
+async function fetchChecklist(targetStudentId?: string): Promise<SavedChecklist> {
   const params = targetStudentId ? `?studentId=${encodeURIComponent(targetStudentId)}` : "";
   const res = await fetch(`/api/orientation${params}`);
   if (!res.ok) throw new Error("Failed to load orientation items");
   const data = await res.json();
-  return data.items || [];
+  return { items: data.items || [], finished: data.orientationComplete === true };
 }
 
 async function fetchOrientationFormStatuses(targetStudentId?: string): Promise<Record<string, string>> {
@@ -84,19 +90,27 @@ export default function OrientationChecklist({
   const [items, setItems] = useState<OrientationItem[]>([]);
   // The newest list, for a handler that is still waiting on the server after another tick.
   const itemsRef = useRef<OrientationItem[]>([]);
-  const savesInFlightRef = useRef(0);
+  const ticksInFlightRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [formStatuses, setFormStatuses] = useState<Record<string, string>>({});
   const [showBirthdatePrompt, setShowBirthdatePrompt] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  /** Every step is ticked, but the server did not mark orientation finished. */
-  const [finishFailed, setFinishFailed] = useState(false);
+  const [finished, setFinished] = useState(false);
+  // The newest value of `finished`, for the same reason as itemsRef.
+  const finishedRef = useRef(false);
+  /** Writes with no answer yet. Until they land, the page does not say whether orientation is finished. */
+  const [writesInFlight, setWritesInFlight] = useState(0);
 
   const replaceItems = useCallback((next: OrientationItem[]) => {
     itemsRef.current = next;
     setItems(next);
+  }, []);
+
+  const markFinished = useCallback((next: boolean) => {
+    finishedRef.current = next;
+    setFinished(next);
   }, []);
 
   // Only the student themselves should ever see the birthdate prompt — when
@@ -127,8 +141,9 @@ export default function OrientationChecklist({
 
   const fetchItems = useCallback(async () => {
     try {
-      const items = await fetchOrientationItems(targetStudentId);
-      replaceItems(items);
+      const saved = await fetchChecklist(targetStudentId);
+      replaceItems(saved.items);
+      markFinished(saved.finished);
       setError(null);
     } catch (err) {
       console.error("Failed to load orientation items:", err instanceof Error ? err.message : "Unknown error");
@@ -136,15 +151,16 @@ export default function OrientationChecklist({
     } finally {
       setLoading(false);
     }
-  }, [targetStudentId, replaceItems]);
+  }, [targetStudentId, replaceItems, markFinished]);
 
   useEffect(() => {
     let cancelled = false;
 
-    fetchOrientationItems(targetStudentId)
-      .then((items) => {
+    fetchChecklist(targetStudentId)
+      .then((saved) => {
         if (cancelled) return;
-        replaceItems(items);
+        replaceItems(saved.items);
+        markFinished(saved.finished);
         setError(null);
       })
       .catch((err) => {
@@ -165,7 +181,7 @@ export default function OrientationChecklist({
     return () => {
       cancelled = true;
     };
-  }, [targetStudentId, replaceItems]);
+  }, [targetStudentId, replaceItems, markFinished]);
 
   function patchItem(itemId: string, change: Partial<OrientationItem>) {
     replaceItems(itemsRef.current.map((item) => (item.id === itemId ? { ...item, ...change } : item)));
@@ -176,21 +192,27 @@ export default function OrientationChecklist({
     setFailure((showing) => (showing?.itemId === itemId ? null : showing));
   }
 
+  async function send(request: StudentActionRequest): Promise<StudentActionResult> {
+    setWritesInFlight((count) => count + 1);
+    const result = await sendStudentAction(request);
+    setWritesInFlight((count) => count - 1);
+    return result;
+  }
+
   /** Every step is ticked. Tells the server, which awards the milestone, and says so if it did not. */
   async function finishOrientation() {
-    setFinishFailed(false);
     clearFailure(null);
-    const result = await sendStudentAction({
+    const result = await send({
       url: "/api/orientation/complete",
       method: "POST",
       body: { studentId: targetStudentId },
       failed: "Every step is checked, but orientation was not marked finished.",
     });
     if (!result.ok) {
-      setFinishFailed(true);
       setFailure({ itemId: null, text: result.message });
       return;
     }
+    markFinished(true);
     if (!targetStudentId) {
       setTimeout(() => checkProgression(), 500);
     }
@@ -207,37 +229,34 @@ export default function OrientationChecklist({
     clearFailure(itemId);
     patchItem(itemId, { completed, completedAt: completed ? new Date().toISOString() : null });
 
-    savesInFlightRef.current += 1;
-    const result = await sendStudentAction({
+    ticksInFlightRef.current += 1;
+    const result = await send({
       url: "/api/orientation",
       method: "POST",
       body: { itemId, completed, studentId: targetStudentId },
       failed: completed ? `"${before.label}" was not checked off.` : `"${before.label}" was not unchecked.`,
     });
-    savesInFlightRef.current -= 1;
+    ticksInFlightRef.current -= 1;
 
     if (!result.ok) {
       // The box goes back to what the server still has.
       patchItem(itemId, { completed: before.completed, completedAt: before.completedAt });
       setFailure({ itemId, text: result.message });
-      return;
-    }
-    if (isPendingVerification(result.payload)) {
+    } else if (isPendingVerification(result.payload)) {
       // Honor-system step (P1-1): the claim was filed, not completed —
-      // show the waiting state and never fire the completion call.
+      // show the waiting state. The open step keeps the completion call back.
       patchItem(itemId, { completed: false, completedAt: null, verificationStatus: "pending" });
-      return;
-    }
-    if (!completed) {
+    } else if (!completed) {
       // Un-marking also withdraws any pending/declined verification state.
       patchItem(itemId, { verificationStatus: null });
-      setFinishFailed(false);
       clearFailure(null);
-      return;
     }
-    // While another tick is still saving, the server would refuse. That tick finishes instead.
-    const allSaved = savesInFlightRef.current === 0;
-    if (allSaved && itemsRef.current.every((item) => item.completed)) await finishOrientation();
+
+    // While another tick is still saving, the server would refuse. The last one
+    // to land finishes, whatever its own answer was: a refused untick leaves
+    // every step ticked too.
+    const allSaved = ticksInFlightRef.current === 0 && itemsRef.current.every((item) => item.completed);
+    if (allSaved && !finishedRef.current) await finishOrientation();
   }
 
   if (loading) {
@@ -423,7 +442,11 @@ export default function OrientationChecklist({
         );
       })}
 
-      {done === total && finishFailed && (
+      {done === total && !finished && writesInFlight > 0 && (
+        <p role="status" className="p-4 text-center text-sm text-[var(--ink-muted)]">Saving...</p>
+      )}
+
+      {done === total && !finished && writesInFlight === 0 && (
         <div className="rounded-xl border border-danger bg-danger-soft p-4 text-center">
           <p className="text-sm font-medium text-danger">Every step is checked, but orientation is not marked finished yet.</p>
           <button type="button" onClick={finishOrientation} className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-info px-4 py-2 text-sm text-on-info hover:bg-brand-dark">
@@ -432,7 +455,7 @@ export default function OrientationChecklist({
         </div>
       )}
 
-      {done === total && total > 0 && !finishFailed && (
+      {done === total && finished && (
         <div className="bg-success-soft border border-success rounded-xl p-4 text-center">
           <p className="text-lg mb-1">🎉</p>
           <p className="text-sm font-medium text-success">Orientation complete!</p>
