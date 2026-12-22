@@ -39,6 +39,8 @@ Staff screens send writes through `sendStudentAction` and show `ActionNotice`, b
 
 The job list fault was already on `main`. CI found it: `e2e/jobs-journey.spec.ts` failed on some runs of #349 and #352 when a reload ended between picking "Applied" and pressing Update.
 
+Branch `fix/job-status-button`, on top of #352, fixes a sixth fault found there: on a tracked job, pressing the button that shows the status ("Applied") saved the job as "Saved". It now goes to the status menu and saves nothing.
+
 `LoadFailed` (`src/components/ui/LoadFailed.tsx`) is the shared message with its Try Again button. Use it for the next screen that loads something.
 
 ## What was checked
@@ -56,6 +58,6 @@ The job list fault was already on `main`. CI found it: `e2e/jobs-journey.spec.ts
 
 ## Seen on the way, not changed
 
-- Six small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the hidden failures".
+- Five small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the hidden failures".
 - Cron Health (issue #321) failed again on 2026-12-22 at 14:37 UTC.
 - #342 also edits `.claude/MEMORY.md` and may conflict with #349.

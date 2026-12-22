@@ -118,7 +118,6 @@ The backlog: work that is known and not done, apart from the dated plans, which 
   - `SpokesManager`: leaving "Sort order (optional)" blank while editing an item saves order 0, so the item jumps to the top.
   - An edit of a Program Setup id that no longer exists answers 500, not 404 (orientation, SPOKES and certification routes). Deletes answer 404.
   - `updateProgression` (`src/lib/progression/service.ts`) gives up after three version conflicts, logs an error and returns, so its caller goes on as if the change had been saved.
-  - `JobCard`: pressing the status button on a tracked job (it reads "Applied", "Interviewing" and so on) sends `saved`, so the job drops back to Saved.
   - `JobList`: any reload closes "Show more jobs", so a card past the first 20 leaves the screen with whatever the student had not saved on it.
   - `SageMiniChat`: the small chat loads the last chat once per page, so a chat started elsewhere does not show when the student opens it again.
 - [ ] **SPOKES design rollout**: plan `docs/superpowers/plans/2026-10-15-spokes-design-system.md`; its branch `design/spokes-design-system` is in `main` and was deleted 2026-12-08. Plan approved; execution is subagent-driven (superpowers:subagent-driven-development), started 2026-10-15 after #223 merged (`b43226b1`). Three flaws to fix in the SPOKES artifact itself: gold focus ring (2.04:1 on white), white text on the green download button (2.66:1), and the off-palette `#0a9bb8` in `--duotone-teal`.
