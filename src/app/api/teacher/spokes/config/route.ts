@@ -10,6 +10,12 @@ const NOT_AN_ORDER = "Sort order must be a whole number.";
 
 const templateEntity = z.enum(["checklist", "module"], "entity must be checklist or module.");
 const templateId = z.string("id is required.").min(1, "id is required.");
+// An empty box means "no choice": a new item goes last, an old one keeps its
+// place. Number("") is 0, the top of the list.
+const templateSortOrder = z.preprocess(
+  (value) => (value === null || (typeof value === "string" && !value.trim()) ? undefined : value),
+  z.coerce.number(NOT_AN_ORDER).int(NOT_AN_ORDER).optional(),
+);
 
 const templateCreateSchema = z.object({
   entity: templateEntity,
@@ -18,6 +24,7 @@ const templateCreateSchema = z.object({
   category: z.string().trim().optional(),
   required: z.boolean().default(true),
   active: z.boolean().default(true),
+  sortOrder: templateSortOrder,
 });
 
 const templateDeleteSchema = z.object({ entity: templateEntity, id: templateId });
@@ -30,11 +37,7 @@ const templateUpdateSchema = z.object({
   category: z.string().trim().optional(),
   required: z.boolean().optional(),
   active: z.boolean().optional(),
-  // An empty box means "keep its place". Number("") is 0, the top of the list.
-  sortOrder: z.preprocess(
-    (value) => (value === null || (typeof value === "string" && !value.trim()) ? undefined : value),
-    z.coerce.number(NOT_AN_ORDER).int(NOT_AN_ORDER).optional(),
-  ),
+  sortOrder: templateSortOrder,
 });
 
 export const GET = withTeacherAuth(async (_session) => {
@@ -69,7 +72,7 @@ export const POST = withAdminAuth(async (session, req: Request) => {
     });
 
     const template = await prisma.spokesChecklistTemplate.create({
-      data: { ...data, category, sortOrder: (maxOrder._max.sortOrder ?? -1) + 1 },
+      data: { ...data, category, sortOrder: body.sortOrder ?? (maxOrder._max.sortOrder ?? -1) + 1 },
     });
 
     await logAuditEvent({
@@ -90,7 +93,7 @@ export const POST = withAdminAuth(async (session, req: Request) => {
   });
 
   const template = await prisma.spokesModuleTemplate.create({
-    data: { ...data, sortOrder: (maxOrder._max.sortOrder ?? -1) + 1 },
+    data: { ...data, sortOrder: body.sortOrder ?? (maxOrder._max.sortOrder ?? -1) + 1 },
   });
 
   await logAuditEvent({

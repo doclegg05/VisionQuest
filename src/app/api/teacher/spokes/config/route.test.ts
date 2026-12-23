@@ -91,6 +91,22 @@ describe("/api/teacher/spokes/config writes", () => {
       assert.equal(logAuditEvent.mock.callCount(), 1);
     });
 
+    it(`a new ${entity} goes where the sort order says`, async () => {
+      for (const [typed, saved] of [["4", 4], ["0", 0], [7, 7]] as const) {
+        assert.equal((await send("POST", { entity, label: "New", sortOrder: typed })).status, 200);
+        assert.equal(created.sortOrder, saved);
+      }
+    });
+
+    it(`a new ${entity} refuses a sort order that is not a whole number`, async () => {
+      for (const typed of ["first", "1.5"]) {
+        const res = await send("POST", { entity, label: "New", sortOrder: typed });
+        assert.equal(res.status, 400);
+        assert.equal((await res.json()).error, "Sort order must be a whole number.");
+      }
+      assert.deepEqual(writes, []);
+    });
+
     it(`a new ${entity} is required and active unless the form says otherwise`, async () => {
       assert.equal((await send("POST", { entity, label: "New" })).status, 200);
       assert.equal(created.required, true);
