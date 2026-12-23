@@ -27,13 +27,10 @@ export const POST = withAuth(async (session) => {
     );
   }
 
-  const now = new Date();
-  await prisma.orientationProgress.upsert({
-    where: { studentId_itemId: { studentId: session.id, itemId: item.id } },
-    update: { completed: true, completedAt: now, verificationStatus: null, verifiedBy: null, verifiedAt: null },
-    create: { studentId: session.id, itemId: item.id, completed: true, completedAt: now },
-  });
-
+  // The XP goes first. The player does not send a finished video again, so a
+  // step saved without its XP would lose the XP for good. If the award fails,
+  // the step stays open and the student can try again. Awarding twice adds
+  // nothing.
   const awarded = await awardEvent({
     studentId: session.id,
     eventType: "orientation_welcome_video",
@@ -41,7 +38,14 @@ export const POST = withAuth(async (session) => {
     sourceId: WELCOME_VIDEO_ORIENTATION_ITEM_ID,
     xp: WELCOME_VIDEO_XP,
     mutate: recordOrientationWelcomeVideo,
-    rethrowOnFailure: false,
+    rethrowOnFailure: true,
+  });
+
+  const now = new Date();
+  await prisma.orientationProgress.upsert({
+    where: { studentId_itemId: { studentId: session.id, itemId: item.id } },
+    update: { completed: true, completedAt: now, verificationStatus: null, verifiedBy: null, verifiedAt: null },
+    create: { studentId: session.id, itemId: item.id, completed: true, completedAt: now },
   });
 
   deferPerStudent(session.id, { surface: "orientation/welcome-video", effect: "syncStudentAlerts" }, () =>

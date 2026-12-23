@@ -6,7 +6,7 @@ Branch `fix/five-small-faults`, on top of `fix/job-status-button` (#353). It hol
 
 - **Sort order**: leaving it blank while editing a SPOKES item keeps the item's place. Text such as "abc" answers 400.
 - **Missing ids**: editing an orientation step, SPOKES item or certification requirement that is gone answers 404, through `nullWhenGone` in `src/lib/program-setup.ts`.
-- **Lost progress**: `updateProgression` throws after three lost races. `awardEvent` then removes the event so it can be awarded again, and follows `rethrowOnFailure` for that step as well. Finishing a main (BHAG) goal awards its XP before the goal is marked complete, so a failure leaves the goal open to try again.
+- **Lost progress**: `updateProgression` throws after three lost races. `awardEvent` then removes the event so it can be awarded again, and follows `rethrowOnFailure` for that step as well. Finishing a main (BHAG) goal awards its XP before the goal is marked complete, so a failure leaves the goal open to try again. The welcome video step works the same way: XP first, then the step.
 - **Job list**: "Show more jobs" stays open through a reload.
 - **Small chat**: it loads the latest chat each time it opens. It leaves the screen alone while a reply is coming, after a reply failed, and when nothing is new.
 
