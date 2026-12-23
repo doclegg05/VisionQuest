@@ -26,4 +26,4 @@ Branch `fix/four-small-faults`, on top of `fix/five-small-faults` (#355). The fi
 
 ## Seen on the way, not changed
 
-Two small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the four of 2026-12-23".
+Two small faults, fixed the same day in `.claude/handoffs/2026-12-23-two-small-faults.md`.

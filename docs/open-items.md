@@ -114,9 +114,10 @@ The backlog: work that is known and not done, apart from the dated plans, which 
 ## Design, accessibility and student screens
 
 - [ ] **Fill tokens used as text in teacher components fail in dark (found 2026-10-19 on PR #267, which fixed the stale-queue warning's `--error` text, G249-1).** The "Needs attention" eyebrow (`InterventionQueuePanel.tsx`, `text-[var(--accent-strong)]`) measures 1.97:1 on the dark card; `class-overview/UpcomingAppointments.tsx` (`text-[var(--accent-secondary)]`) measures 2.26:1 there and 4.31:1 on its muted pill in light. SPOKES Task 15's sweep rewrites both. `src/app/globals.error-text.test.ts` guards `--error` only; the class map's token-text rule could become lint after Task 15.
-- [ ] **Small faults seen while fixing the four of 2026-12-23, none fixed**:
-  - `SageMiniChat`: students and teachers can attach a file in the small chat, but it sends only the text, so Sage never gets the file. The full chat (`ChatWindow`) sends both.
-  - `src/lib/sage/memory/operation-memory.ts` logs `sourceId` in two places, and for a discovery override that value contains the student id. `.claude/rules/security.md` forbids it.
+- [ ] **Small faults seen while fixing the two of 2026-12-23, none fixed**:
+  - `storageKey` is logged in four places, and it starts with the student id (`<studentId>/<uuid>`, or `archives/<studentId>/...`): `src/lib/student-archive.ts` (twice), `src/app/api/files/route.ts` and `src/app/api/applications/route.ts`. `.claude/rules/security.md` forbids it. A sweep of every log call in `src` found no other value built from a student id.
+  - `ChatWindow`: "Try again" on a failed message sends the words without the attached files, so Sage answers as if there were none.
+  - `ChatInput`: after a person removes an attached file, the box still says it is attached.
 - [ ] **SPOKES design rollout**: plan `docs/superpowers/plans/2026-10-15-spokes-design-system.md`; its branch `design/spokes-design-system` is in `main` and was deleted 2026-12-08. Plan approved; execution is subagent-driven (superpowers:subagent-driven-development), started 2026-10-15 after #223 merged (`b43226b1`). Three flaws to fix in the SPOKES artifact itself: gold focus ring (2.04:1 on white), white text on the green download button (2.66:1), and the off-palette `#0a9bb8` in `--duotone-teal`.
 - [ ] **HIG follow-ups found in Phase 2, not done**:
   - Raw palette colors in student and shared files: SettingsView, StaffMfaPanel, DocumentCard, CoursesHub, OrientationChecklist, DashboardClient, FormUploadButton, FileManager, DocumentBrowser, OrientationFormDetail, AuthPageClient. Convert them and add each to ESLint's cleaned-student-files block.
