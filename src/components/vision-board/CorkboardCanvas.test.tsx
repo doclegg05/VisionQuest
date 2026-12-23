@@ -50,3 +50,22 @@ describe("CorkboardCanvas phone remove button", () => {
     assert.doesNotMatch(button, /✕/);
   });
 });
+
+/**
+ * A pin moves up a layer each time it is moved or resized, and that number is
+ * saved, so it can pass the z-50 of the Add Note and Link Goal forms that open
+ * over the board. The canvas keeps its pins' layers to itself.
+ */
+describe("CorkboardCanvas pin layers", () => {
+  const html = renderToString(
+    <CorkboardCanvas items={[{ ...note, zIndex: 400 }]} onMove={() => {}} onResize={() => {}} onDelete={() => {}} />,
+  );
+
+  it("holds a high pin inside the canvas, under anything that opens over the board", () => {
+    const pinAt = html.indexOf("z-index:400");
+    assert.ok(pinAt > 0, "expected the pin to be drawn at its saved layer");
+    const canvas = html.slice(0, pinAt).match(/<div class="relative [^"]*min-w-\[68rem\][^"]*"/)?.[0];
+    assert.ok(canvas, "expected the canvas around the pin");
+    assert.match(canvas, /\sisolate\s/);
+  });
+});

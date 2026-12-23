@@ -23,6 +23,7 @@
  */
 
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import {
   looksLikeInstructionToSage,
@@ -99,12 +100,18 @@ async function recordOperationMemory({
   category,
   sourceId,
 }: RecordOperationMemoryParams): Promise<OperationMemoryResult> {
+  // For the log lines below. Never log `sourceId` whole: a discovery override
+  // builds it from the student id. The part before the colon names the event.
+  const operation = sourceId.split(":")[0];
   try {
     // The quoted fragment is student- or Sage-authored text. It cannot reach
     // the prompt as an instruction (retrieve.ts frames memory as data), but a
     // template is not a licence to skip the write gate.
     if (looksLikeInstructionToSage(content)) {
-      logger.info("sage.operation_memory.rejected_instruction", { sourceId });
+      logger.info("sage.operation_memory.rejected_instruction", {
+        operation,
+        student: studentLogKey(studentId),
+      });
       return "skipped";
     }
 
@@ -127,7 +134,8 @@ async function recordOperationMemory({
     return stored > 0 ? "stored" : "duplicate";
   } catch (error) {
     logger.error("Operation memory write failed (non-fatal)", {
-      sourceId,
+      operation,
+      student: studentLogKey(studentId),
       error: errorForLog(error),
     });
     return "skipped";

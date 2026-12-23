@@ -56,6 +56,14 @@ const restrictedSyntaxEverywhere = [
     message:
       "No student identifier in server logs, even under a different key. Use studentLogKey(studentId) from @/lib/log-keys.",
   },
+  // Every storage key starts with the student's id (generateStorageKey), and an
+  // archive's holds it too.
+  {
+    selector:
+      "CallExpression[callee.object.name='logger'] Property:matches([key.name='storageKey'], [value.name='storageKey'], [value.property.name='storageKey'])",
+    message:
+      "No storage key in server logs: it holds the student's id. Log the file's own id, or path.basename(storageKey) when no row is left to look up.",
+  },
   // An Error message or an `error:` field interpolating a student id reaches
   // BackgroundJob.error and the job runner's log line, outside the logger
   // selectors above (review F59, 2026-09-01). Both the bare identifier and

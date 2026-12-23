@@ -1,20 +1,34 @@
 import assert from "node:assert/strict";
-import { before, describe, it, mock } from "node:test";
+import { before, beforeEach, describe, it, mock } from "node:test";
 import { mockStudentSession } from "@/lib/test-helpers";
 
 const student = mockStudentSession();
 const mockSyncStudentAlerts = mock.fn<(studentId: string) => Promise<void>>();
+/** The writes that were saved, in order. */
+let saved: string[] = [];
+let awardFails = false;
+
+// Fails the way the real awardEvent does.
+async function awardEvent({ rethrowOnFailure }: { rethrowOnFailure: boolean }): Promise<boolean> {
+  if (awardFails) {
+    if (rethrowOnFailure) throw new Error("Progression was not saved");
+    return false;
+  }
+  if (saved.includes("xp")) return false;
+  saved.push("xp");
+  return true;
+}
 
 mock.module("@/lib/auth", { namedExports: { getSession: async () => student } });
 mock.module("@/lib/db", {
   namedExports: {
     prisma: {
       orientationItem: { findUnique: async () => ({ id: "welcome-video" }) },
-      orientationProgress: { upsert: async () => ({}) },
+      orientationProgress: { upsert: async () => { saved.push("step"); return {}; } },
     },
   },
 });
-mock.module("@/lib/progression/events", { namedExports: { awardEvent: async () => true } });
+mock.module("@/lib/progression/events", { namedExports: { awardEvent } });
 mock.module("@/lib/advising", { namedExports: { syncStudentAlerts: mockSyncStudentAlerts } });
 
 let route: typeof import("./route");
@@ -46,6 +60,33 @@ async function respondsWithoutWaiting(sync: SyncMock, call: () => Promise<Respon
 }
 
 describe("POST /api/orientation/welcome-video", () => {
+  beforeEach(() => {
+    saved = [];
+    awardFails = false;
+    mockSyncStudentAlerts.mock.resetCalls();
+    mockSyncStudentAlerts.mock.mockImplementation(async () => undefined);
+    mock.method(console, "error", () => {});
+  });
+
+  it("saves the step and its XP", async () => {
+    const res = await route.POST();
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, awarded: true, xp: 25 });
+    assert.deepEqual([...saved].sort(), ["step", "xp"]);
+  });
+
+  // The player does not send a finished video again, so a step saved without
+  // its XP would lose the XP for good.
+  it("answers an error and leaves the step open when the XP is not saved, so a second try awards it", async () => {
+    awardFails = true;
+    assert.equal((await route.POST()).status, 500);
+    assert.deepEqual(saved, []);
+
+    awardFails = false;
+    assert.equal((await (await route.POST()).json()).awarded, true);
+    assert.deepEqual([...saved].sort(), ["step", "xp"]);
+  });
+
   it("answers without waiting for the alert sync, and still starts it for the student", async () => {
     const res = await respondsWithoutWaiting(mockSyncStudentAlerts, () => route.POST());
     assert.equal(res.status, 200);

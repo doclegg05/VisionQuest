@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Briefcase, MapPin, CurrencyDollar, BookmarkSimple, ArrowSquareOut, X, EyeSlash } from "@phosphor-icons/react";
 import type { JobMatchReason, JobWorkMode, SavedJobStatus } from "@/lib/job-board/types";
 import { formatJobWorkMode } from "@/lib/job-board/work-mode";
@@ -12,6 +12,7 @@ import {
 } from "@/lib/job-board/wv-employer";
 import { ReadAloudButton } from "@/components/ui/ReadAloudButton";
 import { describeSaveError, SaveJobError } from "@/lib/job-board/save-error";
+import type { JobDrafts } from "./job-drafts";
 
 export interface JobTrackingUpdate {
   status?: SavedJobStatus;
@@ -38,6 +39,7 @@ interface JobCardProps {
   createdAt?: string | null;
   source?: string | null;
   compact?: boolean;
+  drafts: JobDrafts;
   onSave?: (jobId: string, updates?: JobTrackingUpdate) => void | Promise<void>;
   /** W4: "Not interested". Absent when hiding is off (job_hide_enabled = off). */
   onHide?: (jobId: string) => Promise<void>;
@@ -184,29 +186,19 @@ export function JobCard({
   createdAt,
   source,
   compact = false,
+  drafts,
   onSave,
   onHide,
 }: JobCardProps) {
   const primaryCluster = clusters[0];
   const visibleReasons = matchReasons.slice(0, 3);
   const workForceWv = isWorkForceWvPosting({ company, source });
-  const [draftStatus, setDraftStatus] = useState<SavedJobStatus>(savedStatus ?? "saved");
-  const [draftNotes, setDraftNotes] = useState(savedNotes ?? "");
+  const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(id), () => undefined);
+  const status = draft?.status ?? savedStatus ?? "saved";
+  const notes = draft?.notes ?? savedNotes ?? "";
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const statusMenuRef = useRef<HTMLSelectElement>(null);
-
-  // Adjust-during-render: keep the drafts in sync with the saved* props
-  // without an effect (React's documented pattern for resetting state when
-  // a prop changes on the same render pass).
-  const [prevSavedStatus, setPrevSavedStatus] = useState(savedStatus);
-  const [prevSavedNotes, setPrevSavedNotes] = useState(savedNotes);
-  if (prevSavedStatus !== savedStatus || prevSavedNotes !== savedNotes) {
-    setPrevSavedStatus(savedStatus);
-    setPrevSavedNotes(savedNotes);
-    setDraftStatus(savedStatus ?? "saved");
-    setDraftNotes(savedNotes ?? "");
-  }
 
   async function hideJob() {
     setSaving(true);
@@ -221,6 +213,7 @@ export function JobCard({
     setSaving(true);
     setSaveError(null);
     const message = await runSaveAndDescribeError(onSave, id, update);
+    if (message === null) drafts.saved(id, update);
     setSaveError(message);
     setSaving(false);
   }
@@ -324,20 +317,20 @@ export function JobCard({
             <div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
               <select
                 ref={statusMenuRef}
-                value={draftStatus}
-                onChange={(event) => setDraftStatus(event.target.value as SavedJobStatus)}
+                value={status}
+                onChange={(event) => drafts.edit(id, { status: event.target.value as SavedJobStatus })}
                 aria-label="Application status"
                 className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-xs text-[var(--ink-strong)]"
               >
-                {TRACKING_STATUSES.map((status) => (
-                  <option key={status.value} value={status.value}>
-                    {status.label}
+                {TRACKING_STATUSES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
               <textarea
-                value={draftNotes}
-                onChange={(event) => setDraftNotes(event.target.value)}
+                value={notes}
+                onChange={(event) => drafts.edit(id, { notes: event.target.value })}
                 rows={2}
                 maxLength={10000}
                 aria-label="Application notes"
@@ -346,7 +339,7 @@ export function JobCard({
               />
               <button
                 type="button"
-                onClick={() => void persistTracking({ status: draftStatus, notes: draftNotes })}
+                onClick={() => void persistTracking({ status, notes })}
                 disabled={saving}
                 className="primary-button min-h-11 px-3 py-2 text-xs disabled:opacity-50 sm:self-start"
               >

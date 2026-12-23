@@ -21,6 +21,18 @@ export interface StudentActionRequest {
   failed: string;
   /** Shown when it worked. A function words it from the server's answer. Leave out to show nothing. */
   done?: DoneLine;
+  /**
+   * For a write that was saved while a second part of it failed. Words that
+   * part from the server's answer, or gives null when nothing failed. It is
+   * shown as an error in place of `done`, so it stays until it is dismissed.
+   */
+  partFailed?: (payload: unknown) => string | null;
+  /**
+   * For a write that can be saved although its answer is lost or is a server
+   * failure. It is then the whole message, in place of `failed`, and the page
+   * reloads to show what was saved. A refusal (a 4xx) still uses `failed`.
+   */
+  unconfirmed?: string;
 }
 
 export type DoneLine = string | ((payload: unknown) => string);
@@ -152,8 +164,14 @@ export function endingForStatus(status: number): string {
   return OTHER_ENDING;
 }
 
+/** True when a write that failed may still have been saved: no answer came back, or the server failed part way. */
+function mayHaveSaved(status: number | null): boolean {
+  return status === null || status >= 500;
+}
+
 function failure(request: StudentActionRequest, reason: string, status: number | null): StudentActionResult {
-  return { ok: false, message: `${request.failed} ${reason}`, status };
+  const unsure = mayHaveSaved(status) ? request.unconfirmed : undefined;
+  return { ok: false, message: unsure ?? `${request.failed} ${reason}`, status };
 }
 
 /**
@@ -185,16 +203,32 @@ export async function sendStudentAction(request: StudentActionRequest): Promise<
 }
 
 /** What the page shows and does after one action. Pure, so a broken handler fails a unit test. */
-export function actionOutcome(result: StudentActionResult, done?: DoneLine): ActionOutcome {
+export function actionOutcome(
+  result: StudentActionResult,
+  done?: DoneLine,
+  partFailed?: StudentActionRequest["partFailed"],
+): ActionOutcome {
   if (!result.ok) {
     return { notice: { kind: "error", text: result.message }, resetForm: false, reload: false };
   }
+  const problem = partFailed?.(result.payload);
+  if (problem) return { notice: { kind: "error", text: problem }, resetForm: true, reload: true };
   const text = typeof done === "function" ? done(result.payload) : done;
   return {
     notice: text ? { kind: "success", text } : null,
     resetForm: true,
     reload: true,
   };
+}
+
+/**
+ * Turning an account off also makes a records archive. The server's answer
+ * carries `archiveError`, a sentence for staff, when that archive failed.
+ */
+export function archiveNotMade(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  if (!("archiveError" in payload) || typeof payload.archiveError !== "string") return null;
+  return `The account was turned off, but no records archive was made. ${payload.archiveError}`;
 }
 
 /**
@@ -263,15 +297,19 @@ export function orientationOutcome(
 
 /**
  * Sends one write for the page. A failure is shown and the page is left as it
- * is, because nothing changed. A success reloads the student, then shows the
- * done line. The page's `notify` decides what is shown: see `nextNotice`.
+ * is, because nothing changed. An `unconfirmed` failure also reloads the
+ * student, because something may have. A success reloads, then shows the done
+ * line. The page's `notify` decides what is shown: see `nextNotice`.
  */
 export async function runStudentAction(
   request: StudentActionRequest,
   page: StudentActionPage,
 ): Promise<ActionOutcome> {
   page.notify(null);
-  const outcome = actionOutcome(await sendStudentAction(request), request.done);
+  const result = await sendStudentAction(request);
+  const settled = actionOutcome(result, request.done, request.partFailed);
+  const unsure = !result.ok && request.unconfirmed !== undefined && mayHaveSaved(result.status);
+  const outcome = unsure ? { ...settled, reload: true } : settled;
   if (outcome.reload) await page.reload();
   page.notify(outcome.notice);
   return outcome;

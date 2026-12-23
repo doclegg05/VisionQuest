@@ -3,6 +3,7 @@ import { before, beforeEach, describe, it, mock } from "node:test";
 
 import type { SavedJobStatus } from "@/lib/job-board/types";
 import { buttonIn, createHookTable, elementsIn, fire } from "../hook-table.test-support";
+import { createJobDrafts } from "./job-drafts";
 
 /**
  * On a tracked job the Save button shows the status instead: "Applied",
@@ -27,7 +28,7 @@ async function press(text: string, savedStatus: SavedJobStatus | null) {
   const card = () =>
     JobCard({
       id: "job-1", title: "Cashier", company: "Example Store", location: "Charleston, WV", workMode: "onsite", salary: null,
-      matchScore: 0, matchLabel: null, clusters: [], savedStatus, url: "https://example.com/a",
+      matchScore: 0, matchLabel: null, clusters: [], savedStatus, url: "https://example.com/a", drafts: createJobDrafts(),
       onSave: async (_id, update) => { sent.push(update); },
     });
   const tree = table.render(card);

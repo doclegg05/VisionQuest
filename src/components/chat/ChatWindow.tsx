@@ -364,14 +364,14 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, [role, beginGoalsRead]);
 
   /** The screen at the start of a send: the student's bubble, the dots, and the opener. */
-  const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
+  const beginTurnDisplay = useCallback((text: string, attachmentIds: string[] | undefined, isRetry: boolean) => {
     // A Try again from an earlier turn never stays on screen past a new send.
     setFailedTurn(null);
     leaveOpenAttempt();
     sendNext(); // The reader's own send always goes to the end (log-scroll.ts).
     // B2: loading shows at once, before any network call. A Try again
     // answers the message already on screen, so it adds no new bubble.
-    if (!isRetry) setMessages((prev) => [...prev, { id: `temp-${Date.now()}`, role: "user", content: text }]);
+    if (!isRetry) setMessages((prev) => [...prev, { id: `temp-${Date.now()}`, role: "user", content: text, attachmentIds }]);
     setIsLoading(true);
     setSendCount((count) => count + 1);
     setStreamingContent("");
@@ -443,7 +443,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
 
   const handleSend = useCallback(
     async (text: string, attachmentIds?: string[], retry?: { retryOf: string | null }) => {
-      beginTurnDisplay(text, Boolean(retry));
+      beginTurnDisplay(text, attachmentIds, Boolean(retry));
       const noteConversation = makeConversationNoter();
       // Outside the try, so the catch knows what streamed in before a Stop or failure.
       const turn = createTurnRecorder({
@@ -508,7 +508,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       // Before the button goes away, so focus never falls to the page.
       messageBoxRef.current?.focus();
       setMessages(retry.messages);
-      await handleSend(retry.text, undefined, { retryOf: retry.retryOf });
+      await handleSend(retry.text, retry.attachmentIds, { retryOf: retry.retryOf });
     });
 
   useEffect(() => {

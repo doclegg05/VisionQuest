@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { updateProgression } from "./service";
 import type { ProgressionState } from "./engine";
@@ -14,12 +15,13 @@ interface AwardEventParams {
   /** Mutation to apply to the progression state snapshot (same as engine functions). */
   mutate?: (state: ProgressionState) => void;
   /**
-   * What a REAL ledger failure does. `true` rethrows it. `false` logs it and
-   * returns `false`, which then reads the same as "already awarded": right
-   * when the award is a side effect the caller must survive, wrong when the
-   * caller retries, rolls back or reports on failure. Required, so each caller
-   * decides: a hidden default of `false` cost certifications their retry
-   * (PR #346). A duplicate returns `false` either way.
+   * What a REAL failure does, in the ledger or the state snapshot. `true`
+   * rethrows it. `false` logs it and returns `false`, which then reads the
+   * same as "already awarded": right when the award is a side effect the
+   * caller must survive, wrong when the caller retries, rolls back or reports
+   * on failure. Required, so each caller decides: a hidden default of `false`
+   * cost certifications their retry (PR #346). A duplicate returns `false`
+   * either way.
    */
   rethrowOnFailure: boolean;
 }
@@ -30,7 +32,8 @@ interface AwardEventParams {
  * 1. Inserts a ProgressionEvent row unless one with the same key exists
  * 2. If it exists (unique constraint), returns false (no-op). A failure
  *    follows `rethrowOnFailure`
- * 3. If new, updates the Progression state snapshot via updateProgression()
+ * 3. If new, updates the Progression state snapshot via updateProgression().
+ *    A failure removes the event row again, then follows `rethrowOnFailure`
  * 4. Returns true if newly awarded
  *
  * Usage:
@@ -54,6 +57,9 @@ export async function awardEvent({
   mutate,
   rethrowOnFailure,
 }: AwardEventParams): Promise<boolean> {
+  // For the log lines below. Never log `sourceId`: goal awards and finishing
+  // orientation build it from the student id.
+  const about = { eventType, sourceType, student: studentLogKey(studentId) };
   let createdEventId: string;
   try {
     // ON CONFLICT DO NOTHING, not an insert that fails. Most calls are repeats
@@ -77,12 +83,7 @@ export async function awardEvent({
     if (!created) return false;
     createdEventId = created.id;
   } catch (err) {
-    logger.error("Failed to create progression event", {
-      eventType,
-      sourceType,
-      sourceId,
-      error: errorForLog(err),
-    });
+    logger.error("Failed to create progression event", { ...about, error: errorForLog(err) });
     if (rethrowOnFailure) throw err;
     return false;
   }
@@ -103,13 +104,14 @@ export async function awardEvent({
         .delete({ where: { id: createdEventId } })
         .catch((rollbackErr) =>
           logger.error("Failed to roll back progression event after update failure", {
-            eventType,
-            sourceType,
-            sourceId,
+            ...about,
+            eventId: createdEventId,
             error: errorForLog(rollbackErr),
           }),
         );
-      throw err;
+      if (rethrowOnFailure) throw err;
+      logger.error("Failed to update progression for an event", { ...about, error: errorForLog(err) });
+      return false;
     }
   }
 

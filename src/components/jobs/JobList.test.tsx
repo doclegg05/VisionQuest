@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
 import { JobList, firstRevealedIndex, JOB_LIST_PAGE_SIZE, type ListJob } from "./JobList";
+import { createJobDrafts } from "./job-drafts";
 
 function makeJob(n: number): ListJob {
   return {
@@ -25,14 +26,14 @@ function makeJob(n: number): ListJob {
  */
 describe("JobList pagination", () => {
   it("shows an empty state with no Show more button when there are no jobs", () => {
-    const html = renderToString(<JobList jobs={[]} onSave={() => {}} />);
+    const html = renderToString(<JobList jobs={[]} drafts={createJobDrafts()} onSave={() => {}} />);
     assert.ok(html.includes("No jobs available right now."));
     assert.ok(!/Show \d+ more jobs/.test(html));
   });
 
   it("renders every job with no Show more button when 20 or fewer jobs are given", () => {
     const jobs = Array.from({ length: 20 }, (_, i) => makeJob(i));
-    const html = renderToString(<JobList jobs={jobs} onSave={() => {}} />);
+    const html = renderToString(<JobList jobs={jobs} drafts={createJobDrafts()} onSave={() => {}} />);
     for (const job of jobs) {
       assert.ok(html.includes(job.title), `expected ${job.title} in first paint`);
     }
@@ -44,7 +45,7 @@ describe("JobList pagination", () => {
     // renderToString inserts an HTML comment between adjacent text/expression
     // children for hydration ("Show <!-- -->27<!-- --> more jobs") — strip
     // comments before reading the button's rendered text.
-    const html = renderToString(<JobList jobs={jobs} onSave={() => {}} />).replace(/<!--.*?-->/g, "");
+    const html = renderToString(<JobList jobs={jobs} drafts={createJobDrafts()} onSave={() => {}} />).replace(/<!--.*?-->/g, "");
 
     for (let i = 0; i < 20; i++) {
       assert.ok(html.includes(jobs[i].title), `expected ${jobs[i].title} in first paint`);
@@ -58,7 +59,7 @@ describe("JobList pagination", () => {
 
   it("Show more jobs button meets the 44px touch-target floor", () => {
     const jobs = Array.from({ length: 30 }, (_, i) => makeJob(i));
-    const html = renderToString(<JobList jobs={jobs} onSave={() => {}} />).replace(/<!--.*?-->/g, "");
+    const html = renderToString(<JobList jobs={jobs} drafts={createJobDrafts()} onSave={() => {}} />).replace(/<!--.*?-->/g, "");
     const match = html.match(/<button[^>]*>Show 10 more jobs<\/button>/);
     assert.ok(match, "expected a Show N more jobs button");
     assert.ok(match![0].includes("min-h-11"), `Show more button missing min-h-11: ${match![0]}`);
@@ -71,7 +72,7 @@ describe("JobList pagination", () => {
   // repo-wide renderToString-only test-infra limit noted in the report).
   it("always renders a polite live region announcing the visible count, even before Show more is pressed", () => {
     const jobs = Array.from({ length: 47 }, (_, i) => makeJob(i));
-    const html = renderToString(<JobList jobs={jobs} onSave={() => {}} />);
+    const html = renderToString(<JobList jobs={jobs} drafts={createJobDrafts()} onSave={() => {}} />);
     const region = html.match(/<div aria-live="polite"[^>]*>[\s\S]*?<\/div>/);
     assert.ok(region, "expected an aria-live=polite status region");
     assert.ok(region![0].includes("sr-only"), "the live region should be visually hidden, not a visible banner");
@@ -83,7 +84,7 @@ describe("JobList pagination", () => {
   // focus target, exported specifically so this logic is still pinned.
   it("does not mark any card as the focus target when every job already fits on one page", () => {
     const jobs = Array.from({ length: 20 }, (_, i) => makeJob(i));
-    const html = renderToString(<JobList jobs={jobs} onSave={() => {}} />);
+    const html = renderToString(<JobList jobs={jobs} drafts={createJobDrafts()} onSave={() => {}} />);
     assert.ok(!html.includes("data-first-revealed"));
     assert.equal(firstRevealedIndex(20), null);
     assert.equal(firstRevealedIndex(JOB_LIST_PAGE_SIZE), null);

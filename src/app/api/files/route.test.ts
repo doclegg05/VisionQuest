@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
-import { mockStudentSession } from "@/lib/test-helpers";
+import { studentLogKey } from "@/lib/log-keys";
+import { mockRequest, mockStudentSession } from "@/lib/test-helpers";
 
 /**
  * The persisted `filename` must not be a path.
@@ -17,6 +18,10 @@ const student = mockStudentSession();
 const mockFileUploadCreate =
   mock.fn<(args: { data: Record<string, unknown> }) => Promise<Record<string, unknown>>>();
 
+const FILE_ID = "cjld2cjxh0000qzrmn831i7rn";
+const mockFileDelete = mock.fn(async () => ({}));
+const mockError = mock.fn<(message: string, context?: Record<string, unknown>) => void>();
+
 mock.module("@/lib/auth", {
   namedExports: {
     getSession: async () => student,
@@ -29,8 +34,8 @@ mock.module("@/lib/db", {
       fileUpload: {
         create: mockFileUploadCreate,
         findMany: async () => [],
-        findFirst: async () => null,
-        delete: async () => ({}),
+        findFirst: async () => ({ id: FILE_ID, storageKey: `${student.id}/uuid.pdf` }),
+        delete: mockFileDelete,
       },
     },
   },
@@ -40,7 +45,9 @@ mock.module("@/lib/storage", {
   namedExports: {
     generateStorageKey: (studentId: string) => `${studentId}/uuid.pdf`,
     uploadFile: async () => undefined,
-    deleteFile: async () => undefined,
+    deleteFile: async () => {
+      throw new Error("storage is down");
+    },
     validateFile: () => null,
   },
 });
@@ -51,7 +58,7 @@ mock.module("@/lib/logger", {
       debug: () => undefined,
       info: () => undefined,
       warn: () => undefined,
-      error: () => undefined,
+      error: mockError,
     },
   },
 });
@@ -90,5 +97,19 @@ describe("POST /api/files — persisted filename", () => {
       mockFileUploadCreate.mock.calls[0].arguments[0].data.filename,
       "Resume 2026 (final).pdf",
     );
+  });
+});
+
+describe("DELETE /api/files when storage refuses", () => {
+  it("keeps the file's row and logs which file, without the student id", async () => {
+    const res = await route.DELETE(mockRequest("/api/files", { method: "DELETE", body: { id: FILE_ID } }) as never);
+
+    assert.equal(res.status, 500);
+    assert.equal(mockFileDelete.mock.callCount(), 0);
+    assert.equal(mockError.mock.callCount(), 1);
+    const line = mockError.mock.calls[0].arguments;
+    assert.equal(line[1]?.fileId, FILE_ID);
+    assert.equal(line[1]?.student, studentLogKey(student.id));
+    assert.ok(!JSON.stringify(line).includes(student.id), JSON.stringify(line));
   });
 });

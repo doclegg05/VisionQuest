@@ -9,7 +9,7 @@ import { CommandPalette } from "./CommandPalette";
 import { fillMessageBox, textAfterClosingCommands } from "./fill-message-box";
 import { useDemoAccount } from "@/components/demo/DemoAccountContext";
 import { DemoPrivacyNotice } from "@/components/demo/DemoPrivacyNotice";
-import { chatRoleCanAttachFiles, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
+import { MAX_CHAT_ATTACHMENTS, chatRoleCanAttachFiles, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
 
 /**
  * What the chat upload route accepts (`validateFile` in src/lib/storage.ts,
@@ -194,6 +194,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
     setMessage("");
     setAttachments([]);
     setUploadStatus(null);
+    setUploadError(null);
     setPaletteOpen(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -255,8 +256,12 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
 
   const handleFileButton = useCallback(() => {
     if (disabled || uploading) return;
+    if (attachments.length >= MAX_CHAT_ATTACHMENTS) {
+      setUploadError(`You can send ${MAX_CHAT_ATTACHMENTS} files in one message. Send these first, or remove one.`);
+      return;
+    }
     fileInputRef.current?.click();
-  }, [disabled, uploading]);
+  }, [disabled, uploading, attachments.length]);
 
   const handleFileChange = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -306,9 +311,12 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
     [disabled],
   );
 
-  const removeAttachment = useCallback((id: string) => {
+  const removeAttachment = useCallback((id: string, filename: string) => {
     setAttachments((current) => current.filter((attachment) => attachment.id !== id));
-  }, []);
+    setUploadError(null);
+    // A file still uploading keeps its own line.
+    if (!uploading) setUploadStatus(`${filename} was removed.`);
+  }, [uploading]);
 
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
@@ -326,7 +334,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
                 <span className="max-w-40 truncate">{attachment.filename}</span>
                 <button
                   type="button"
-                  onClick={() => removeAttachment(attachment.id)}
+                  onClick={() => removeAttachment(attachment.id, attachment.filename)}
                   aria-label={`Remove attachment ${attachment.filename}`}
                   className="-my-3.5 -mr-3 inline-flex size-11 items-center justify-center text-[var(--ink-faint)] hover:text-[var(--badge-error-text)]"
                 >

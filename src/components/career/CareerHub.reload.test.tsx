@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 
-import { SERVER_ERROR, buttonIn, createHookTable, elementsIn, settle, stubServer, type Answer } from "../hook-table.test-support";
+import { SERVER_ERROR, buttonIn, createHookTable, elementsIn, fire, settle, stubServer, type Answer } from "../hook-table.test-support";
 import type { BandedJob } from "../jobs/BandedJobList";
 import type { JobTrackingUpdate } from "../jobs/JobCard";
+import type { JobDrafts } from "../jobs/job-drafts";
 
 /**
  * Every search and every save loads the jobs again. The page used to take the
- * list down while it waited, and each card keeps the status and notes a student
- * has not saved yet. So a reload that ended while the student was typing threw
- * their words away, and Update then sent the old status.
+ * list down while it waited, so a student who was typing lost their place and
+ * their words, and Update then sent the old status.
  */
 
 const table = createHookTable();
@@ -55,11 +55,14 @@ function serve(): (answer: Answer) => Promise<void> {
 
 interface ListProps {
   jobs: BandedJob[];
+  drafts: JobDrafts;
   onSave: (id: string, update: JobTrackingUpdate) => Promise<void>;
 }
-const list = () =>
-  elementsIn(table.render(page)).find((el) => typeof el.type === "function" && el.type.name === "BandedJobList")
-    ?.props as ListProps | undefined;
+const part = (name: string) =>
+  elementsIn(table.render(page)).find((el) => typeof el.type === "function" && el.type.name === name)?.props as
+    | ListProps
+    | undefined;
+const list = () => part("BandedJobList");
 const says = (words: string) => elementsIn(table.render(page)).some((el) => el.props.children === words);
 
 /** A loaded list, then a save, then the reload it starts, still waiting. */
@@ -102,6 +105,21 @@ describe("CareerHub while the jobs load again", () => {
     assert.equal(shown?.savedStatus, "applied");
     assert.equal(shown?.savedNotes, "Call Monday");
     assert.equal(shown?.savedAppliedAt, "2026-12-22T12:00:00.000Z");
+  });
+
+  it("keeps what the student has not saved, even when a reload fails", async () => {
+    const answer = await saveAndReload();
+    assert.ok(list());
+    assert.equal(part("JobRecommendations")?.drafts, list()?.drafts, "both lists show the same job with the same words");
+    list()?.drafts.edit("job-1", { notes: "Ask about nights" });
+
+    await answer(SERVER_ERROR);
+    assert.equal(list(), undefined);
+    await fire(buttonIn(table.render(page), "Retry job search"), "onClick");
+    await table.mount(page);
+    await answer(board({ savedStatus: "applied", savedNotes: "Call Monday" }));
+
+    assert.deepEqual(list()?.drafts.get("job-1"), { notes: "Ask about nights" });
   });
 
   it("takes the old list down when the reload fails", async () => {

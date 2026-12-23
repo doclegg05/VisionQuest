@@ -40,7 +40,7 @@ interface OverviewTabProps {
   /** Archive */
   archiving: boolean;
   onArchive: () => void;
-  archiveResult: { storageKey: string; fileCount: number } | null;
+  archiveResult: { storageKey: string; fileCount: number; missingFileCount?: number } | null;
   /**
    * Phase 6 tab reorg: the Coach tab composes OverviewTab and hides the
    * admin controls (password reset, deactivate, archive). Those move to
@@ -382,6 +382,12 @@ export default function OverviewTab({
                 <p className="text-sm text-[var(--badge-info-text)]">
                   Archive created with {archiveResult.fileCount} files.
                 </p>
+                {(archiveResult.missingFileCount ?? 0) > 0 && (
+                  <p role="alert" className="mt-1 text-sm font-semibold text-[var(--badge-info-text)]">
+                    Files missing from the archive: {archiveResult.missingFileCount}. Try making it again. If files are
+                    still missing, open manifest.json in the ZIP to see which ones.
+                  </p>
+                )}
                 <a
                   href={`/api/teacher/students/${student.id}/archive?key=${encodeURIComponent(archiveResult.storageKey)}`}
                   download

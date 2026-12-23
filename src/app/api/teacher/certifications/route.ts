@@ -10,7 +10,7 @@ import { getCertificationProgress } from "@/lib/certifications";
 import { logAuditEvent } from "@/lib/audit";
 import { verifyRequirement } from "@/lib/certification-progress";
 import { recomputeCertificationStatusesForType } from "@/lib/certification-service";
-import { deleteCertTemplate } from "@/lib/program-setup";
+import { deleteCertTemplate, nullWhenGone } from "@/lib/program-setup";
 import { CERTIFICATIONS } from "@/lib/spokes/certifications";
 import { recordCertVerificationMemory } from "@/lib/sage/memory/operation-memory";
 import { parseBody } from "@/lib/schemas";
@@ -273,7 +273,8 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
   if (needsVerify !== undefined) data.needsVerify = needsVerify;
   if (sortOrder !== undefined) data.sortOrder = sortOrder;
 
-  const template = await prisma.certTemplate.update({ where: { id }, data });
+  const template = await nullWhenGone(prisma.certTemplate.update({ where: { id }, data }));
+  if (!template) throw notFound("Certification requirement not found.");
   await recomputeCertificationStatusesForType(template.certType);
 
   await logAuditEvent({

@@ -23,7 +23,10 @@ const prisma = {
     findUnique: async ({ where }: { where: { id: string } }) => (where.id === ITEM.id ? ITEM : null),
     aggregate: async () => ({ _max: { sortOrder: 3 } }),
     create: record("item.create"),
-    update: record("item.update"),
+    update: async ({ where }: { where: { id: string } }) => {
+      if (where.id !== ITEM.id) throw Object.assign(new Error("No record was found for an update."), { code: "P2025" });
+      return record("item.update")();
+    },
     delete: record("item.delete"),
   },
   orientationProgress: { deleteMany: record("progress.deleteMany") },
@@ -48,6 +51,7 @@ describe("/api/teacher/orientation writes", () => {
     session = mockAdminSession();
     writes = [];
     logAuditEvent.mock.resetCalls();
+    mock.method(console, "error", () => {});
   });
 
   for (const [method, body] of [
@@ -76,6 +80,11 @@ describe("/api/teacher/orientation writes", () => {
     assert.equal((await send("DELETE", { id: ITEM.id })).status, 200);
     assert.deepEqual(writes, ["item.delete"]);
     assert.equal(logAuditEvent.mock.callCount(), 1);
+  });
+
+  it("editing a step that is already gone answers 404", async () => {
+    assert.equal((await send("PUT", { id: MISSING_ID, label: "Renamed" })).status, 404);
+    assert.equal(logAuditEvent.mock.callCount(), 0);
   });
 
   it("deleting a step that is already gone answers 404 and writes nothing", async () => {

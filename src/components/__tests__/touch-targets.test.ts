@@ -63,16 +63,16 @@ describe("D3 touch targets — /career", () => {
 
   it("JobCard's status select has min-h-11 and an accessible name (touch-target + select-name)", () => {
     const src = read("src/components/jobs/JobCard.tsx");
-    const match = src.match(/value=\{draftStatus\}[\s\S]{0,300}?className="([^"]*)"/);
+    const match = src.match(/value=\{status\}[\s\S]{0,300}?className="([^"]*)"/);
     assert.ok(match, "could not find the status <select>'s className");
     assert.ok(match![1].includes("min-h-11"), `status select missing min-h-11: ${match![1]}`);
-    const selectBlock = src.slice(src.indexOf("value={draftStatus}"), src.indexOf("value={draftStatus}") + 400);
+    const selectBlock = src.slice(src.indexOf("value={status}"), src.indexOf("value={status}") + 400);
     assert.ok(selectBlock.includes('aria-label="Application status"'), "status select missing an accessible name");
   });
 
   it("JobCard's Update button meets the 44px floor", () => {
     const src = read("src/components/jobs/JobCard.tsx");
-    const match = src.match(/persistTracking\(\{ status: draftStatus, notes: draftNotes \}\)[\s\S]{0,200}?className="([^"]*)"/);
+    const match = src.match(/persistTracking\(\{ status, notes \}\)[\s\S]{0,200}?className="([^"]*)"/);
     assert.ok(match, "could not find the Update button's className");
     assert.ok(match![1].includes("min-h-11"), `Update button missing min-h-11: ${match![1]}`);
   });

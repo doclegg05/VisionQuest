@@ -2,11 +2,13 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 
+import { studentLogKey } from "./log-keys";
+
 /**
  * The archive's storage key travels: it is written to the audit row's
- * metadata, logged at info, passed back as `?key=` and signed into the
- * presigned URL. So it must carry no part of the student's name (H15c
- * item 1). The student id already scopes it.
+ * metadata, passed back as `?key=` and signed into the presigned URL. So it
+ * must carry no part of the student's name (H15c item 1). The student id
+ * already scopes it, which is why a log line may hold only its last part.
  */
 
 let piped: { end: () => void } | null = null;
@@ -34,9 +36,9 @@ mock.module("./db", {
           studentId: "VQ-0001",
           displayName: DISPLAY_NAME,
           formSubmissions: [],
-          files: [],
+          files: [{ id: "file-1", filename: "Essay.pdf", mimeType: "application/pdf", storageKey: "stu-1/7f0c.pdf", category: "portfolio" }],
           certifications: [],
-          portfolioItems: [],
+          portfolioItems: [{ fileId: "file-1" }],
           resumeData: null,
           workProfile: null,
           connections: [],
@@ -47,18 +49,20 @@ mock.module("./db", {
   },
 });
 
+let download: () => { buffer: Buffer };
 const uploadMock = mock.fn(async (key: string) => key) as any;
 mock.module("./storage", {
   namedExports: {
-    downloadFile: async () => ({ buffer: Buffer.from("bytes") }),
+    downloadFile: async () => download(),
     uploadFile: uploadMock,
   },
 });
 
 const infoMock = mock.fn() as any;
+const errorMock = mock.fn() as any;
 mock.module("./logger", {
   namedExports: {
-    logger: { debug: mock.fn(), info: infoMock, warn: mock.fn(), error: mock.fn() },
+    logger: { debug: mock.fn(), info: infoMock, warn: mock.fn(), error: errorMock },
   },
 });
 
@@ -81,6 +85,8 @@ describe("generateStudentArchive storage key", () => {
   beforeEach(() => {
     uploadMock.mock.resetCalls();
     infoMock.mock.resetCalls();
+    errorMock.mock.resetCalls();
+    download = () => ({ buffer: Buffer.from("bytes") });
   });
 
   it("builds a key under the student's folder with no part of the name", async () => {
@@ -103,5 +109,26 @@ describe("generateStudentArchive storage key", () => {
     for (const call of infoMock.mock.calls) {
       assertNoNamePart("info log", JSON.stringify(call.arguments));
     }
+  });
+
+  it("logs the archive's own name and never the student id", async () => {
+    const { storageKey } = await generateStudentArchive("stu-1", "tch-1");
+    const [, context] = infoMock.mock.calls.at(-1).arguments;
+    assert.equal(context.student, studentLogKey("stu-1"));
+    // An archive made when a student is deactivated is named nowhere else.
+    assert.equal(storageKey, `archives/stu-1/${context.object}`);
+    for (const call of infoMock.mock.calls) {
+      assert.ok(!JSON.stringify(call.arguments).includes("stu-1"), JSON.stringify(call.arguments));
+    }
+  });
+
+  it("logs a file it could not download by its id, not by its path", async () => {
+    download = () => { throw new Error("storage is down"); };
+    await generateStudentArchive("stu-1", "tch-1");
+    assert.equal(errorMock.mock.callCount(), 1);
+    const line = errorMock.mock.calls[0].arguments;
+    assert.equal(line[1].fileId, "file-1");
+    assert.equal(line[1].student, studentLogKey("stu-1"));
+    assert.ok(!JSON.stringify(line).includes("stu-1"), JSON.stringify(line));
   });
 });

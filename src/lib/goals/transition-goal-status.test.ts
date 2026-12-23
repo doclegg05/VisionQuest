@@ -55,6 +55,7 @@ function resetAll() {
   mockInvalidatePrefix.mock.resetCalls();
   mockEnsureGoalLevelProgression.mock.resetCalls();
   mockUpdateProgression.mock.resetCalls();
+  mockUpdateProgression.mock.mockImplementation(async () => ({}));
   mockRecordBhagCompleted.mock.resetCalls();
   mockGoalUpdate.mock.mockImplementation(async ({ where, data }: any) => ({ ...goal(), id: where.id, ...data }));
 }
@@ -100,6 +101,17 @@ describe("applyGoalTransition — effects (F22)", () => {
     mutate(stateStub);
     assert.equal(mockRecordBhagCompleted.mock.callCount(), 1);
     assert.equal(mockRecordBhagCompleted.mock.calls[0].arguments[0], stateStub);
+  });
+
+  it("leaves a BHAG open when its XP cannot be saved, so completing it again awards the XP", async () => {
+    mockUpdateProgression.mock.mockImplementation(async () => { throw new Error("not saved"); });
+    const bhag = goal({ level: "bhag", status: "confirmed" });
+
+    await assert.rejects(
+      () => helper.applyGoalTransition({ actor: STUDENT, goal: bhag, request: { to: "completed" } }),
+      /not saved/,
+    );
+    assert.equal(mockGoalUpdate.mock.callCount(), 0);
   });
 
   it("skips level progression when the new status does not count toward the plan", async () => {
