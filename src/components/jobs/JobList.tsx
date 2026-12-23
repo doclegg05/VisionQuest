@@ -53,17 +53,10 @@ interface JobListProps {
 }
 
 export function JobList({ jobs, onSave, onHide }: JobListProps) {
-  // Adjust-during-render (same pattern as JobCard's draft-state reset):
-  // a new `jobs` array means new data — from a filter change, a refetch
-  // after a save, etc. — so pagination re-collapses to the first page
-  // without an effect. Re-renders that pass the SAME array (e.g. an
-  // unrelated parent state update) leave revealedAll untouched.
-  const [prevJobs, setPrevJobs] = useState(jobs);
+  // Stays open once opened. Every save and every search loads the jobs again,
+  // and closing the list then took cards off the screen with the status and
+  // notes the student had not saved on them.
   const [revealedAll, setRevealedAll] = useState(false);
-  if (prevJobs !== jobs) {
-    setPrevJobs(jobs);
-    setRevealedAll(false);
-  }
 
   // UX review CRITICAL (2026-09-07): "Show more jobs" used to unmount the
   // instant it was pressed (remaining drops to 0), dropping keyboard focus
