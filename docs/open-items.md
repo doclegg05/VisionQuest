@@ -114,12 +114,11 @@ The backlog: work that is known and not done, apart from the dated plans, which 
 ## Design, accessibility and student screens
 
 - [ ] **Fill tokens used as text in teacher components fail in dark (found 2026-10-19 on PR #267, which fixed the stale-queue warning's `--error` text, G249-1).** The "Needs attention" eyebrow (`InterventionQueuePanel.tsx`, `text-[var(--accent-strong)]`) measures 1.97:1 on the dark card; `class-overview/UpcomingAppointments.tsx` (`text-[var(--accent-secondary)]`) measures 2.26:1 there and 4.31:1 on its muted pill in light. SPOKES Task 15's sweep rewrites both. `src/app/globals.error-text.test.ts` guards `--error` only; the class map's token-text rule could become lint after Task 15.
-- [ ] **Small faults seen while fixing the hidden failures (2026-12-22), none fixed**:
-  - `SpokesManager`: leaving "Sort order (optional)" blank while editing an item saves order 0, so the item jumps to the top.
-  - An edit of a Program Setup id that no longer exists answers 500, not 404 (orientation, SPOKES and certification routes). Deletes answer 404.
-  - `updateProgression` (`src/lib/progression/service.ts`) gives up after three version conflicts, logs an error and returns, so its caller goes on as if the change had been saved.
-  - `JobList`: any reload closes "Show more jobs", so a card past the first 20 leaves the screen with whatever the student had not saved on it.
-  - `SageMiniChat`: the small chat loads the last chat once per page, so a chat started elsewhere does not show when the student opens it again.
+- [ ] **Small faults seen while fixing the five of 2026-12-22 (2026-12-23), none fixed**:
+  - `SageMiniChat`: a question sent from a page (`openSageWithMessage`, used by `InterventionQueuePanel`) is meant to start a new chat but goes into the chat that is already open, so a staff chat can mix two students.
+  - `awardEvent` (`src/lib/progression/events.ts`) writes `sourceId` to its log lines, and for goal awards and `orientation_complete` that value is or contains the student id. `.claude/rules/security.md` forbids it.
+  - `SpokesManager`: creating an item ignores "Sort order (optional)" and always adds it at the end.
+  - `JobList`: a save can change match scores, so a card can still move to another group, or past the first 20 of a list that is not open, and lose unsaved notes.
 - [ ] **SPOKES design rollout**: plan `docs/superpowers/plans/2026-10-15-spokes-design-system.md`; its branch `design/spokes-design-system` is in `main` and was deleted 2026-12-08. Plan approved; execution is subagent-driven (superpowers:subagent-driven-development), started 2026-10-15 after #223 merged (`b43226b1`). Three flaws to fix in the SPOKES artifact itself: gold focus ring (2.04:1 on white), white text on the green download button (2.66:1), and the off-palette `#0a9bb8` in `--duotone-teal`.
 - [ ] **HIG follow-ups found in Phase 2, not done**:
   - Raw palette colors in student and shared files: SettingsView, StaffMfaPanel, DocumentCard, CoursesHub, OrientationChecklist, DashboardClient, FormUploadButton, FileManager, DocumentBrowser, OrientationFormDetail, AuthPageClient. Convert them and add each to ESLint's cleaned-student-files block.
