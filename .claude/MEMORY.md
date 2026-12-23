@@ -20,7 +20,7 @@ Summary as of the last handoff (2026-10-19). The full earlier text is in `.claud
 
 ## Last Session
 - **Date**: 2026-12-23
-- **Handoff**: .claude/handoffs/2026-12-23-student-archive-gap.md
+- **Handoff**: .claude/handoffs/2026-12-23-hosted-archive-storage.md
 
 ## Open Items
 - The backlog is `docs/open-items.md`: read its "Waiting on Britt" section before you ask Britt for a decision or plan new work, and search it for the area you are changing. Add items there, and move finished ones to `docs/decisions/closed-items.md`.
