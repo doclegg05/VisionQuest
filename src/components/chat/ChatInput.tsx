@@ -311,10 +311,12 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
     [disabled],
   );
 
-  const removeAttachment = useCallback((id: string) => {
+  const removeAttachment = useCallback((id: string, filename: string) => {
     setAttachments((current) => current.filter((attachment) => attachment.id !== id));
     setUploadError(null);
-  }, []);
+    // A file still uploading keeps its own line.
+    if (!uploading) setUploadStatus(`${filename} was removed.`);
+  }, [uploading]);
 
   const canSend = message.trim().length > 0 || attachments.length > 0;
 
@@ -332,7 +334,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
                 <span className="max-w-40 truncate">{attachment.filename}</span>
                 <button
                   type="button"
-                  onClick={() => removeAttachment(attachment.id)}
+                  onClick={() => removeAttachment(attachment.id, attachment.filename)}
                   aria-label={`Remove attachment ${attachment.filename}`}
                   className="-my-3.5 -mr-3 inline-flex size-11 items-center justify-center text-[var(--ink-faint)] hover:text-[var(--badge-error-text)]"
                 >

@@ -40,6 +40,8 @@ afterEach(() => {
 
 const parts = () => elementsIn(table.render(() => ChatInput({ compact: true, onSend: (_text, files) => { sent.push(files); } })));
 const labelled = (label: string, type: string) => parts().find((el) => el.type === type && el.props["aria-label"] === label);
+/** The line above the box, which a screen reader reads out when it changes. */
+const news = () => parts().find((el) => el.props.role === "status")?.props.children;
 const problem = () => parts().find((el) => typeof el.type === "function" && el.type.name === "UploadError")?.props.message;
 
 async function pressUpload(): Promise<void> {
@@ -74,6 +76,29 @@ describe("files attached in the chat box", () => {
     assert.equal(problem(), undefined);
     await pressUpload();
     assert.equal(pickerOpened, 1);
+  });
+
+  it("are not called attached after they are removed", async () => {
+    await attach(2);
+    assert.equal(news(), "form-2.pdf is attached. Send your message and Sage will see it.");
+    await fire(labelled("Remove attachment form-2.pdf", "button"), "onClick");
+    assert.equal(news(), "form-2.pdf was removed.");
+    await fire(labelled("Remove attachment form-1.pdf", "button"), "onClick");
+    assert.equal(news(), "form-1.pdf was removed.");
+  });
+
+  it("keep the upload line when another file is removed during an upload", async () => {
+    await attach(1);
+    let finish = (_answer: Response) => {};
+    mock.method(globalThis, "fetch", () => new Promise<Response>((resolve) => { finish = resolve; }));
+    const file = new File(["x"], "slow.pdf", { type: "application/pdf" });
+    const upload = labelled("Upload file", "input")?.props.onChange as (event: object) => Promise<void>;
+    const uploading = upload({ target: { files: [file], value: "slow.pdf" } });
+    await fire(labelled("Remove attachment form-1.pdf", "button"), "onClick");
+    assert.equal(news(), "Uploading slow.pdf...");
+    finish(Response.json({ data: { fileUploadId: "file-9", filename: "slow.pdf" } }));
+    await uploading;
+    assert.equal(news(), "slow.pdf is attached. Send your message and Sage will see it.");
   });
 
   it("go with the message, which the server takes, and leave the box empty", async () => {
