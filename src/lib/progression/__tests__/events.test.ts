@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- mock.fn() scaffolding is assigned to many different real function signatures; a shared "accept any implementation" escape hatch is intentional for test setup only. */
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
+import { studentLogKey } from "@/lib/log-keys";
 
 // ---------------------------------------------------------------------------
 // awardEvent — idempotency tests
@@ -273,6 +274,34 @@ describe("awardEvent idempotency", () => {
       assert.deepEqual(mockDelete.mock.calls[0].arguments[0], {
         where: { id: "evt-rollback" },
       });
+    });
+  }
+});
+
+describe("awardEvent logs", () => {
+  // A goal award's key is `<student id>:<level>`, and finishing orientation uses the student id itself.
+  for (const sourceId of ["stu-1:weekly", "stu-1"]) {
+    it(`never write the student id when the key is "${sourceId}"`, async (t) => {
+      const lines: string[] = [];
+      t.mock.method(console, "error", (...line: unknown[]) => { lines.push(line.map(String).join(" ")); });
+      const award = () =>
+        events.awardEvent({
+          studentId: "stu-1", eventType: "weekly_set", sourceType: "goal", sourceId, xp: 50, mutate: () => {}, rethrowOnFailure: false,
+        });
+
+      mockInsert.mock.mockImplementation(async () => { throw new Error("insert failed"); });
+      await award();
+      mockInsert.mock.mockImplementation(async () => [{ id: "evt-1" }]);
+      mockUpdateProgression.mock.mockImplementation(async () => { throw new Error("update failed"); });
+      mockDelete.mock.mockImplementation(async () => { throw new Error("delete failed"); });
+      await award();
+
+      assert.equal(lines.length, 3, "the insert, the removal and the update each say they failed");
+      for (const line of lines) {
+        assert.ok(!line.includes("stu-1"), line);
+        assert.ok(line.includes(studentLogKey("stu-1")), "failures for one student can still be matched up");
+      }
+      assert.ok(lines.some((line) => line.includes("evt-1")), "the event that could not be removed can be found");
     });
   }
 });

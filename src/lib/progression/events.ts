@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { updateProgression } from "./service";
 import type { ProgressionState } from "./engine";
@@ -56,6 +57,9 @@ export async function awardEvent({
   mutate,
   rethrowOnFailure,
 }: AwardEventParams): Promise<boolean> {
+  // For the log lines below. Never log `sourceId`: goal awards and finishing
+  // orientation build it from the student id.
+  const about = { eventType, sourceType, student: studentLogKey(studentId) };
   let createdEventId: string;
   try {
     // ON CONFLICT DO NOTHING, not an insert that fails. Most calls are repeats
@@ -79,12 +83,7 @@ export async function awardEvent({
     if (!created) return false;
     createdEventId = created.id;
   } catch (err) {
-    logger.error("Failed to create progression event", {
-      eventType,
-      sourceType,
-      sourceId,
-      error: errorForLog(err),
-    });
+    logger.error("Failed to create progression event", { ...about, error: errorForLog(err) });
     if (rethrowOnFailure) throw err;
     return false;
   }
@@ -105,14 +104,13 @@ export async function awardEvent({
         .delete({ where: { id: createdEventId } })
         .catch((rollbackErr) =>
           logger.error("Failed to roll back progression event after update failure", {
-            eventType,
-            sourceType,
-            sourceId,
+            ...about,
+            eventId: createdEventId,
             error: errorForLog(rollbackErr),
           }),
         );
       if (rethrowOnFailure) throw err;
-      logger.error("Failed to update progression for an event", { eventType, sourceType, error: errorForLog(err) });
+      logger.error("Failed to update progression for an event", { ...about, error: errorForLog(err) });
       return false;
     }
   }
