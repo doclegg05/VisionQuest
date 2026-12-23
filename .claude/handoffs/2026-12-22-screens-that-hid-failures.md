@@ -1,8 +1,19 @@
 # Screens that hid failures: 2026-12-22
 
-Britt asked to "improve VisionQuest". The redesign stays parked, so this session fixed defects in what exists: screens that said nothing, or said something false, when the server refused.
+Britt asked to "improve VisionQuest". The redesign stays parked, so this session fixed defects in what exists: screens that said nothing, or said something false, when the server refused. Britt then approved a plan for what turned up on the way (`docs/plans/2026-12-22-safe-deletes-and-hidden-failures.md`), admins only for the Program Setup lists, and all of it is built.
 
-## What changed
+## Pull requests, in merge order
+
+| Order | Pull request | Holds |
+|---|---|---|
+| 1 | #349 | The first set of screens, the Vision Board layout and the daily check-in insert |
+| 2 | #350, contains #349 | Program Setup lists are admin only, and a delete removes everything or nothing |
+| 3 | #352, contains both | The remaining screens (S1 to S6 in the plan) |
+| Any time | #351 | The nightly report says "not run" when the AI provider refuses or is down |
+
+Issues #339 and #319 should close themselves after the next green nightly run. Next session: read that run.
+
+## What changed in #349
 
 | Area | Before | Now |
 |---|---|---|
@@ -15,21 +26,38 @@ Britt asked to "improve VisionQuest". The redesign stays parked, so this session
 
 Staff screens send writes through `sendStudentAction` and show `ActionNotice`, both built for the instructor's student page.
 
+## What changed in #352
+
+| Screen | Before | Now |
+|---|---|---|
+| Work Availability, notification settings, job settings | A failed load showed a blank or default form. Saving it replaced the stored answers. On notifications it could turn texts off and end the student's consent. | No form until the stored answers arrive |
+| Chat list and opening a chat, both windows | "No conversations yet", or nothing | A message with Try Again. A slow answer no longer replaces a newer chat. |
+| Certification requirements, course links, AI key | A failed save, delete or load said nothing | A message, and the form stays open |
+| Certification tracker | One failed tick or upload replaced the page | The message sits on that requirement |
+| Form statuses, welcome letter, class list, pathway suggestions | A failed check looked like "none" | "We could not check" or "We could not load", with Try Again |
+| Career, job list | Every search and every save took the list down while it loaded again, so a status or note not saved yet was lost, and Update could send the old status | The list stays up. "Updating jobs..." shows by the heading. |
+
+The job list fault was already on `main`. CI found it: `e2e/jobs-journey.spec.ts` failed on some runs of #349 and #352 when a reload ended between picking "Applied" and pressing Update.
+
+Branch `fix/job-status-button`, on top of #352, fixes a sixth fault found there: on a tracked job, pressing the button that shows the status ("Applied") saved the job as "Saved". It now goes to the status menu and saves nothing.
+
+`LoadFailed` (`src/components/ui/LoadFailed.tsx`) is the shared message with its Try Again button. Use it for the next screen that loads something.
+
 ## What was checked
 
-- Typecheck, ESLint and the full unit suite pass.
-- The new tests (`*.failures.test.tsx` in each component folder, and `events.test.ts`) were also run against the old code: 39 of 46 failed there, and the 7 that passed cover behavior that was already right.
-- Each failure was replayed in real React on jsdom, installed outside the repo, before and after the change.
+- Typecheck, ESLint, the pipeline validators and the full unit suite pass on each branch. #352 ran 14,073 tests: 14,071 passed, 2 skipped.
+- The new tests (`*.failures.test.tsx` in each component folder) were also run against the old code. In #349, 39 of 46 failed there. In #352, 62 failed, with at least one in every file. The rest cover behavior that was already right.
+- #349's failures were also replayed in real React on jsdom, installed outside the repo, before and after the change.
+- The job list fault was replayed on jsdom at 36 speed combinations: 12 sent the wrong status before the fix, none after.
+- #350's three delete cases passed on Postgres in CI.
 
 ## What is not proven
 
-- No browser run. Playwright does not work in a Claude session on this Mac.
-- The check-in insert has not run against a real Postgres. CI's e2e job does that: its Postgres log should no longer show `ProgressionEvent` duplicate-key errors.
+- No browser run by hand. Playwright does not work in a Claude session on this Mac. CI's e2e job passed on #349 and #350.
+- The new nightly workflow in #351 has not run on GitHub.
 
 ## Seen on the way, not changed
 
-The plan for these is `docs/plans/2026-12-22-safe-deletes-and-hidden-failures.md`. Britt approved it on 2026-12-22, admins only for the Program Setup lists.
-
-- Nightly Benchmarks failed from 2026-12-16 to 2026-12-22 because OpenRouter refused the calls for lack of credit (402), so the AI suites did not run. The key worked again by 14:04 UTC on 2026-12-22. Issue #339 reads like a quality drop.
-- An instructor's delete of an orientation step or a certification requirement is refused, but it removes their students' records first. Read from the code and the policies, not run.
-- More screens hide failures. On Work Availability a failed load can lead a student to erase saved answers.
+- Five small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the hidden failures".
+- Cron Health (issue #321) failed again on 2026-12-22 at 14:37 UTC.
+- #342 also edits `.claude/MEMORY.md` and may conflict with #349.

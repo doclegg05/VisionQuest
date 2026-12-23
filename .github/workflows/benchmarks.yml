@@ -137,8 +137,14 @@ jobs:
         # issue is still filed; the job's own verdict is re-applied at the end.
         # No OpenRouter key here, so the OpenRouter suites report skipped and
         # the next step overwrites their results.
+        # exit_code tells the report a regression (1) from a suite that could
+        # not reach its AI model (3); the outcome alone says only "failure".
         continue-on-error: true
-        run: npm run bench -- --tier=nightly --compare
+        run: |
+          code=0
+          npm run bench -- --tier=nightly --compare || code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
         env:
           BENCH_PROD_READONLY_URL: ${{ secrets.BENCH_PROD_READONLY_URL }}
 
@@ -149,7 +155,11 @@ jobs:
         # The list is pinned to the configs by
         # src/lib/ci-benchmarks-openrouter.test.ts.
         continue-on-error: true
-        run: npm run bench -- --suite=explain-faithfulness,sage-grounding,sage-readability --compare
+        run: |
+          code=0
+          npm run bench -- --suite=explain-faithfulness,sage-grounding,sage-readability --compare || code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
 
@@ -186,108 +196,70 @@ jobs:
           if-no-files-found: warn
 
       - name: Open or update the regression issue
+        id: report
+        # The step runs on every red night; scripts/bench/lib/nightly-report.mjs
+        # decides whether there is a regression to file. A night whose only
+        # failures are suites that could not reach their AI model (exit 3) files
+        # nothing here, because nothing regressed (issue #339). The run still
+        # goes red, and the last step says why.
         if: always() && (steps.nightly.outcome == 'failure' || steps.nightly_models.outcome == 'failure')
         uses: actions/github-script@v7
+        env:
+          NIGHTLY_EXIT: ${{ steps.nightly.outputs.exit_code }}
+          MODELS_EXIT: ${{ steps.nightly_models.outputs.exit_code }}
         with:
           script: |
-            const fs = require("fs");
             const path = require("path");
             const { pathToFileURL } = require("url");
+            const load = (file) => import(pathToFileURL(path.join(process.cwd(), file)).href);
+            const { loadLatestResults } = await load("scripts/bench/compare.mjs");
+            const { nightlyReport } = await load("scripts/bench/lib/nightly-report.mjs");
 
-            // Second line of defence: result files are already redacted by
-            // the runner (scripts/bench/lib/redact.mjs) before being written,
-            // but the issue body is public, so the same redactor runs again
-            // over whatever is about to be posted. It sees this step's env
-            // only; the OpenRouter key and the production read-only URL are
-            // mapped on the suite steps alone, so the runner's own pass is
-            // what covers them. If the module cannot be
-            // loaded for any reason, fall back to posting nothing but a link
-            // rather than posting unredacted text.
-            let redactSecrets = null;
+            let results = [];
             try {
-              ({ redactSecrets } = await import(
-                pathToFileURL(path.join(process.cwd(), "scripts/bench/lib/redact.mjs")).href
-              ));
+              results = loadLatestResults(process.cwd());
             } catch (error) {
-              core.warning(`redact.mjs unavailable (${error.message}); omitting failure detail.`);
-            }
-            const safe = (text) => (redactSecrets ? String(redactSecrets(text)) : null);
-
-            const dir = "reports/benchmarks/latest";
-            const failures = [];
-            let files = [];
-            try {
-              files = fs.readdirSync(dir).filter((name) => name.endsWith(".json"));
-            } catch {
-              files = [];
-            }
-            for (const file of files) {
-              let result;
-              try {
-                result = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
-              } catch {
-                continue;
-              }
-              if (!["gate", "nightly"].includes(result.tier)) continue;
-              if (result.status === "error") {
-                const detail = safe((result.error || "").split("\n")[0]);
-                failures.push(
-                  `- **${safe(result.suite) ?? "a suite"}** — scorer error${detail ? `: ${detail}` : ""}`
-                );
-                continue;
-              }
-              for (const metric of result.metrics || []) {
-                if (metric.status !== "fail") continue;
-                failures.push(
-                  `- **${safe(result.suite)}.${safe(metric.id)}** — ${metric.value} against floor ${metric.floor}` +
-                    (metric.baseline != null ? ` (baseline ${metric.baseline})` : "")
-                );
-              }
+              core.warning(`The result files could not be read: ${error.message}`);
             }
 
+            // Everything returned is already redacted: the issue is public.
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const body = [
-              "The nightly benchmark run reported a regression.",
-              "",
-              failures.length > 0
-                ? failures.join("\n")
-                : "The nightly run failed with no failing metric recorded — check the run log.",
-              "",
-              `Run: ${runUrl}`,
-              `Commit: ${context.sha}`,
-              "",
-              "Flake protocol (design §6): a gate-tier benchmark that fails is re-run at most once; a second failure is real.",
-              "Updating a floor or a baseline needs a recorded reason — see docs/runbooks/benchmarks.md.",
-            ].join("\n");
+            const { verdict, issue } = nightlyReport({
+              results,
+              exitCodes: [process.env.NIGHTLY_EXIT, process.env.MODELS_EXIT],
+              runUrl,
+              commit: context.sha,
+            });
+            core.setOutput("verdict", verdict);
+            if (!issue) return;
 
-            const title = "Benchmark regression";
             const existing = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
               state: "open",
               per_page: 100,
             });
-            const match = existing.data.find((issue) => issue.title === title && !issue.pull_request);
+            const match = existing.data.find((open) => open.title === issue.title && !open.pull_request);
 
             if (match) {
               await github.rest.issues.update({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: match.number,
-                body,
+                body: issue.body,
               });
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: match.number,
-                body: `Still failing as of ${new Date().toISOString()}.\n\n${failures.join("\n")}\n\nRun: ${runUrl}`,
+                body: issue.comment,
               });
             } else {
               await github.rest.issues.create({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                title,
-                body,
+                title: issue.title,
+                body: issue.body,
               });
             }
 
@@ -323,8 +295,10 @@ jobs:
 
       - name: Fail the run when a nightly benchmark regressed
         if: always() && (steps.nightly.outcome == 'failure' || steps.nightly_models.outcome == 'failure')
+        env:
+          VERDICT: ${{ steps.report.outputs.verdict }}
         run: |
-          echo "::error::A nightly-tier benchmark crossed its floor. See the Benchmark regression issue."
+          echo "::error::${VERDICT:-A nightly benchmark step failed and the report could not be built. Check the run log.}"
           exit 1
 
   # The only job with a write token. It runs no suite code — it downloads the

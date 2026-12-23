@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   AVAILABILITY_DAYS,
@@ -13,6 +13,8 @@ import {
   type TransportMode,
   type WorkProfile,
 } from "@/lib/connect/work-profile-shared";
+import { LoadFailed } from "@/components/ui/LoadFailed";
+import { api } from "@/lib/api";
 
 /**
  * The student's own "Work availability" form — the fallback for Sage's
@@ -60,36 +62,63 @@ const TRANSPORT_LABELS: Record<TransportMode, string> = {
   none: "I do not have a ride yet",
 };
 
+type LoadedProfile =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; profile: WorkProfile | null };
+
+/**
+ * Loads the stored answers, then shows the form. Save sends every field, so a
+ * form shown before the answers arrive, or after they failed to, would erase
+ * what the student stored.
+ */
 export function WorkAvailabilitySection() {
-  const [availability, setAvailability] = useState<AvailabilityGrid>(emptyAvailability());
-  const [transport, setTransport] = useState<TransportMode | "">("");
-  const [payFloor, setPayFloor] = useState("");
-  const [earliestStart, setEarliestStart] = useState("");
-  const [childcareNote, setChildcareNote] = useState("");
-  const [homeZip, setHomeZip] = useState("");
-  const [status, setStatus] = useState<"idle" | "saving" | "success" | "error">("idle");
-  const [errorMsg, setErrorMsg] = useState("");
+  const [loaded, setLoaded] = useState<LoadedProfile>({ status: "loading" });
+
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get<{ data?: { workProfile: WorkProfile | null } }>("/api/work-profile");
+      if (!data) throw new Error("The answer had no work profile in it");
+      setLoaded({ status: "ready", profile: data.workProfile });
+    } catch (error) {
+      console.error("Failed to load work availability:", error instanceof Error ? error.message : "Unknown error");
+      setLoaded({ status: "failed" });
+    }
+  }, []);
 
   useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("/api/work-profile");
-        if (!res.ok) return;
-        const body = (await res.json()) as { data?: { workProfile: WorkProfile | null } };
-        const profile = body.data?.workProfile ?? null;
-        if (!profile) return;
-        setAvailability(profile.availability);
-        setTransport(profile.transport ?? "");
-        setPayFloor(profile.payFloorHourly !== null ? String(profile.payFloorHourly) : "");
-        setEarliestStart(profile.earliestStart ?? "");
-        setChildcareNote(profile.childcareHours?.note ?? "");
-        setHomeZip(profile.homeZip ?? "");
-      } catch {
-        // A failed load leaves the blank form; saving still works.
-      }
-    }
     void load();
-  }, []);
+  }, [load]);
+
+  return (
+    <div className="surface-section mb-6 p-6">
+      <div className="mb-4">
+        <p className="page-eyebrow text-[var(--ink-muted)]">Jobs</p>
+        <h2 className="mt-1 font-display text-2xl text-[var(--ink-strong)]">Work Availability</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--ink-muted)]">
+          Tell us when you can work and how you get there. Your teacher can see
+          this. We use it to find jobs that fit your life. You can change it any
+          time.
+        </p>
+      </div>
+
+      {loaded.status === "loading" && <p className="text-sm text-[var(--ink-muted)]">Loading your answers...</p>}
+      {loaded.status === "failed" && <LoadFailed message="We could not load your answers." onRetry={load} />}
+      {loaded.status === "ready" && <WorkAvailabilityForm saved={loaded.profile} />}
+    </div>
+  );
+}
+
+/** The form, filled in with the stored answers. `saved` is null when there are none. */
+function WorkAvailabilityForm({ saved }: { saved: WorkProfile | null }) {
+  const [availability, setAvailability] = useState<AvailabilityGrid>(saved?.availability ?? emptyAvailability());
+  const [transport, setTransport] = useState<TransportMode | "">(saved?.transport ?? "");
+  const [payFloor, setPayFloor] = useState(saved?.payFloorHourly?.toString() ?? "");
+  const [earliestStart, setEarliestStart] = useState(saved?.earliestStart ?? "");
+  const [childcareNote, setChildcareNote] = useState(saved?.childcareHours?.note ?? "");
+  const [homeZip, setHomeZip] = useState(saved?.homeZip ?? "");
+  const [status, setStatus] = useState<"idle" | "saving" | "success" | "error">("idle");
+  const [errorMsg, setErrorMsg] = useState("");
 
   function toggleCell(day: AvailabilityDay, slot: AvailabilitySlot) {
     setAvailability((current) => ({
@@ -140,17 +169,7 @@ export function WorkAvailabilitySection() {
   }
 
   return (
-    <div className="surface-section mb-6 p-6">
-      <div className="mb-4">
-        <p className="page-eyebrow text-[var(--ink-muted)]">Jobs</p>
-        <h2 className="mt-1 font-display text-2xl text-[var(--ink-strong)]">Work Availability</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--ink-muted)]">
-          Tell us when you can work and how you get there. Your teacher can see
-          this. We use it to find jobs that fit your life. You can change it any
-          time.
-        </p>
-      </div>
-
+    <>
       <fieldset className="mb-6">
         <legend className="mb-2 text-sm font-medium text-[var(--ink-strong)]">
           Days and times you can work
@@ -343,8 +362,8 @@ export function WorkAvailabilitySection() {
           {status === "saving" ? "Saving..." : "Save"}
         </button>
         {status === "success" && <p className="text-sm text-success">Saved.</p>}
-        {status === "error" && <p className="text-sm text-danger">{errorMsg}</p>}
+        {status === "error" && <p role="alert" className="text-sm text-danger">{errorMsg}</p>}
       </div>
-    </div>
+    </>
   );
 }

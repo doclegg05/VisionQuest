@@ -7,6 +7,8 @@ import { ActionCard } from "./ActionCard";
 import { ConfirmToolCard } from "./ConfirmToolCard";
 import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
+import { toShownMessages } from "./saved-messages";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { parseChatSseChunk, type ChatSseEvent } from "@/lib/chat/sse";
 import { isCoordinatorRole } from "@/lib/org-roles";
@@ -89,6 +91,9 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
   const [streamingContent, setStreamingContent] = useState("");
   const [streamingActions, setStreamingActions] = useState<MiniAction[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** Set by the first send. A load that ends after it must not replace the new chat. */
+  const startedRef = useRef(false);
   const initialMessageSentRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -100,6 +105,27 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
   useEffect(() => {
     scrollToBottom();
   }, [messages, streamingContent, scrollToBottom]);
+
+  const loadActive = useCallback(async () => {
+    try {
+      const res = await apiFetch("/api/chat/conversations");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      const active = data.conversations?.find((c: { active: boolean }) => c.active);
+      if (active) {
+        const histRes = await apiFetch(`/api/chat/history?conversationId=${active.id}`);
+        if (!histRes.ok) throw new Error(`Request failed (${histRes.status})`);
+        const hist = await histRes.json();
+        if (startedRef.current) return;
+        setConversationId(active.id);
+        setMessages(toShownMessages(hist.messages));
+      }
+      setLoadFailed(false);
+    } catch (err) {
+      console.error("Failed to load the last chat:", err instanceof Error ? err.message : "Unknown error");
+      if (!startedRef.current) setLoadFailed(true);
+    }
+  }, []);
 
   // Load active conversation + warm the local model on first open. Warmup is
   // fire-and-forget — pre-loads gemma4 into VRAM so the user's first prompt
@@ -113,33 +139,8 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
       // Warmup is best-effort; rate-limit 429s and tunnel hiccups are fine.
     });
 
-    async function loadActive() {
-      try {
-        const res = await apiFetch("/api/chat/conversations");
-        if (!res.ok) return;
-        const data = await res.json();
-        const active = data.conversations?.find((c: { active: boolean }) => c.active);
-        if (active) {
-          const histRes = await apiFetch(`/api/chat/history?conversationId=${active.id}`);
-          if (histRes.ok) {
-            const hist = await histRes.json();
-            setConversationId(active.id);
-            setMessages(
-              hist.messages.map((m: { id: string; role: string; content: string }) => ({
-                id: m.id,
-                role: m.role === "user" ? "user" : "assistant",
-                content: m.content,
-              }))
-            );
-          }
-        }
-      } catch {
-        // Ignore load errors in mini chat.
-      }
-    }
-
     void loadActive();
-  }, [open]);
+  }, [open, loadActive]);
 
   // Close on Escape
   useEffect(() => {
@@ -160,6 +161,8 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
 
   const handleSend = useCallback(
     async (text: string) => {
+      startedRef.current = true;
+      setLoadFailed(false);
       const userMsg: Message = {
         id: `temp-${Date.now()}`,
         role: "user",
@@ -329,6 +332,12 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
           </button>
         </div>
       </div>
+
+      {loadFailed && (
+        <div className="px-3 pt-3">
+          <LoadFailed message="We could not open your last chat." onRetry={loadActive} />
+        </div>
+      )}
 
       {/* Messages */}
       <div

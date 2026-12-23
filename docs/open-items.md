@@ -114,13 +114,16 @@ The backlog: work that is known and not done, apart from the dated plans, which 
 ## Design, accessibility and student screens
 
 - [ ] **Fill tokens used as text in teacher components fail in dark (found 2026-10-19 on PR #267, which fixed the stale-queue warning's `--error` text, G249-1).** The "Needs attention" eyebrow (`InterventionQueuePanel.tsx`, `text-[var(--accent-strong)]`) measures 1.97:1 on the dark card; `class-overview/UpcomingAppointments.tsx` (`text-[var(--accent-secondary)]`) measures 2.26:1 there and 4.31:1 on its muted pill in light. SPOKES Task 15's sweep rewrites both. `src/app/globals.error-text.test.ts` guards `--error` only; the class map's token-text rule could become lint after Task 15.
-- [ ] **An instructor's refused delete removes student records (found 2026-12-22, read from code, not run).** `DELETE /api/teacher/orientation` and `DELETE /api/teacher/certifications` admit instructors and delete the student rows (`OrientationProgress`, `CertRequirement`) before the step or requirement, in separate transactions. Row security allows the first delete for the instructor's own students and refuses the second, so the records go every time and the step stays. Certification rows include instructor sign-offs. Britt decided 2026-12-22 that only an admin may change these lists. Fix and tests: `docs/plans/2026-12-22-safe-deletes-and-hidden-failures.md`, F2.
-- [ ] **The nightly benchmark issue calls a refused model call a regression (found 2026-12-22, issue #339).** Same plan, F1.
+- [ ] **Small faults seen while fixing the hidden failures (2026-12-22), none fixed**:
+  - `SpokesManager`: leaving "Sort order (optional)" blank while editing an item saves order 0, so the item jumps to the top.
+  - An edit of a Program Setup id that no longer exists answers 500, not 404 (orientation, SPOKES and certification routes). Deletes answer 404.
+  - `updateProgression` (`src/lib/progression/service.ts`) gives up after three version conflicts, logs an error and returns, so its caller goes on as if the change had been saved.
+  - `JobList`: any reload closes "Show more jobs", so a card past the first 20 leaves the screen with whatever the student had not saved on it.
+  - `SageMiniChat`: the small chat loads the last chat once per page, so a chat started elsewhere does not show when the student opens it again.
 - [ ] **SPOKES design rollout**: plan `docs/superpowers/plans/2026-10-15-spokes-design-system.md`; its branch `design/spokes-design-system` is in `main` and was deleted 2026-12-08. Plan approved; execution is subagent-driven (superpowers:subagent-driven-development), started 2026-10-15 after #223 merged (`b43226b1`). Three flaws to fix in the SPOKES artifact itself: gold focus ring (2.04:1 on white), white text on the green download button (2.66:1), and the off-palette `#0a9bb8` in `--duotone-teal`.
 - [ ] **HIG follow-ups found in Phase 2, not done**:
   - Raw palette colors in student and shared files: SettingsView, StaffMfaPanel, DocumentCard, CoursesHub, OrientationChecklist, DashboardClient, FormUploadButton, FileManager, DocumentBrowser, OrientationFormDetail, AuthPageClient. Convert them and add each to ESLint's cleaned-student-files block.
   - JobConfigSection uses light-only `--primary` as a fill.
-  - Silent failures. The student and orientation screens were fixed 2026-12-22 (closed items). The rest are listed as S1 to S6 in `docs/plans/2026-12-22-safe-deletes-and-hidden-failures.md`, F3. S1 comes first: after a failed load, saving Work Availability replaces a student's stored answers with blanks.
   - `GoalRowActions` uses `-my-1.5` on 44px buttons and overlaps any row under 38px.
   - Checker gaps that are logged, with no live misses:
     - icon-only flex buttons need an explicit size

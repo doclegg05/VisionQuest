@@ -76,7 +76,8 @@ const FIELD_LABEL_TEXT = "block text-sm font-medium text-[var(--ink-strong)]";
 const ROW_ACTION = "inline-flex items-center text-xs pointer-coarse:min-h-11";
 const ROW_DELETE = `${ROW_ACTION} text-[var(--badge-error-text)] hover:underline disabled:opacity-60`;
 
-export default function SpokesManager() {
+/** Every class shares the templates, so only an admin edits them. Instructors get the lists. */
+export default function SpokesManager({ canEdit }: { canEdit: boolean }) {
   const { confirm, confirmDialog } = useConfirm();
   const countyFilterId = useId();
   const [checklistTemplates, setChecklistTemplates] = useState<ChecklistTemplate[]>([]);
@@ -400,9 +401,9 @@ export default function SpokesManager() {
           SPOKES Workflow Templates, Counties, and Referrals
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ink-muted)]">
-          Configure the orientation/program templates used inside the student workspace, define county
-          options for referral intake, and maintain a county-filtered queue of standalone referrals before a
-          student account exists in VisionQuest.
+          The orientation and program templates used inside the student workspace, the county options for
+          referral intake, and the queue of referrals who do not have a VisionQuest account yet.
+          {!canEdit && " Every class uses these templates. Ask an admin to change them."}
         </p>
       </div>
 
@@ -659,32 +660,34 @@ export default function SpokesManager() {
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingChecklistId(template.id);
-                              setChecklistForm({
-                                label: template.label,
-                                description: template.description || "",
-                                category: template.category,
-                                required: template.required,
-                                active: template.active,
-                                sortOrder: String(template.sortOrder),
-                              });
-                            }}
-                            className={`${ROW_ACTION} text-success hover:text-[var(--ink-strong)] hover:underline`}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void deleteTemplate("checklist", template.id)}
-                            className={ROW_DELETE}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        {canEdit && (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingChecklistId(template.id);
+                                setChecklistForm({
+                                  label: template.label,
+                                  description: template.description || "",
+                                  category: template.category,
+                                  required: template.required,
+                                  active: template.active,
+                                  sortOrder: String(template.sortOrder),
+                                });
+                              }}
+                              className={`${ROW_ACTION} text-success hover:text-[var(--ink-strong)] hover:underline`}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteTemplate("checklist", template.id)}
+                              className={ROW_DELETE}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -699,101 +702,103 @@ export default function SpokesManager() {
             ) : null}
           </div>
 
-          <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4">
-            <h4 className="text-sm font-semibold text-[var(--ink-strong)]">
-              {editingChecklistId ? "Edit workflow template" : "Add workflow template"}
-            </h4>
-            <div className="mt-3 grid gap-3">
-              <label className={FIELD_LABEL}>
-                <span className={FIELD_LABEL_TEXT}>Template label</span>
-                <input
-                  value={checklistForm.label}
-                  onChange={(event) => setChecklistForm((current) => ({ ...current, label: event.target.value }))}
-                  className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                />
-              </label>
-              <label className={FIELD_LABEL}>
-                <span className={FIELD_LABEL_TEXT}>Description</span>
-                <textarea
-                  value={checklistForm.description}
-                  onChange={(event) =>
-                    setChecklistForm((current) => ({ ...current, description: event.target.value }))
-                  }
-                  rows={2}
-                  className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                />
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
+          {canEdit && (
+            <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4">
+              <h4 className="text-sm font-semibold text-[var(--ink-strong)]">
+                {editingChecklistId ? "Edit workflow template" : "Add workflow template"}
+              </h4>
+              <div className="mt-3 grid gap-3">
                 <label className={FIELD_LABEL}>
-                  <span className={FIELD_LABEL_TEXT}>Category</span>
-                  <select
-                    value={checklistForm.category}
-                    onChange={(event) =>
-                      setChecklistForm((current) => ({ ...current, category: event.target.value }))
-                    }
-                    className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                  >
-                    {CHECKLIST_CATEGORY_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={FIELD_LABEL}>
-                  <span className={FIELD_LABEL_TEXT}>Sort order (optional)</span>
+                  <span className={FIELD_LABEL_TEXT}>Template label</span>
                   <input
-                    inputMode="numeric"
-                    value={checklistForm.sortOrder}
-                    onChange={(event) =>
-                      setChecklistForm((current) => ({ ...current, sortOrder: event.target.value }))
-                    }
+                    value={checklistForm.label}
+                    onChange={(event) => setChecklistForm((current) => ({ ...current, label: event.target.value }))}
                     className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
                   />
                 </label>
-              </div>
-              <div className="flex flex-wrap gap-4 text-sm text-[var(--ink-muted)]">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={checklistForm.required}
+                <label className={FIELD_LABEL}>
+                  <span className={FIELD_LABEL_TEXT}>Description</span>
+                  <textarea
+                    value={checklistForm.description}
                     onChange={(event) =>
-                      setChecklistForm((current) => ({ ...current, required: event.target.checked }))
+                      setChecklistForm((current) => ({ ...current, description: event.target.value }))
                     }
+                    rows={2}
+                    className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
                   />
-                  Required
                 </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={checklistForm.active}
-                    onChange={(event) =>
-                      setChecklistForm((current) => ({ ...current, active: event.target.checked }))
-                    }
-                  />
-                  Active
-                </label>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void saveChecklistTemplate()}
-                  className="inline-flex items-center rounded-xl bg-[var(--accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] transition hover:brightness-110 pointer-coarse:min-h-11"
-                >
-                  {editingChecklistId ? "Save Changes" : "Add Item"}
-                </button>
-                {(editingChecklistId || checklistForm.label || checklistForm.description) ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={FIELD_LABEL}>
+                    <span className={FIELD_LABEL_TEXT}>Category</span>
+                    <select
+                      value={checklistForm.category}
+                      onChange={(event) =>
+                        setChecklistForm((current) => ({ ...current, category: event.target.value }))
+                      }
+                      className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
+                    >
+                      {CHECKLIST_CATEGORY_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={FIELD_LABEL}>
+                    <span className={FIELD_LABEL_TEXT}>Sort order (optional)</span>
+                    <input
+                      inputMode="numeric"
+                      value={checklistForm.sortOrder}
+                      onChange={(event) =>
+                        setChecklistForm((current) => ({ ...current, sortOrder: event.target.value }))
+                      }
+                      className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-4 text-sm text-[var(--ink-muted)]">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={checklistForm.required}
+                      onChange={(event) =>
+                        setChecklistForm((current) => ({ ...current, required: event.target.checked }))
+                      }
+                    />
+                    Required
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={checklistForm.active}
+                      onChange={(event) =>
+                        setChecklistForm((current) => ({ ...current, active: event.target.checked }))
+                      }
+                    />
+                    Active
+                  </label>
+                </div>
+                <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={resetChecklistForm}
-                    className="inline-flex items-center rounded-xl border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-strong)] pointer-coarse:min-h-11"
+                    onClick={() => void saveChecklistTemplate()}
+                    className="inline-flex items-center rounded-xl bg-[var(--accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] transition hover:brightness-110 pointer-coarse:min-h-11"
                   >
-                    Cancel
+                    {editingChecklistId ? "Save Changes" : "Add Item"}
                   </button>
-                ) : null}
+                  {(editingChecklistId || checklistForm.label || checklistForm.description) ? (
+                    <button
+                      type="button"
+                      onClick={resetChecklistForm}
+                      className="inline-flex items-center rounded-xl border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-strong)] pointer-coarse:min-h-11"
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </section>
 
         <section className="surface-section p-5">
@@ -822,31 +827,33 @@ export default function SpokesManager() {
                       <p className="mt-2 text-sm leading-6 text-[var(--ink-muted)]">{template.description}</p>
                     ) : null}
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingModuleId(template.id);
-                        setModuleForm({
-                          label: template.label,
-                          description: template.description || "",
-                          required: template.required,
-                          active: template.active,
-                          sortOrder: String(template.sortOrder),
-                        });
-                      }}
-                      className={`${ROW_ACTION} text-success hover:text-[var(--ink-strong)] hover:underline`}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteTemplate("module", template.id)}
-                      className={ROW_DELETE}
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  {canEdit && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingModuleId(template.id);
+                          setModuleForm({
+                            label: template.label,
+                            description: template.description || "",
+                            required: template.required,
+                            active: template.active,
+                            sortOrder: String(template.sortOrder),
+                          });
+                        }}
+                        className={`${ROW_ACTION} text-success hover:text-[var(--ink-strong)] hover:underline`}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteTemplate("module", template.id)}
+                        className={ROW_DELETE}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -858,83 +865,85 @@ export default function SpokesManager() {
             ) : null}
           </div>
 
-          <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4">
-            <h4 className="text-sm font-semibold text-[var(--ink-strong)]">
-              {editingModuleId ? "Edit module" : "Add module"}
-            </h4>
-            <div className="mt-3 grid gap-3">
-              <label className={FIELD_LABEL}>
-                <span className={FIELD_LABEL_TEXT}>Module label</span>
-                <input
-                  value={moduleForm.label}
-                  onChange={(event) => setModuleForm((current) => ({ ...current, label: event.target.value }))}
-                  className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                />
-              </label>
-              <label className={FIELD_LABEL}>
-                <span className={FIELD_LABEL_TEXT}>Description</span>
-                <textarea
-                  value={moduleForm.description}
-                  onChange={(event) =>
-                    setModuleForm((current) => ({ ...current, description: event.target.value }))
-                  }
-                  rows={2}
-                  className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                />
-              </label>
-              <label className={FIELD_LABEL}>
-                <span className={FIELD_LABEL_TEXT}>Sort order (optional)</span>
-                <input
-                  inputMode="numeric"
-                  value={moduleForm.sortOrder}
-                  onChange={(event) =>
-                    setModuleForm((current) => ({ ...current, sortOrder: event.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
-                />
-              </label>
-              <div className="flex flex-wrap gap-4 text-sm text-[var(--ink-muted)]">
-                <label className="flex items-center gap-2">
+          {canEdit && (
+            <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4">
+              <h4 className="text-sm font-semibold text-[var(--ink-strong)]">
+                {editingModuleId ? "Edit module" : "Add module"}
+              </h4>
+              <div className="mt-3 grid gap-3">
+                <label className={FIELD_LABEL}>
+                  <span className={FIELD_LABEL_TEXT}>Module label</span>
                   <input
-                    type="checkbox"
-                    checked={moduleForm.required}
-                    onChange={(event) =>
-                      setModuleForm((current) => ({ ...current, required: event.target.checked }))
-                    }
+                    value={moduleForm.label}
+                    onChange={(event) => setModuleForm((current) => ({ ...current, label: event.target.value }))}
+                    className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
                   />
-                  Required
                 </label>
-                <label className="flex items-center gap-2">
+                <label className={FIELD_LABEL}>
+                  <span className={FIELD_LABEL_TEXT}>Description</span>
+                  <textarea
+                    value={moduleForm.description}
+                    onChange={(event) =>
+                      setModuleForm((current) => ({ ...current, description: event.target.value }))
+                    }
+                    rows={2}
+                    className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
+                  />
+                </label>
+                <label className={FIELD_LABEL}>
+                  <span className={FIELD_LABEL_TEXT}>Sort order (optional)</span>
                   <input
-                    type="checkbox"
-                    checked={moduleForm.active}
+                    inputMode="numeric"
+                    value={moduleForm.sortOrder}
                     onChange={(event) =>
-                      setModuleForm((current) => ({ ...current, active: event.target.checked }))
+                      setModuleForm((current) => ({ ...current, sortOrder: event.target.value }))
                     }
+                    className="w-full rounded-xl border border-[var(--border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-strong)]"
                   />
-                  Active
                 </label>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void saveModuleTemplate()}
-                  className="inline-flex items-center rounded-xl bg-[var(--accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] transition hover:brightness-110 pointer-coarse:min-h-11"
-                >
-                  {editingModuleId ? "Save Changes" : "Add Module"}
-                </button>
-                {(editingModuleId || moduleForm.label || moduleForm.description) ? (
+                <div className="flex flex-wrap gap-4 text-sm text-[var(--ink-muted)]">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={moduleForm.required}
+                      onChange={(event) =>
+                        setModuleForm((current) => ({ ...current, required: event.target.checked }))
+                      }
+                    />
+                    Required
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={moduleForm.active}
+                      onChange={(event) =>
+                        setModuleForm((current) => ({ ...current, active: event.target.checked }))
+                      }
+                    />
+                    Active
+                  </label>
+                </div>
+                <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={resetModuleForm}
-                    className="inline-flex items-center rounded-xl border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-strong)] pointer-coarse:min-h-11"
+                    onClick={() => void saveModuleTemplate()}
+                    className="inline-flex items-center rounded-xl bg-[var(--accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] transition hover:brightness-110 pointer-coarse:min-h-11"
                   >
-                    Cancel
+                    {editingModuleId ? "Save Changes" : "Add Module"}
                   </button>
-                ) : null}
+                  {(editingModuleId || moduleForm.label || moduleForm.description) ? (
+                    <button
+                      type="button"
+                      onClick={resetModuleForm}
+                      className="inline-flex items-center rounded-xl border border-[var(--border)] px-4 py-2 text-sm text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-strong)] pointer-coarse:min-h-11"
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </section>
       </div>
       {confirmDialog}

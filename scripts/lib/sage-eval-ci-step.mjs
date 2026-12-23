@@ -149,7 +149,7 @@ export function outcomeForExit(step, stage, code, env) {
   if (code === EXIT_UNAVAILABLE) {
     return {
       exitCode: notRunExit(EXIT_UNAVAILABLE, env),
-      annotation: `::error::${step.label} NOT RUN — ${cause} refused the key or model, or could not be reached (not a pass)`,
+      annotation: `::error::${step.label} NOT RUN — ${cause} refused the key or model, was down, or could not be reached (not a pass)`,
       summary: line(step, `NOT RUN — ${cause} key, model or connection unavailable${when}`),
     };
   }

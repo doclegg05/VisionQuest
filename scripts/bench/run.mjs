@@ -19,6 +19,8 @@
  *      samples behind a floored metric)
  *   2  a usage or config error (unknown suite/tier, unparseable config,
  *      --update-baseline without --reason)
+ *   3  with --compare: nothing regressed, but at least one gate- or
+ *      nightly-tier suite could not reach its AI model (lib/not-run.mjs)
  *
  * Tier decides the consequence, status decides the meaning: a watch-tier
  * suite records FAIL for a human to read but never fails the run.
@@ -45,10 +47,11 @@ import {
 import { isMainModule } from "./lib/entry.mjs";
 import { checkRequires, describeUnmet, resolveEnv } from "./lib/env.mjs";
 import { describeHost, hostFingerprint, withOllama } from "./lib/host.mjs";
+import { NOT_RUN_REASONS, notRunReason } from "./lib/not-run.mjs";
 import { redactDeep } from "./lib/redact.mjs";
 import { buildResult, validateResult } from "./lib/result.mjs";
 import { metricStatus } from "./lib/status.mjs";
-import { compareResults, formatTable, formatValue } from "./compare.mjs";
+import { compareExitCode, compareResults, failureLine, formatTable } from "./compare.mjs";
 
 const KNOWN_FLAGS = new Set([
   "suite",
@@ -193,12 +196,16 @@ export async function runSuite({ config, repoRoot, baseline, host, commit, env, 
       throw new Error("run(ctx) must resolve to { metrics: [...] }");
     }
   } catch (error) {
+    const detail = error?.stack ? `${error.message}\n${error.stack}` : String(error?.message ?? error);
+    const notRun = notRunReason(error);
     return buildResult({
       ...common,
       durationMs: Date.now() - started,
       metrics: [],
       status: "error",
-      error: error?.stack ? `${error.message}\n${error.stack}` : String(error?.message ?? error),
+      // The plain reason goes first: every reader quotes only the first line.
+      error: notRun ? `${NOT_RUN_REASONS[notRun]}.\n${detail}` : detail,
+      ...(notRun ? { notRun } : {}),
     });
   }
 
@@ -434,6 +441,7 @@ function printResultsTable(results, out) {
         floor: null,
         status: result.status,
         note: result.error ? result.error.split("\n")[0] : (result.skipped ?? ""),
+        notRun: notRunReason(result),
       });
       continue;
     }
@@ -613,17 +621,9 @@ async function main() {
   const { failures } = compareResults({ results, baseline });
   if (failures.length > 0) {
     out("");
-    for (const failure of failures) {
-      out(
-        `FAIL ${failure.suite}.${failure.metric} (${failure.tier}) — ` +
-          `${formatValue(failure.value, failure.unit)} against floor ` +
-          `${formatValue(failure.floor, failure.unit)}` +
-          (failure.note ? ` — ${failure.note}` : "")
-      );
-    }
-    process.exit(1);
+    for (const failure of failures) out(failureLine(failure));
   }
-  process.exit(0);
+  process.exit(compareExitCode(failures));
 }
 
 if (isMainModule(import.meta.url)) {
