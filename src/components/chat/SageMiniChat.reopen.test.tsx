@@ -213,6 +213,20 @@ describe("SageMiniChat opened again", () => {
     assert.equal(lastSentTo(), "c", "what they type next stays with it");
   });
 
+  it("sends the files a person attached, and only with that message", async () => {
+    await open();
+    const box = () => elements().find((el) => typeof el.props.onSend === "function");
+    const lastFiles = () => (sent.filter(({ url }) => url === SEND).at(-1)?.body as { attachmentIds?: string[] }).attachmentIds;
+
+    instead[SEND] = reply("a", "I see it.");
+    await fire(box(), "onSend", "Is this signed?", ["file-1", "file-2"]);
+    assert.deepEqual(lastFiles(), ["file-1", "file-2"]);
+    assert.equal(lastSentTo(), "a");
+
+    await say("Thanks");
+    assert.equal(lastFiles(), undefined);
+  });
+
   it("warms the model up once per page", async () => {
     await open();
     await reopen();

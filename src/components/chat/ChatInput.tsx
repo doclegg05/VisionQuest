@@ -9,7 +9,7 @@ import { CommandPalette } from "./CommandPalette";
 import { fillMessageBox, textAfterClosingCommands } from "./fill-message-box";
 import { useDemoAccount } from "@/components/demo/DemoAccountContext";
 import { DemoPrivacyNotice } from "@/components/demo/DemoPrivacyNotice";
-import { chatRoleCanAttachFiles, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
+import { MAX_CHAT_ATTACHMENTS, chatRoleCanAttachFiles, type ChatRole, type SlashCommand } from "@/lib/chat/commands";
 
 /**
  * What the chat upload route accepts (`validateFile` in src/lib/storage.ts,
@@ -194,6 +194,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
     setMessage("");
     setAttachments([]);
     setUploadStatus(null);
+    setUploadError(null);
     setPaletteOpen(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -255,8 +256,12 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
 
   const handleFileButton = useCallback(() => {
     if (disabled || uploading) return;
+    if (attachments.length >= MAX_CHAT_ATTACHMENTS) {
+      setUploadError(`You can send ${MAX_CHAT_ATTACHMENTS} files in one message. Send these first, or remove one.`);
+      return;
+    }
     fileInputRef.current?.click();
-  }, [disabled, uploading]);
+  }, [disabled, uploading, attachments.length]);
 
   const handleFileChange = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -308,6 +313,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
 
   const removeAttachment = useCallback((id: string) => {
     setAttachments((current) => current.filter((attachment) => attachment.id !== id));
+    setUploadError(null);
   }, []);
 
   const canSend = message.trim().length > 0 || attachments.length > 0;

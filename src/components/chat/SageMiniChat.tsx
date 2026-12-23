@@ -177,7 +177,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
 
   /** Sends to the chat with this id, or starts a new chat when it is null. */
   const sendTo = useCallback(
-    async (chatId: string | null, text: string) => {
+    async (chatId: string | null, text: string, attachmentIds?: string[]) => {
       latestRef.current++;
       unsavedRef.current = true;
       setLoadFailed(false);
@@ -195,7 +195,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         const res = await apiFetch("/api/chat/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, conversationId: chatId }),
+          body: JSON.stringify({ message: text, conversationId: chatId, attachmentIds }),
         });
 
         if (!res.ok) {
@@ -405,7 +405,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
       {/* Input */}
       {/* Only coordinators get their own chat role here (no attach button);
           everyone else keeps the composer's default, as before. */}
-      <ChatInput onSend={(text) => sendTo(conversationId, text)} disabled={isLoading} compact role={isCoordinator ? "coordinator" : undefined} />
+      <ChatInput onSend={(text, attachmentIds) => sendTo(conversationId, text, attachmentIds)} disabled={isLoading} compact role={isCoordinator ? "coordinator" : undefined} />
     </div>
   );
 }

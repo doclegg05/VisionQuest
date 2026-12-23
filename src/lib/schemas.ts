@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { badRequest } from "./api-error";
+import { MAX_CHAT_ATTACHMENTS } from "./chat/commands";
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -170,7 +171,7 @@ export const chatSendSchema = z.object({
   targetStudentId: z.string().cuid("Invalid student ID.").nullish(),
   // Phase 3: FileUpload ids attached to this turn (chat uploads). Gists are
   // loaded server-side, ownership-checked — never client-supplied.
-  attachmentIds: z.array(z.string().cuid("Invalid attachment ID.")).max(3).optional(),
+  attachmentIds: z.array(z.string().cuid("Invalid attachment ID.")).max(MAX_CHAT_ATTACHMENTS).optional(),
 });
 
 // ─── Settings Schemas ───────────────────────────────────────────────────────

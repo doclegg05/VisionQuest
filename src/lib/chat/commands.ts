@@ -206,6 +206,9 @@ export function getStarterChips(role: ChatRole): StarterChip[] {
   return STARTER_CHIPS[role];
 }
 
+/** The most files one chat message can carry. The server refuses a message with more. */
+export const MAX_CHAT_ATTACHMENTS = 3;
+
 /**
  * Whether the chat composer offers file attachments. Coordinators hold no
  * upload or attachment tool, and /api/chat/upload refuses them.
