@@ -1,6 +1,7 @@
 import archiver from "archiver";
 import path from "path";
 import { Writable } from "stream";
+import { finished } from "stream/promises";
 import { prisma } from "./db";
 import { downloadFile, uploadFile } from "./storage";
 import { FORMS } from "./spokes/forms";
@@ -1177,13 +1178,10 @@ export async function generateStudentArchive(
   // 21. Add manifest
   archive.append(JSON.stringify(manifest, null, 2), { name: "manifest.json" });
 
-  await archive.finalize();
-
-  // Wait for stream to finish
-  await new Promise<void>((resolve, reject) => {
-    bufferStream.on("finish", resolve);
-    bufferStream.on("error", reject);
-  });
+  // Both at once, not one after the other. The stream has already finished by
+  // the time finalize() resolves, so a listener added after it waits for ever:
+  // nothing is stored, and the request gets no answer.
+  await Promise.all([finished(bufferStream), archive.finalize()]);
 
   const zipBuffer = Buffer.concat(chunks);
 
