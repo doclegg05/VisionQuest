@@ -35,6 +35,9 @@ before(async () => {
 beforeEach(async () => {
   table.reset();
   mock.method(console, "error", () => {});
+  // A message's id is the time it was made. Only a test can make two in one millisecond.
+  let now = Date.now();
+  mock.method(Date, "now", () => now++);
   const stub = stubServer(({ url }) => {
     if (url === "/api/chat/conversations") return { status: 200, body: { conversations: [] } };
     if (url !== SEND) return { status: 404 };
