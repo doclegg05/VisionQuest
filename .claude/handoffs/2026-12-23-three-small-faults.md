@@ -7,6 +7,7 @@ Branch `fix/three-small-faults`, on top of `fix/two-small-faults` (#357). The tw
 - **Storage keys in logs**: a storage key starts with the student id, and four log lines held one. They now hold the one-way student key, with the file's row id where the row stays. The resume cleanup and the "archive created" line also keep the last part of the key (`object`), because nothing else says where that file is. ESLint refuses a `storageKey` in a log call.
 - **Try again in the full chat**: it sends the attached files again, each time. The message on screen remembers them (`attachmentIds` on `ChatMessage`). The server needed no change.
 - **Chat box**: after a file is removed, the box says it "was removed". A file still uploading keeps its own line.
+- **Vision board**: resizing a pin raises its saved layer at every step, so a pin could cover the Add Note and Link Goal forms, now and on later visits. #349 made that number save properly, which made this worse. The canvas now keeps its pins' layers to itself (`isolate`). Lookout found it on #358.
 
 ## What was checked
 
