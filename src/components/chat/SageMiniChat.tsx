@@ -175,8 +175,9 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
     });
   }, [open]);
 
-  const handleSend = useCallback(
-    async (text: string) => {
+  /** Sends to the chat with this id, or starts a new chat when it is null. */
+  const sendTo = useCallback(
+    async (chatId: string | null, text: string) => {
       latestRef.current++;
       unsavedRef.current = true;
       setLoadFailed(false);
@@ -194,7 +195,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         const res = await apiFetch("/api/chat/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, conversationId }),
+          body: JSON.stringify({ message: text, conversationId: chatId }),
         });
 
         if (!res.ok) {
@@ -272,20 +273,20 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         setIsLoading(false);
       }
     },
-    [conversationId, checkProgression, isStaff]
+    [checkProgression, isStaff]
   );
 
   // Auto-send initial message when provided via prop
   useEffect(() => {
     if (open && initialMessage && !isLoading && initialMessageSentRef.current !== initialMessage) {
       initialMessageSentRef.current = initialMessage;
-      // Start a fresh conversation for contextual asks
+      // A question from a page starts a new chat, so two students never share one.
       setConversationId(null);
       setMessages([]);
       onInitialMessageConsumed?.();
-      void handleSend(initialMessage);
+      void sendTo(null, initialMessage);
     }
-  }, [open, initialMessage, isLoading, handleSend, onInitialMessageConsumed]);
+  }, [open, initialMessage, isLoading, sendTo, onInitialMessageConsumed]);
 
   if (!open) return null;
 
@@ -404,7 +405,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
       {/* Input */}
       {/* Only coordinators get their own chat role here (no attach button);
           everyone else keeps the composer's default, as before. */}
-      <ChatInput onSend={handleSend} disabled={isLoading} compact role={isCoordinator ? "coordinator" : undefined} />
+      <ChatInput onSend={(text) => sendTo(conversationId, text)} disabled={isLoading} compact role={isCoordinator ? "coordinator" : undefined} />
     </div>
   );
 }

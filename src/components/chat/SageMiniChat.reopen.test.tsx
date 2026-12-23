@@ -194,6 +194,25 @@ describe("SageMiniChat opened again", () => {
     assert.deepEqual(shown(), ["Hi", "Hello."]);
   });
 
+  it("answers a question from a page in a new chat, not in the one that is open", async () => {
+    await open();
+    const ask = (question: string) => () =>
+      SageMiniChat({ open: true, onClose: () => {}, role: "teacher", initialMessage: question });
+
+    instead[SEND] = reply("b", "About Ana.");
+    await table.mount(ask("Help with Ana"));
+    assert.equal(lastSentTo(), null);
+    assert.deepEqual(shown(), ["Help with Ana", "About Ana."]);
+
+    instead[SEND] = reply("c", "About Ben.");
+    await table.mount(ask("Help with Ben"));
+    assert.equal(lastSentTo(), null);
+    assert.deepEqual(shown(), ["Help with Ben", "About Ben."]);
+
+    await say("Tell me more");
+    assert.equal(lastSentTo(), "c", "what they type next stays with it");
+  });
+
   it("warms the model up once per page", async () => {
     await open();
     await reopen();
