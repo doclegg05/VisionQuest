@@ -367,6 +367,26 @@ describe("wrapWithBudgetDetection — a provider that was never reached", () => 
     }, (error) => !isEvalAbort(error));
   });
 
+  // Issue #339's other half: a 503 to every call was graded as a failed case each time.
+  const serverError = (status) => () =>
+    Object.assign(new Error(`OpenRouter request failed (${status}, unavailable)`), { name: "OpenRouterError", kind: "unavailable", status });
+
+  for (const status of [408, 500, 502, 503]) {
+    it(`aborts the run when the provider answers ${status} before any call has succeeded`, async () => {
+      const wrapped = wrapWithBudgetDetection(provider("openrouter", serverError(status)));
+      await assert.rejects(
+        () => wrapped.generateResponse("sys", []),
+        (error) => error instanceof EvalProviderUnreachableError && error.message.includes(`HTTP ${status}`),
+      );
+    });
+  }
+
+  it("grades a server error as an ordinary error once any call has succeeded", async () => {
+    const wrapped = wrapWithBudgetDetection(provider("openrouter", serverError(503), { succeedFirst: true }));
+    assert.equal(await wrapped.generateResponse("sys", []), "ok");
+    await assert.rejects(() => wrapped.generateResponse("sys", []), (error) => !isEvalAbort(error));
+  });
+
   it("never treats a timeout as unreachable", async () => {
     const wrapped = wrapWithBudgetDetection(provider("openrouter", openRouterTimeout));
     await assert.rejects(
@@ -767,8 +787,12 @@ describe("classifyEmbeddingFailure", () => {
     assert.ok(classifyEmbeddingFailure(failure("network")) instanceof EvalProviderUnreachableError);
   });
 
-  it("leaves server errors, rate limits, refusals and non-OpenRouter errors alone", () => {
-    for (const error of [failure("unavailable", 503), failure("rate_limited", 429), failure("refused", 403), new Error("boom")]) {
+  it("reads a server error as unreachable, because the preflight is the first call", () => {
+    assert.ok(classifyEmbeddingFailure(failure("unavailable", 503)) instanceof EvalProviderUnreachableError);
+  });
+
+  it("leaves timeouts, rate limits, refusals and non-OpenRouter errors alone", () => {
+    for (const error of [failure("unavailable"), failure("rate_limited", 429), failure("refused", 403), new Error("boom")]) {
       assert.equal(classifyEmbeddingFailure(error), error);
     }
   });
