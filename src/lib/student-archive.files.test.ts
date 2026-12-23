@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 
 import { studentLogKey } from "./log-keys";
+import { ArchiveTooLargeError } from "./student-archive-error";
 
 /**
  * The archive is made before a student is offboarded, so it must hold every
@@ -35,6 +36,8 @@ mock.module("./db", {
 
 /** What storage does with each key. A key that is not named here downloads. */
 let storage: Record<string, "absent" | "fails" | "fails-once"> = {};
+/** What every file holds, when a test cares about its size. */
+let contents: Buffer | null = null;
 const downloadMock = mock.fn(async (key: string) => {
   const state = storage[key];
   if (state === "absent") return null;
@@ -43,7 +46,7 @@ const downloadMock = mock.fn(async (key: string) => {
     delete storage[key];
     throw new Error("storage is down");
   }
-  return { buffer: Buffer.from(`bytes of ${key}`), mimeType: "application/pdf" };
+  return { buffer: contents ?? Buffer.from(`bytes of ${key}`), mimeType: "application/pdf" };
 }) as any;
 const uploadMock = mock.fn(async () => undefined) as any;
 mock.module("./storage", {
@@ -67,6 +70,7 @@ before(async () => {
 beforeEach(() => {
   appended.length = 0;
   storage = {};
+  contents = null;
   for (const fn of [downloadMock, uploadMock, warnMock, errorMock]) fn.mock.resetCalls();
 });
 
@@ -266,5 +270,35 @@ describe("generateStudentArchive with failOnUnreadableFile", () => {
 
     assert.equal(uploadMock.mock.callCount(), 1);
     assert.equal(result.missingFileCount, 2);
+  });
+});
+
+// The ZIP is built in memory and the server has 512 MB for everything, so one
+// student's files must not be able to stop the app for everyone.
+describe("generateStudentArchive with more files than the server can hold", () => {
+  const TEN_MB = 10 * 1024 * 1024;
+
+  it("stops at the file that goes over 50 MB and stores nothing", async () => {
+    contents = Buffer.alloc(TEN_MB);
+    setStudent({ files: Array.from({ length: 8 }, (_, n) => file(`f${n}`, "chat")) });
+
+    await assert.rejects(generateStudentArchive("stu-1", "tch-1"), ArchiveTooLargeError);
+
+    assert.equal(downloadMock.mock.callCount(), 6, "the files after the limit must not be downloaded");
+    assert.equal(uploadMock.mock.callCount(), 0);
+  });
+
+  it("counts a file each time it goes in, because each copy takes up room", async () => {
+    contents = Buffer.alloc(TEN_MB);
+    setStudent({ files: [file("f1", "portfolio")], portfolioItems: Array.from({ length: 6 }, () => ({ fileId: "f1" })) });
+
+    await assert.rejects(generateStudentArchive("stu-1", "tch-1"), ArchiveTooLargeError);
+  });
+
+  it("makes the archive at exactly 50 MB", async () => {
+    contents = Buffer.alloc(TEN_MB);
+    setStudent({ files: Array.from({ length: 5 }, (_, n) => file(`f${n}`, "chat")) });
+
+    assert.equal((await generateStudentArchive("stu-1", "tch-1")).fileCount, 5);
   });
 });

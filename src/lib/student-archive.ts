@@ -7,6 +7,7 @@ import { downloadFile, uploadFile } from "./storage";
 import { FORMS } from "./spokes/forms";
 import { errorForLog } from "./log-error";
 import { logger } from "./logger";
+import { ARCHIVE_FILES_LIMIT_MB, ArchiveTooLargeError } from "./student-archive-error";
 import { safeUploadName } from "./upload-name";
 import { studentLogKey } from "@/lib/log-keys";
 
@@ -40,6 +41,14 @@ const MAX_ENTRY_NAME_LENGTH = 120;
  * untouched," docs/DATA_RETENTION_POLICY.md).
  */
 const ARCHIVE_SIZE_WARNING_BYTES = 25 * 1024 * 1024; // 25 MB
+
+/**
+ * Past this, the archive stops with ArchiveTooLargeError. Making a ZIP takes
+ * about 2.7 times its size in memory, and the server has about 200 MB to
+ * spare, so near 75 MB of files the whole app would stop for everyone. A ZIP
+ * that is streamed to storage would not need a limit (docs/open-items.md).
+ */
+const ARCHIVE_FILES_LIMIT_BYTES = ARCHIVE_FILES_LIMIT_MB * 1024 * 1024;
 
 /**
  * Ticket D5b — the 25 MB warning above measures a buffer already resident;
@@ -922,6 +931,9 @@ export async function generateStudentArchive(
     missingFiles.set(fileId, { ...entry, fileId, filename, reason });
   }
 
+  // Copies count too: one upload can be the file of many forms and items.
+  let fileBytes = 0;
+
   // Helper to add a file to the archive, or to record that it is missing
   async function addFile(
     folder: string,
@@ -931,26 +943,30 @@ export async function generateStudentArchive(
     const fileRecord = fileMap.get(fileId);
     if (!fileRecord) return recordMissing(fileId, entry, "no_file_record");
 
+    let result: Awaited<ReturnType<typeof downloadFile>>;
     try {
-      const result = await downloadFile(fileRecord.storageKey);
-      if (!result) return recordMissing(fileId, entry, "not_in_storage");
-
-      // Reserved only once the download succeeded, so a failed download
-      // does not burn a name and push the next file to " (2)".
-      const archivePath = reserveEntryPath(folder, fileRecord.filename);
-      archive.append(result.buffer, { name: archivePath });
-      manifest.entries.push({ ...entry, path: archivePath });
-      manifest.fileCount++;
-      archivedFileIds.add(fileId);
-      missingFiles.delete(fileId);
+      result = await downloadFile(fileRecord.storageKey);
     } catch (err) {
       logger.error("Archive: failed to download file", {
         student: studentLogKey(studentId),
         fileId,
         error: errorForLog(err),
       });
-      recordMissing(fileId, entry, "could_not_read");
+      return recordMissing(fileId, entry, "could_not_read");
     }
+    if (!result) return recordMissing(fileId, entry, "not_in_storage");
+
+    fileBytes += result.buffer.length;
+    if (fileBytes > ARCHIVE_FILES_LIMIT_BYTES) throw new ArchiveTooLargeError();
+
+    // Reserved only once the download succeeded, so a failed download
+    // does not burn a name and push the next file to " (2)".
+    const archivePath = reserveEntryPath(folder, fileRecord.filename);
+    archive.append(result.buffer, { name: archivePath });
+    manifest.entries.push({ ...entry, path: archivePath });
+    manifest.fileCount++;
+    archivedFileIds.add(fileId);
+    missingFiles.delete(fileId);
   }
 
   /**

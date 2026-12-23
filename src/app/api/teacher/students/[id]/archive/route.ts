@@ -4,6 +4,7 @@ import { assertStaffCanManageStudent } from "@/lib/classroom";
 import { recordStudentView, tryLogAuditEvent } from "@/lib/audit";
 import { downloadFile, getPresignedDownloadUrl } from "@/lib/storage";
 import { generateStudentArchive } from "@/lib/student-archive";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
 import { studentLogKey } from "@/lib/log-keys";
@@ -44,6 +45,9 @@ export const POST = withTeacherAuth(async (session, _req: NextRequest, ctx: unkn
       student: studentLogKey(studentId),
       error: errorForLog(error),
     });
+    if (error instanceof ArchiveTooLargeError) {
+      return NextResponse.json({ error: `${error.message} Tell your program admin.` }, { status: 413 });
+    }
     return NextResponse.json(
       { error: "Failed to generate archive. Please try again." },
       { status: 500 },

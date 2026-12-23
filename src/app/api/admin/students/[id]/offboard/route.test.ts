@@ -8,6 +8,7 @@ import {
   mockRequest,
 } from "@/lib/test-helpers";
 import type { Session } from "@/lib/api-error";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
 
 // Zod's cuid check requires a "c"-prefixed id, matching real Student ids.
 const STUDENT_ID = "cstu0000000000000000001";
@@ -287,6 +288,20 @@ describe("POST /api/admin/students/:id/offboard", () => {
     });
     const res = await callRoute();
     assert.equal(res.status, 500);
+    assert.equal(mockStudentUpdate.mock.callCount(), 0);
+    assert.equal(mockLogAuditEvent.mock.callCount(), 0);
+  });
+
+  it("says why, not to try again, when the student has too many files for one archive", async () => {
+    mockGenerateStudentArchive.mock.mockImplementation(async () => {
+      throw new ArchiveTooLargeError();
+    });
+    const res = await callRoute();
+    assert.equal(res.status, 413);
+    assert.equal(
+      (await res.json()).error,
+      "This student has more than 50 MB of files, which is too much for one archive. The student was not deactivated.",
+    );
     assert.equal(mockStudentUpdate.mock.callCount(), 0);
     assert.equal(mockLogAuditEvent.mock.callCount(), 0);
   });

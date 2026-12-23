@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 import { mockTeacherSession, mockRequest } from "@/lib/test-helpers";
 import type { Session } from "@/lib/api-error";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
+import { isWrittenForPeople } from "@/lib/teacher/student-action";
 
 // AuditLog is admin-only under RLS (audit_log_admin_only). A teacher session
 // writing it through the app client is rejected, and this route used to turn
@@ -180,6 +182,22 @@ describe("POST /api/teacher/students/:id/archive", () => {
     assert.equal(res.status, 500);
     assert.equal(adminAuditCreateMock.mock.callCount(), 0);
     assert.equal(appAuditCreateMock.mock.callCount(), 0);
+  });
+
+  it("says why, not to try again, when the student has too many files for one archive", async () => {
+    generateStudentArchiveMock.mock.mockImplementation(async () => {
+      throw new ArchiveTooLargeError();
+    });
+
+    const res = await callRoute();
+    assert.equal(res.status, 413);
+    const { error } = (await res.json()) as { error: string };
+    assert.equal(
+      error,
+      "This student has more than 50 MB of files, which is too much for one archive. Tell your program admin.",
+    );
+    assert.ok(isWrittenForPeople(error), "the student page would swap this sentence for a general one");
+    assert.equal(adminAuditCreateMock.mock.callCount(), 0);
   });
 });
 

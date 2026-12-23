@@ -8,6 +8,7 @@ Branch `fix/student-archive-gap`, on top of `fix/three-small-faults` (#358). The
 - **Every upload goes in.** It used to copy only the `resume` and `general` categories. Chat attachments, resumes the app made, vision board pictures and earlier copies of a form now go in `files/`. A file already in another folder is not copied twice.
 - **It says what is missing.** `manifest.json` has a `missing` list with the reason for each file. The count is in both routes' answers, their audit rows, one log line and the staff screen.
 - **Offboarding stops when a file could not be read**, before anything changes. It goes on when a file is gone for good. The reason is in the engineering log.
+- **It stops at 50 MB of files**, with a sentence for staff, because a larger ZIP could use up the server's memory. Lookout raised it on #359.
 
 ## What was checked
 
@@ -26,4 +27,4 @@ Branch `fix/student-archive-gap`, on top of `fix/three-small-faults` (#358). The
 
 ## Seen on the way, not changed
 
-"A student with many uploads can use up the server's memory while the archive is made", in `docs/open-items.md`.
+"A student with more than 50 MB of files cannot be archived or offboarded", in `docs/open-items.md`.

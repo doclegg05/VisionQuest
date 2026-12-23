@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { invalidateSessionCache } from "@/lib/auth";
 import { withdrawConnectionsForConsentRevocation } from "@/lib/connect/connections";
 import { generateStudentArchive } from "@/lib/student-archive";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
 import { logAuditEvent } from "@/lib/audit";
 import { errorForLog } from "@/lib/log-error";
 import { logger } from "@/lib/logger";
@@ -121,6 +122,12 @@ export const POST = withAdminAuth(
         student: studentLogKey(studentId),
         error: errorForLog(error),
       });
+      if (error instanceof ArchiveTooLargeError) {
+        return NextResponse.json(
+          { error: `${error.message} The student was not deactivated.` },
+          { status: 413 },
+        );
+      }
       return NextResponse.json(
         {
           error:
