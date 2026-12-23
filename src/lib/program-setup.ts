@@ -1,11 +1,21 @@
 import { prisma } from "@/lib/db";
 
 /**
- * Deletes for the Program Setup lists every class shares. Callers admit admins
+ * Writes for the Program Setup lists every class shares. Callers admit admins
  * only. Row security refuses an instructor's delete of a step or requirement,
  * but allows one of their own students' records of it, so those records must
  * never go in a write that can commit without the rest.
  */
+
+/** The edited row, or null when someone has already deleted it. */
+export async function nullWhenGone<Row>(edit: Promise<Row>): Promise<Row | null> {
+  try {
+    return await edit;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "P2025") return null;
+    throw error;
+  }
+}
 
 /**
  * Deletes an orientation step, or returns null when it is already gone. The

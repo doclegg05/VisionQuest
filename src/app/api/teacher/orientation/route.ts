@@ -4,7 +4,7 @@ import { z } from "zod";
 import { notFound, withAdminAuth, withTeacherAuth } from "@/lib/api-error";
 import { prisma } from "@/lib/db";
 import { logAuditEvent } from "@/lib/audit";
-import { deleteOrientationItem } from "@/lib/program-setup";
+import { deleteOrientationItem, nullWhenGone } from "@/lib/program-setup";
 import { MAX_LENGTHS } from "@/lib/validation";
 import { parseBody } from "@/lib/schemas";
 
@@ -74,7 +74,8 @@ export const PUT = withAdminAuth(async (session, req: Request) => {
   if (required !== undefined) data.required = required;
   if (sortOrder !== undefined) data.sortOrder = sortOrder;
 
-  const item = await prisma.orientationItem.update({ where: { id }, data });
+  const item = await nullWhenGone(prisma.orientationItem.update({ where: { id }, data }));
+  if (!item) throw notFound("Orientation item not found.");
 
   await logAuditEvent({
     actorId: session.id,

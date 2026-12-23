@@ -26,7 +26,10 @@ function client(name: "global" | "tx") {
       findMany: async () => [TEMPLATE],
       aggregate: async () => ({ _max: { sortOrder: 3 } }),
       create: record("template.create"),
-      update: record("template.update"),
+      update: async ({ where }: { where: { id: string } }) => {
+        if (where.id !== TEMPLATE.id) throw Object.assign(new Error("No record was found for an update."), { code: "P2025" });
+        return record("template.update")();
+      },
       delete: async () => {
         if (templateDeleteFails) throw new Error("the database refused");
         return record("template.delete")();
@@ -111,6 +114,12 @@ describe("/api/teacher/certifications template writes", () => {
 
     assert.equal((await send("DELETE", { id: TEMPLATE.id })).status, 500);
     assert.deepEqual(writes, []);
+    assert.equal(logAuditEvent.mock.callCount(), 0);
+  });
+
+  it("editing a requirement that is already gone answers 404 and works out no statuses", async () => {
+    assert.equal((await send("PUT", { id: MISSING_ID, label: "Renamed" })).status, 404);
+    assert.equal(recompute.mock.callCount(), 0);
     assert.equal(logAuditEvent.mock.callCount(), 0);
   });
 

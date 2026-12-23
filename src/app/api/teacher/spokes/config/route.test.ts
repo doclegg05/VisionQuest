@@ -9,6 +9,8 @@ const TEMPLATE = { id: "tpl-1", label: "Dress for success", category: "orientati
 
 let session = mockAdminSession();
 let writes: string[] = [];
+/** The fields the last edit sent to the database. */
+let edited: Record<string, unknown> = {};
 
 function table(name: string) {
   const record = (label: string) => async () => {
@@ -20,7 +22,11 @@ function table(name: string) {
     findUnique: async ({ where }: { where: { id: string } }) => (where.id === TEMPLATE.id ? TEMPLATE : null),
     aggregate: async () => ({ _max: { sortOrder: 0 } }),
     create: record("create"),
-    update: record("update"),
+    update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+      if (where.id !== TEMPLATE.id) throw Object.assign(new Error("No record was found for an update."), { code: "P2025" });
+      edited = data;
+      return record("update")();
+    },
     delete: record("delete"),
   };
 }
@@ -44,7 +50,9 @@ describe("/api/teacher/spokes/config writes", () => {
   beforeEach(() => {
     session = mockAdminSession();
     writes = [];
+    edited = {};
     logAuditEvent.mock.resetCalls();
+    mock.method(console, "error", () => {});
   });
 
   for (const entity of ["checklist", "module"] as const) {
@@ -71,6 +79,44 @@ describe("/api/teacher/spokes/config writes", () => {
     it(`deleting a ${entity} that is already gone answers 404 and writes nothing`, async () => {
       assert.equal((await send("DELETE", { entity, id: "gone" })).status, 404);
       assert.deepEqual(writes, []);
+    });
+
+    it(`editing a ${entity} that is already gone answers 404`, async () => {
+      assert.equal((await send("PUT", { entity, id: "gone", label: "Renamed" })).status, 404);
+      assert.equal(logAuditEvent.mock.callCount(), 0);
+    });
+
+    // The form sends "" for an empty box, and Number("") is 0: the top of the list.
+    for (const blank of ["", "  ", null]) {
+      it(`editing a ${entity} with the sort order ${JSON.stringify(blank)} keeps its place`, async () => {
+        assert.equal((await send("PUT", { entity, id: TEMPLATE.id, label: "Renamed", sortOrder: blank })).status, 200);
+        assert.equal(edited.label, "Renamed");
+        assert.equal(edited.sortOrder, undefined);
+      });
+    }
+
+    it(`editing a ${entity} saves a sort order that was typed, 0 included`, async () => {
+      for (const [typed, saved] of [["4", 4], ["0", 0], [7, 7]] as const) {
+        assert.equal((await send("PUT", { entity, id: TEMPLATE.id, sortOrder: typed })).status, 200);
+        assert.equal(edited.sortOrder, saved);
+      }
+    });
+
+    it(`editing a ${entity} refuses a sort order that is not a whole number`, async () => {
+      for (const typed of ["first", "1.5"]) {
+        const res = await send("PUT", { entity, id: TEMPLATE.id, sortOrder: typed });
+        assert.equal(res.status, 400);
+        assert.deepEqual((await res.json()).error, "Sort order must be a whole number.");
+      }
+      assert.deepEqual(writes, []);
+    });
+
+    it(`editing a ${entity} clears a description that was emptied and leaves out what was not sent`, async () => {
+      await send("PUT", { entity, id: TEMPLATE.id, description: "", active: false });
+      assert.equal(edited.description, null);
+      assert.equal(edited.active, false);
+      assert.equal(edited.label, undefined);
+      assert.equal(edited.required, undefined);
     });
   }
 

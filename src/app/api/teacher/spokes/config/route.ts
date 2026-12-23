@@ -1,7 +1,27 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { notFound, withAdminAuth, withTeacherAuth } from "@/lib/api-error";
 import { logAuditEvent } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import { nullWhenGone } from "@/lib/program-setup";
+import { parseBody } from "@/lib/schemas";
+
+const NOT_AN_ORDER = "Sort order must be a whole number.";
+
+const templateUpdateSchema = z.object({
+  entity: z.enum(["checklist", "module"], "entity must be checklist or module."),
+  id: z.string("id is required.").min(1, "id is required."),
+  label: z.string().trim().optional(),
+  description: z.string().trim().optional(),
+  category: z.string().trim().optional(),
+  required: z.boolean().optional(),
+  active: z.boolean().optional(),
+  // An empty box means "keep its place". Number("") is 0, the top of the list.
+  sortOrder: z.preprocess(
+    (value) => (value === null || (typeof value === "string" && !value.trim()) ? undefined : value),
+    z.coerce.number(NOT_AN_ORDER).int(NOT_AN_ORDER).optional(),
+  ),
+});
 
 function isTemplateEntity(value: unknown): value is "checklist" | "module" {
   return value === "checklist" || value === "module";
@@ -92,36 +112,27 @@ export const POST = withAdminAuth(async (session, req: Request) => {
 });
 
 export const PUT = withAdminAuth(async (session, req: Request) => {
-  const body = await req.json();
-  if (!isTemplateEntity(body.entity)) {
-    return NextResponse.json({ error: "entity must be checklist or module." }, { status: 400 });
-  }
-  if (typeof body.id !== "string" || !body.id) {
-    return NextResponse.json({ error: "id is required." }, { status: 400 });
-  }
+  const { entity, id, label, description, category, required, active, sortOrder } = await parseBody(
+    req,
+    templateUpdateSchema,
+  );
+  // An emptied description is cleared. Anything left undefined stays as it is.
+  const data = {
+    label: label || undefined,
+    description: description === "" ? null : description,
+    required,
+    active,
+    sortOrder,
+  };
 
-  if (body.entity === "checklist") {
-    const template = await prisma.spokesChecklistTemplate.update({
-      where: { id: body.id },
-      data: {
-        label: typeof body.label === "string" && body.label.trim() ? body.label.trim() : undefined,
-        description:
-          body.description === ""
-            ? null
-            : typeof body.description === "string"
-              ? body.description.trim()
-              : undefined,
-        category:
-          body.category === ""
-            ? "orientation"
-            : typeof body.category === "string"
-              ? body.category.trim()
-              : undefined,
-        required: typeof body.required === "boolean" ? body.required : undefined,
-        active: typeof body.active === "boolean" ? body.active : undefined,
-        sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : undefined,
-      },
-    });
+  if (entity === "checklist") {
+    const template = await nullWhenGone(
+      prisma.spokesChecklistTemplate.update({
+        where: { id },
+        data: { ...data, category: category === "" ? "orientation" : category },
+      }),
+    );
+    if (!template) throw notFound("SPOKES checklist item not found.");
 
     await logAuditEvent({
       actorId: session.id,
@@ -136,21 +147,8 @@ export const PUT = withAdminAuth(async (session, req: Request) => {
     return NextResponse.json({ template });
   }
 
-  const template = await prisma.spokesModuleTemplate.update({
-    where: { id: body.id },
-    data: {
-      label: typeof body.label === "string" && body.label.trim() ? body.label.trim() : undefined,
-      description:
-        body.description === ""
-          ? null
-          : typeof body.description === "string"
-            ? body.description.trim()
-            : undefined,
-      required: typeof body.required === "boolean" ? body.required : undefined,
-      active: typeof body.active === "boolean" ? body.active : undefined,
-      sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : undefined,
-    },
-  });
+  const template = await nullWhenGone(prisma.spokesModuleTemplate.update({ where: { id }, data }));
+  if (!template) throw notFound("SPOKES module not found.");
 
   await logAuditEvent({
     actorId: session.id,
