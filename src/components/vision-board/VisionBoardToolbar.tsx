@@ -13,6 +13,17 @@ interface GoalOption {
   content: string;
 }
 
+/** Which control failed, so the message shows next to it. */
+interface ToolbarFailure {
+  at: "image" | "note" | "goal" | "goalList";
+  text: string;
+}
+
+const IMAGE_FAILED = "We couldn't add that picture. Please try again.";
+const NOTE_FAILED = "We couldn't pin that note. Your words are still here. Please try again.";
+const GOAL_FAILED = "We couldn't pin that goal. Please try again.";
+const GOAL_LIST_FAILED = "We couldn't load your goals. Please try again.";
+
 const NOTE_COLOR_OPTIONS = [
   { id: "yellow", label: "Yellow", className: "bg-warning-soft border-warning" },
   { id: "pink", label: "Pink", className: "bg-danger-soft border-danger" },
@@ -31,6 +42,7 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
   const [noteColor, setNoteColor] = useState("yellow");
   const [goals, setGoals] = useState<GoalOption[]>([]);
   const [loadingGoals, setLoadingGoals] = useState(false);
+  const [failure, setFailure] = useState<ToolbarFailure | null>(null);
 
   // Upload image
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -38,13 +50,20 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
     if (!file) return;
 
     setUploading(true);
+    setFailure(null);
     try {
       // Step 1: Upload file
       const formData = new FormData();
       formData.append("file", file);
       formData.append("category", "vision-board");
       const fileRes = await fetch("/api/files", { method: "POST", body: formData });
-      if (!fileRes.ok) throw new Error("Upload failed");
+      if (fileRes.status === 400) {
+        // The server names what is wrong with the file, such as its size or type.
+        const refusal: { error?: string } = await fileRes.json();
+        setFailure({ at: "image", text: refusal.error || IMAGE_FAILED });
+        return;
+      }
+      if (!fileRes.ok) throw new Error(`Upload failed with status ${fileRes.status}`);
       const fileData = await fileRes.json();
 
       // Step 2: Create vision board item
@@ -53,9 +72,11 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "image", fileId: fileData.file.id }),
       });
-      if (itemRes.ok) onItemAdded();
+      if (!itemRes.ok) throw new Error(`Pinning failed with status ${itemRes.status}`);
+      onItemAdded();
     } catch (err) {
       console.error("Image upload failed:", err instanceof Error ? err.message : "Unknown error");
+      setFailure({ at: "image", text: IMAGE_FAILED });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -65,53 +86,59 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
   // Add note
   async function handleAddNote() {
     if (!noteText.trim()) return;
+    setFailure(null);
     try {
       const res = await fetch("/api/vision-board", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "note", content: noteText.trim(), color: noteColor }),
       });
-      if (res.ok) {
-        setNoteText("");
-        setShowNoteForm(false);
-        onItemAdded();
-      }
+      if (!res.ok) throw new Error(`Pinning failed with status ${res.status}`);
+      setNoteText("");
+      setShowNoteForm(false);
+      onItemAdded();
     } catch (err) {
       console.error("Add note failed:", err instanceof Error ? err.message : "Unknown error");
+      setFailure({ at: "note", text: NOTE_FAILED });
     }
   }
 
   // Load goals for picker
   async function loadGoals() {
     setLoadingGoals(true);
+    setFailure(null);
     try {
       const params = new URLSearchParams();
       for (const status of GOAL_PLANNING_STATUSES) {
         params.append("status", status);
       }
       const res = await fetch(`/api/goals?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        setGoals(data.goals || []);
-      }
-    } catch {}
-    setLoadingGoals(false);
+      if (!res.ok) throw new Error(`Loading goals failed with status ${res.status}`);
+      const data = await res.json();
+      setGoals(data.goals || []);
+    } catch (err) {
+      console.error("Load goals failed:", err instanceof Error ? err.message : "Unknown error");
+      setFailure({ at: "goalList", text: GOAL_LIST_FAILED });
+    } finally {
+      setLoadingGoals(false);
+    }
   }
 
   // Link goal
   async function handleLinkGoal(goal: GoalOption) {
+    setFailure(null);
     try {
       const res = await fetch("/api/vision-board", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "goal", goalId: goal.id, content: goal.content }),
       });
-      if (res.ok) {
-        setShowGoalPicker(false);
-        onItemAdded();
-      }
+      if (!res.ok) throw new Error(`Pinning failed with status ${res.status}`);
+      setShowGoalPicker(false);
+      onItemAdded();
     } catch (err) {
       console.error("Link goal failed:", err instanceof Error ? err.message : "Unknown error");
+      setFailure({ at: "goal", text: GOAL_FAILED });
     }
   }
 
@@ -126,6 +153,10 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
   }, []);
+
+  const failureNote = failure && (
+    <p role="alert" className="mt-2 text-sm text-[var(--badge-error-text)]">{failure.text}</p>
+  );
 
   return (
     <div className="relative">
@@ -150,7 +181,7 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
 
         {/* Add Note */}
         <button
-          onClick={() => { setShowNoteForm(!showNoteForm); setShowGoalPicker(false); }}
+          onClick={() => { setShowNoteForm(!showNoteForm); setShowGoalPicker(false); setFailure(null); }}
           className="inline-flex min-h-11 items-center gap-2 theme-card rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--ink-strong)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
         >
           📝 Add Note
@@ -161,6 +192,7 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
           onClick={() => {
             setShowGoalPicker(!showGoalPicker);
             setShowNoteForm(false);
+            setFailure(null);
             if (!showGoalPicker) loadGoals();
           }}
           className="inline-flex min-h-11 items-center gap-2 theme-card rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--ink-strong)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
@@ -168,6 +200,8 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
           🎯 Link Goal
         </button>
       </div>
+
+      {failure?.at === "image" && failureNote}
 
       {/* Note form popover */}
       {showNoteForm && (
@@ -207,6 +241,8 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
             ))}
           </div>
 
+          {failure?.at === "note" && failureNote}
+
           <div className="mt-3 flex gap-2">
             <button
               onClick={handleAddNote}
@@ -231,6 +267,13 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
           <p className="text-xs font-semibold text-[var(--ink-muted)] mb-2">Link a Goal</p>
           {loadingGoals ? (
             <p className="text-xs text-[var(--ink-muted)]">Loading goals...</p>
+          ) : failure?.at === "goalList" ? (
+            <>
+              {failureNote}
+              <button type="button" onClick={loadGoals} className="primary-button mt-2 min-h-11 px-4 py-2 text-xs">
+                Try Again
+              </button>
+            </>
           ) : goals.length === 0 ? (
             <p className="text-xs text-[var(--ink-muted)]">No goals in your plan yet. Add one in My Goals or shape one with Sage.</p>
           ) : (
@@ -249,6 +292,7 @@ export default function VisionBoardToolbar({ onItemAdded }: VisionBoardToolbarPr
               ))}
             </div>
           )}
+          {failure?.at === "goal" && failureNote}
           <button
             onClick={() => setShowGoalPicker(false)}
             className="mt-3 flex min-h-11 items-center justify-center theme-card-subtle rounded-lg px-4 py-2 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] w-full"

@@ -1,7 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { ActionNotice } from "./student-detail/ActionNotice";
+import { sendStudentAction, type Notice } from "@/lib/teacher/student-action";
 
 interface OrientationItem {
   id: string;
@@ -15,19 +18,27 @@ interface OrientationItem {
 
 function WelcomeLetterSlot() {
   const [exists, setExists] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { confirm, confirmDialog } = useConfirm();
 
-  useEffect(() => {
-    fetch("/api/teacher/welcome-letter")
-      .then((r) => r.ok ? r.json() : { exists: false })
-      .then((d) => setExists(d.exists))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const checkForLetter = useCallback(async () => {
+    try {
+      const res = await fetch("/api/teacher/welcome-letter");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      setExists(Boolean((await res.json()).exists));
+      setLoad("ready");
+    } catch (err) {
+      console.error("Failed to check for a welcome letter:", err instanceof Error ? err.message : "Unknown error");
+      setLoad("failed");
+    }
   }, []);
+
+  useEffect(() => {
+    void checkForLetter();
+  }, [checkForLetter]);
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -58,12 +69,13 @@ function WelcomeLetterSlot() {
     try {
       const res = await fetch("/api/teacher/welcome-letter", { method: "DELETE" });
       if (res.ok) setExists(false);
+      else setActionError("Delete failed");
     } catch {
       setActionError("Delete failed");
     }
   }
 
-  if (loading) return null;
+  if (load === "loading") return null;
 
   return (
     <div className="theme-card rounded-xl p-4 space-y-2">
@@ -71,7 +83,9 @@ function WelcomeLetterSlot() {
       <p className="text-xs text-[var(--ink-muted)]">
         Upload a welcome letter PDF that students can view from the orientation checklist.
       </p>
-      {exists ? (
+      {load === "failed" ? (
+        <LoadFailed message="We could not check for a welcome letter." onRetry={checkForLetter} />
+      ) : exists ? (
         <div className="flex items-center gap-3">
           <a
             href="/api/forms/download?formId=welcome-letter&mode=view"
@@ -191,7 +205,8 @@ function InlineEditForm({
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 
-export default function OrientationManager() {
+/** Every class shares these steps, so only an admin edits them. Instructors get the list. */
+export default function OrientationManager({ canEdit }: { canEdit: boolean }) {
   const [items, setItems] = useState<OrientationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +214,7 @@ export default function OrientationManager() {
   const [addingNew, setAddingNew] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const { confirm, confirmDialog } = useConfirm();
 
   const fetchItems = useCallback(async () => {
@@ -209,6 +225,9 @@ export default function OrientationManager() {
         const data = await res.json();
         setItems(data.items || []);
         setError(null);
+      } else {
+        // Without this the page says there are no orientation items yet.
+        setError("Failed to load. Please try again.");
       }
     } catch {
       setError("Failed to load. Please try again.");
@@ -224,23 +243,21 @@ export default function OrientationManager() {
   }, [fetchItems]);
 
   async function handleSave(id: string | null, data: { label: string; description: string; required: boolean }) {
-    const method = id ? "PUT" : "POST";
-    const body = id ? { id, ...data } : data;
-
-    try {
-      const res = await fetch("/api/teacher/orientation", {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        setEditingId(null);
-        setAddingNew(false);
-        fetchItems();
-      }
-    } catch {
-      // Error handling
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/orientation",
+      method: id ? "PUT" : "POST",
+      body: id ? { id, ...data } : data,
+      failed: "That orientation item was not saved.",
+    });
+    // On a failure the form stays open with what was typed.
+    if (!result.ok) {
+      setNotice({ kind: "error", text: result.message });
+      return;
     }
+    setEditingId(null);
+    setAddingNew(false);
+    fetchItems();
   }
 
   async function handleDelete(id: string) {
@@ -249,16 +266,15 @@ export default function OrientationManager() {
       message: "Student progress for it is also removed.",
       confirmLabel: "Delete",
     }))) return;
-    try {
-      const res = await fetch("/api/teacher/orientation", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      if (res.ok) fetchItems();
-    } catch {
-      // Error handling
-    }
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/orientation",
+      method: "DELETE",
+      body: { id },
+      failed: "That orientation item was not deleted.",
+    });
+    if (result.ok) fetchItems();
+    else setNotice({ kind: "error", text: result.message });
   }
 
   // ─── Drag and Drop ──────────────────────────────────────────────────────
@@ -295,14 +311,20 @@ export default function OrientationManager() {
     setDragId(null);
     setDragOverId(null);
 
-    // Save new sort orders to server
+    // Save new sort orders to server. A failure stops here, and the reload
+    // below puts back the order the server has.
+    setNotice(null);
     for (let i = 0; i < reordered.length; i++) {
-      if (reordered[i].sortOrder !== i) {
-        await fetch("/api/teacher/orientation", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: reordered[i].id, sortOrder: i }),
-        });
+      if (reordered[i].sortOrder === i) continue;
+      const result = await sendStudentAction({
+        url: "/api/teacher/orientation",
+        method: "PUT",
+        body: { id: reordered[i].id, sortOrder: i },
+        failed: "The new order was not fully saved.",
+      });
+      if (!result.ok) {
+        setNotice({ kind: "error", text: result.message });
+        break;
       }
     }
 
@@ -318,7 +340,7 @@ export default function OrientationManager() {
 
   if (error) return (
     <div className="text-center py-12">
-      <p className="text-[var(--badge-error-text)] mb-4">{error}</p>
+      <p role="alert" className="text-[var(--badge-error-text)] mb-4">{error}</p>
       <button onClick={fetchItems} className="primary-button px-4 py-2 rounded-lg pointer-coarse:min-h-11">
         Try Again
       </button>
@@ -329,12 +351,14 @@ export default function OrientationManager() {
     <div className="space-y-4">
       <WelcomeLetterSlot />
 
-      <p className="text-xs text-[var(--ink-muted)]">Drag items to reorder. Click Edit to modify.</p>
+      <p className="text-xs text-[var(--ink-muted)]">
+        {canEdit ? "Drag items to reorder. Click Edit to modify." : "Every class uses these steps. Ask an admin to change them."}
+      </p>
 
       {/* Item list */}
       {items.length === 0 ? (
         <div className="text-center text-[var(--ink-muted)] py-8 text-sm">
-          No orientation items yet. Add one to get started.
+          No orientation items yet.{canEdit && " Add one to get started."}
         </div>
       ) : (
         <div className="space-y-2">
@@ -353,14 +377,15 @@ export default function OrientationManager() {
             return (
               <div
                 key={item.id}
-                draggable
+                draggable={canEdit}
                 onDragStart={() => handleDragStart(item.id)}
                 onDragOver={(e) => handleDragOver(e, item.id)}
                 onDragLeave={handleDragLeave}
                 onDrop={() => handleDrop(item.id)}
                 onDragEnd={handleDragEnd}
                 className={[
-                  "bg-[var(--surface-raised)] rounded-xl border p-4 flex items-start justify-between gap-3 cursor-grab active:cursor-grabbing transition-all",
+                  "bg-[var(--surface-raised)] rounded-xl border p-4 flex items-start justify-between gap-3 transition-all",
+                  canEdit ? "cursor-grab active:cursor-grabbing" : "",
                   dragOverId === item.id
                     ? "border-[var(--accent-blue)] bg-[var(--badge-info-bg)]/50 scale-[1.01]"
                     : dragId === item.id
@@ -369,7 +394,9 @@ export default function OrientationManager() {
                 ].join(" ")}
               >
                 <div className="flex items-start gap-3 flex-1 min-w-0">
-                  <span className="mt-1 text-[var(--ink-faint)] text-sm select-none" aria-hidden="true">&#x2630;</span>
+                  {canEdit && (
+                    <span className="mt-1 text-[var(--ink-faint)] text-sm select-none" aria-hidden="true">&#x2630;</span>
+                  )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-[var(--ink-strong)]">
                       {item.label}
@@ -382,20 +409,22 @@ export default function OrientationManager() {
                     )}
                   </div>
                 </div>
-                <div className="flex gap-2 shrink-0">
-                  <button
-                    onClick={() => setEditingId(item.id)}
-                    className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-info-text)] px-2 py-1 rounded hover:bg-[var(--badge-info-bg)] transition-colors"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => handleDelete(item.id)}
-                    className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-error-text)] px-2 py-1 rounded hover:bg-[var(--badge-error-bg)] transition-colors"
-                  >
-                    Delete
-                  </button>
-                </div>
+                {canEdit && (
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      onClick={() => setEditingId(item.id)}
+                      className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-info-text)] px-2 py-1 rounded hover:bg-[var(--badge-info-bg)] transition-colors"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => handleDelete(item.id)}
+                      className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-[var(--badge-error-text)] px-2 py-1 rounded hover:bg-[var(--badge-error-bg)] transition-colors"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -403,7 +432,7 @@ export default function OrientationManager() {
       )}
 
       {/* Add new form */}
-      {addingNew ? (
+      {canEdit && (addingNew ? (
         <InlineEditForm
           initial={{ label: "", description: "", required: true }}
           onSave={(data) => handleSave(null, data)}
@@ -416,7 +445,8 @@ export default function OrientationManager() {
         >
           + Add Orientation Item
         </button>
-      )}
+      ))}
+      <ActionNotice notice={notice} onDismiss={() => setNotice(null)} />
       {confirmDialog}
     </div>
   );

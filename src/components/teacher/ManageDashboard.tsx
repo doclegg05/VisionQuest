@@ -27,6 +27,8 @@ type Tab = "orientation" | "learning" | "career" | "forms" | "reports" | "ai";
 interface ManageDashboardProps {
   canViewAudit: boolean;
   canViewAiConfig: boolean;
+  /** Orientation steps, SPOKES templates and certification requirements. Instructors view them. */
+  canEditSharedLists: boolean;
 }
 
 const BASE_TABS: Array<{ key: Tab; label: string; icon: string }> = [
@@ -46,7 +48,7 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function ManageDashboard({ canViewAudit, canViewAiConfig }: ManageDashboardProps) {
+export default function ManageDashboard({ canViewAudit, canViewAiConfig, canEditSharedLists }: ManageDashboardProps) {
   const [tab, setTab] = useState<Tab>("orientation");
   const tabs = canViewAiConfig ? [...BASE_TABS, AI_TAB] : BASE_TABS;
 
@@ -73,11 +75,11 @@ export default function ManageDashboard({ canViewAudit, canViewAiConfig }: Manag
         <div className="space-y-8">
           <section>
             <SectionHeading>Orientation</SectionHeading>
-            <OrientationManager />
+            <OrientationManager canEdit={canEditSharedLists} />
           </section>
           <section>
             <SectionHeading>SPOKES</SectionHeading>
-            <SpokesManager />
+            <SpokesManager canEdit={canEditSharedLists} />
           </section>
         </div>
       )}
@@ -94,7 +96,7 @@ export default function ManageDashboard({ canViewAudit, canViewAiConfig }: Manag
           </section>
           <section>
             <SectionHeading>Certifications</SectionHeading>
-            <CertManager />
+            <CertManager canEdit={canEditSharedLists} />
           </section>
           <section>
             <SectionHeading>Documents</SectionHeading>

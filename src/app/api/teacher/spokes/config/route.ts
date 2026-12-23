@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withTeacherAuth } from "@/lib/api-error";
+import { notFound, withAdminAuth, withTeacherAuth } from "@/lib/api-error";
 import { logAuditEvent } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 
@@ -20,7 +20,9 @@ export const GET = withTeacherAuth(async (_session) => {
   return NextResponse.json({ checklistTemplates, moduleTemplates });
 });
 
-export const POST = withTeacherAuth(async (session, req: Request) => {
+// Every class shares these lists, so only an admin changes them. Row security
+// says the same.
+export const POST = withAdminAuth(async (session, req: Request) => {
   const body = await req.json();
   if (!isTemplateEntity(body.entity)) {
     return NextResponse.json({ error: "entity must be checklist or module." }, { status: 400 });
@@ -89,7 +91,7 @@ export const POST = withTeacherAuth(async (session, req: Request) => {
   return NextResponse.json({ template });
 });
 
-export const PUT = withTeacherAuth(async (session, req: Request) => {
+export const PUT = withAdminAuth(async (session, req: Request) => {
   const body = await req.json();
   if (!isTemplateEntity(body.entity)) {
     return NextResponse.json({ error: "entity must be checklist or module." }, { status: 400 });
@@ -162,7 +164,7 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
   return NextResponse.json({ template });
 });
 
-export const DELETE = withTeacherAuth(async (session, req: Request) => {
+export const DELETE = withAdminAuth(async (session, req: Request) => {
   const body = await req.json();
   if (!isTemplateEntity(body.entity)) {
     return NextResponse.json({ error: "entity must be checklist or module." }, { status: 400 });
@@ -176,6 +178,7 @@ export const DELETE = withTeacherAuth(async (session, req: Request) => {
       where: { id: body.id },
       select: { id: true, label: true },
     });
+    if (!template) throw notFound("SPOKES checklist item not found.");
     await prisma.spokesChecklistTemplate.delete({ where: { id: body.id } });
 
     await logAuditEvent({
@@ -184,7 +187,7 @@ export const DELETE = withTeacherAuth(async (session, req: Request) => {
       action: "teacher.spokes.checklist_template.delete",
       targetType: "spokes_checklist_template",
       targetId: body.id,
-      summary: template ? `Deleted SPOKES checklist item "${template.label}".` : "Deleted a SPOKES checklist item.",
+      summary: `Deleted SPOKES checklist item "${template.label}".`,
     });
 
     return NextResponse.json({ ok: true });
@@ -194,6 +197,7 @@ export const DELETE = withTeacherAuth(async (session, req: Request) => {
     where: { id: body.id },
     select: { id: true, label: true },
   });
+  if (!template) throw notFound("SPOKES module not found.");
   await prisma.spokesModuleTemplate.delete({ where: { id: body.id } });
 
   await logAuditEvent({
@@ -202,7 +206,7 @@ export const DELETE = withTeacherAuth(async (session, req: Request) => {
     action: "teacher.spokes.module_template.delete",
     targetType: "spokes_module_template",
     targetId: body.id,
-    summary: template ? `Deleted SPOKES module "${template.label}".` : "Deleted a SPOKES module.",
+    summary: `Deleted SPOKES module "${template.label}".`,
   });
 
   return NextResponse.json({ ok: true });

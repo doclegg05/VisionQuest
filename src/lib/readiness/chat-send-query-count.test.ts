@@ -67,7 +67,6 @@
  */
 import assert from "node:assert/strict";
 import { before, describe, it, mock } from "node:test";
-import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { EMBEDDING_DIMENSIONS } from "@/lib/ai/embedding-types";
 import { applyChatContextWriteThrough, isChatContextWrite } from "@/lib/chat-context-write-through";
@@ -215,14 +214,6 @@ function rawRows(args: unknown): unknown[] {
   return [];
 }
 
-/** The conversation's one XP award was made on an earlier turn. */
-function alreadyAwarded(): never {
-  throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-    code: "P2002",
-    clientVersion: Prisma.prismaVersion.client,
-  });
-}
-
 const history = [
   { id: "msg-1", role: "user", content: "I want to get better at interviews.", createdAt: NOW },
   { id: "msg-2", role: "assistant", content: "Good goal. What job are you aiming for?", createdAt: NOW },
@@ -278,8 +269,9 @@ const counter = createQueryCounter({
   // The readiness read's grouped orientation read (FS7), answering the same 3 completed items.
   "orientationProgress.groupBy": [{ completed: true, verificationStatus: null, _count: { _all: 3 } }],
   "orientationItem.count": 8,
-  // After the stream: keeps the turn's follow-up work on its ordinary path.
-  "progressionEvent.create": alreadyAwarded,
+  // After the stream: the conversation's one XP award was made on an earlier
+  // turn, so the insert returns no row. Keeps the follow-up work on its ordinary path.
+  "progressionEvent.createManyAndReturn": [],
 });
 
 // `src/lib/db.ts` drops a student's cached chat context when a watched model

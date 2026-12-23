@@ -12,6 +12,7 @@ import ConversationList from "./ConversationList";
 import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
 import BrandLockup from "@/components/ui/BrandLockup";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { StarterChips } from "./StarterChips";
 import {
   GoalReceipt, createReceiptReadGuard, loadGoalsForReceipts, receiptForMessage, showsGoalReceipts,
@@ -19,12 +20,14 @@ import {
 } from "./GoalReceipt";
 import type { ChatRole } from "@/lib/chat/commands";
 import { prepareRetry } from "@/lib/chat/send-outcome";
+import { buildDeepLinkPrefill } from "./deep-link-prefill";
 import { readChatStream, formatToolName, type AgentEventItem } from "./chat-stream";
 import { FailedReplyActions, PROGRAM_SETUP_HREF } from "./FailedReplyActions";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { STAGE_OPENERS } from "@/lib/chat/stage-openers";
 import { determineStage } from "@/lib/sage/stage";
 import { startGoalChecks } from "./goal-polling";
+import { toShownMessages } from "./saved-messages";
 import { runExclusive, shouldFocusRetry, type ChatMessage, type FailedTurn } from "./failed-turn";
 import { useSendAbort } from "./send-abort";
 import { useLogScroll } from "./log-scroll";
@@ -46,30 +49,6 @@ const REQUESTED_STAGE_OPENERS = {
   discovery: STAGE_OPENERS.discovery,
   career_profile_review: STAGE_OPENERS.career_profile_review,
 } as const;
-
-/**
- * Message text from an "Ask Sage" deep link (?prompt=, or ?topic= with ?name=).
- * Anyone can write these URLs, so the text only prefills the input box: the
- * user reads it and presses Send themselves. It is never sent on load (F19).
- */
-function buildDeepLinkPrefill(searchParams: Pick<URLSearchParams, "get">): string {
-  const prompt = searchParams.get("prompt")?.trim();
-  const topic = searchParams.get("topic");
-  const name = searchParams.get("name");
-
-  if (prompt) return prompt.slice(0, 1000);
-  if (topic === "form" && name) {
-    return `Can you tell me about the "${name}" form? What is it for and what do I need to know about it?`;
-  }
-  if (topic === "cert" && name) {
-    return `I'd like to learn about the ${name} certification. What does it involve and how do I get started?`;
-  }
-  if (topic === "platform" && name) {
-    return `Can you help me understand how to use ${name}? How do I get started with it?`;
-  }
-  if (name) return `I have a question about ${name}.`;
-  return "";
-}
 
 function metaString(meta: Record<string, unknown> | undefined, key: string): string | undefined {
   const value = meta?.[key];
@@ -202,6 +181,10 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   /** FS4: begins one goals read; the guard drops it if a newer read or another conversation wins. */
   const beginGoalsRead = useCallback(() => startReceiptRead(receiptGuardRef.current, setGoalReceipts), []);
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
+  /** The chat that did not open. Its id is null when the last chat could not be looked up. */
+  const [openFailure, setOpenFailure] = useState<{ conversationId: string | null } | null>(null);
+  /** Counts opens, new chats and sends. An open that a later one overtook changes nothing. */
+  const openAttemptRef = useRef(0);
   const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
   /**
    * Optimistic greeting shown immediately on a new conversation before SSE
@@ -261,6 +244,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, []);
 
   const loadConversationById = useCallback(async (id: string) => {
+    const attempt = ++openAttemptRef.current;
     try {
       // FS4: goals in time render with the history, so they are not read out again; late ones follow.
       receiptGuardRef.current.changeView();
@@ -270,22 +254,19 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
         apiFetch(`/api/chat/history?conversationId=${id}`), goals, applyGoals,
       );
       const res = loaded.history;
-      if (res.ok) {
-        const data = await res.json();
-        setConversationId(id);
-        jumpNext();
-        setMessages(
-          data.messages.map((m: { id: string; role: string; content: string }) => ({
-            id: m.id,
-            role: m.role === "user" ? "user" : "assistant",
-            content: m.content,
-          }))
-        );
-        if (!loaded.late) applyGoals(loaded.goals);
-        setFailedTurn(null);
-      }
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      if (attempt !== openAttemptRef.current) return;
+      setConversationId(id);
+      jumpNext();
+      setMessages(toShownMessages(data.messages));
+      if (!loaded.late) applyGoals(loaded.goals);
+      setFailedTurn(null);
+      setOpenFailure(null);
     } catch (err) {
       console.error("Failed to load conversation:", err instanceof Error ? err.message : "Unknown error");
+      if (attempt !== openAttemptRef.current) return;
+      setOpenFailure({ conversationId: id });
     }
     setShowSidebar(false);
   }, [role, beginGoalsRead, jumpNext]);
@@ -295,25 +276,25 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, [messages, streamingContent, streamingEvents, scrollToBottom]);
   useScrollToNewReceipts(logRef, goalReceipts, scrollToBottom);
 
-  useEffect(() => {
-    async function loadActiveConversation() {
-      if (requestedStageOpener) return;
-
-      try {
-        const res = await apiFetch("/api/chat/conversations");
-        if (!res.ok) return;
-        const data = await res.json();
-        const active = data.conversations?.find((c: { active: boolean }) => c.active);
-        if (active) {
-          await loadConversationById(active.id);
-        }
-      } catch (err) {
-        console.error("Failed to load conversations:", err instanceof Error ? err.message : "Unknown error");
-      }
+  const loadActiveConversation = useCallback(async () => {
+    const attempt = ++openAttemptRef.current;
+    try {
+      const res = await apiFetch("/api/chat/conversations");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      if (attempt !== openAttemptRef.current) return;
+      const active = data.conversations?.find((c: { active: boolean }) => c.active);
+      if (active) await loadConversationById(active.id);
+      else setOpenFailure(null);
+    } catch (err) {
+      console.error("Failed to load conversations:", err instanceof Error ? err.message : "Unknown error");
+      if (attempt === openAttemptRef.current) setOpenFailure({ conversationId: null });
     }
+  }, [loadConversationById]);
 
-    void loadActiveConversation();
-  }, [loadConversationById, requestedStageOpener]);
+  useEffect(() => {
+    if (!requestedStageOpener) void loadActiveConversation();
+  }, [loadActiveConversation, requestedStageOpener]);
 
   /**
    * B1 — Warmup fetch.
@@ -354,7 +335,14 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
     }
   }, []);
 
+  /** A new chat or a send leaves behind any open that failed or has not ended. */
+  const leaveOpenAttempt = useCallback(() => {
+    openAttemptRef.current++;
+    setOpenFailure(null);
+  }, []);
+
   const startNewChat = () => {
+    leaveOpenAttempt();
     jumpNext(); // The empty chat opens at its top, on the starter chips (log-scroll.ts).
     receiptGuardRef.current.changeView();
     greetingGenerationRef.current++;
@@ -379,6 +367,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   const beginTurnDisplay = useCallback((text: string, isRetry: boolean) => {
     // A Try again from an earlier turn never stays on screen past a new send.
     setFailedTurn(null);
+    leaveOpenAttempt();
     sendNext(); // The reader's own send always goes to the end (log-scroll.ts).
     // B2: loading shows at once, before any network call. A Try again
     // answers the message already on screen, so it adds no new bubble.
@@ -393,7 +382,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
       const isCurrent = () => greetingGenerationRef.current === greetingGeneration;
       startOptimisticGreeting({ opener: requestedStageOpener, deriveStage: deriveStageFromGoals, isCurrent, show: setOptimisticGreeting });
     }
-  }, [conversationId, messages.length, role, localProvider, requestedStageOpener, deriveStageFromGoals, sendNext]);
+  }, [conversationId, messages.length, role, localProvider, requestedStageOpener, deriveStageFromGoals, sendNext, leaveOpenAttempt]);
 
   /**
    * Sets the conversation a send's events name, and refreshes the list once
@@ -551,6 +540,7 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
           onSelect={loadConversationById}
           onNewChat={startNewChat}
           onDelete={(deletedId) => {
+            if (deletedId === openFailure?.conversationId) setOpenFailure(null);
             if (deletedId === conversationId) {
               startNewChat();
             }
@@ -589,6 +579,15 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             About Sage
           </Link>
         </div>
+
+        {openFailure && (
+          <div className="px-4 pt-2">
+            <LoadFailed
+              message="We could not open your chat."
+              onRetry={() => openFailure.conversationId ? loadConversationById(openFailure.conversationId) : loadActiveConversation()}
+            />
+          </div>
+        )}
 
         <div ref={logRef} className={`min-h-0 flex-1 overflow-y-auto px-4 py-2 max-md:basis-0 md:py-5 ${messages.length > 0 ? "max-md:min-h-[8rem]" : "max-md:min-h-[3.75rem]"}`} role="log" aria-label="Conversation with Sage" aria-live="polite" aria-busy={logBusy(isLoading, streamingContent)}>
           <div className="mx-auto max-w-3xl space-y-5">

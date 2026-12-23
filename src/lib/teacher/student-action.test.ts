@@ -82,6 +82,17 @@ describe("sendStudentAction", () => {
     assert.deepEqual(init?.headers, { "Content-Type": "application/json" });
   });
 
+  it("sends a DELETE with no body when the address names what to delete", async () => {
+    const fetchMock = mockFetch(async () => json(200, { ok: true }));
+
+    await sendStudentAction({ url: "/api/teacher/pathways/path-1", method: "DELETE", failed: FAILED });
+
+    const [url, init] = fetchMock.mock.calls[0].arguments;
+    assert.equal(url, "/api/teacher/pathways/path-1");
+    assert.equal(init?.method, "DELETE");
+    assert.equal(init?.body, undefined);
+  });
+
   it("returns the parsed answer when the server says ok", async () => {
     mockFetch(async () => json(200, { ok: true, isActive: false }));
 

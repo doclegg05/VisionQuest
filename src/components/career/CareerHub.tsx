@@ -87,6 +87,11 @@ interface JobsResponse {
   totalSaved: number;
 }
 
+/** What POST /api/jobs/save stored. */
+interface SaveJobResponse {
+  savedJob: { status: SavedJobStatus; notes: string | null; appliedAt: string | null };
+}
+
 export default function CareerHub({
   opportunities,
   events,
@@ -166,6 +171,13 @@ export default function CareerHub({
       const body = await res.json().catch(() => ({}) as { code?: string });
       throw new SaveJobError(describeSaveError(body.code), body.code);
     }
+    // The list stays up during the reload below, so show what was saved now.
+    const { savedJob } = (await res.json()) as SaveJobResponse;
+    const saved = { savedStatus: savedJob.status, savedNotes: savedJob.notes, savedAppliedAt: savedJob.appliedAt };
+    setJobsData((data) => data && {
+      ...data,
+      jobs: data.jobs.map((job) => (job.id === jobId ? { ...job, ...saved } : job)),
+    });
     setRefreshKey((key) => key + 1);
   }, []);
 
@@ -228,7 +240,7 @@ export default function CareerHub({
           </div>
         </div>
 
-        {jobsLoading && (
+        {jobsLoading && !jobsData && (
           <div className="py-12 text-center text-[var(--ink-muted)]">
             Loading jobs...
           </div>
@@ -243,7 +255,8 @@ export default function CareerHub({
           </div>
         )}
 
-        {!jobsLoading && jobsData && (
+        {/* Stays up while the jobs load again: each card holds the status and notes the student has not saved. */}
+        {jobsData && (
           <div className="mt-6 space-y-6">
             {!hasPersonalizedMatches && (
               <div className="surface-section rounded-xl border-l-4 border-[var(--accent-gold)] p-4">
@@ -271,13 +284,18 @@ export default function CareerHub({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h3 className="text-lg font-semibold text-[var(--ink-strong)]">
-                {proximity === "local"
-                  ? "Local Jobs"
-                  : proximity === "remote"
-                    ? "Remote Jobs"
-                    : "All Jobs"}
-              </h3>
+              <div>
+                <h3 className="text-lg font-semibold text-[var(--ink-strong)]">
+                  {proximity === "local"
+                    ? "Local Jobs"
+                    : proximity === "remote"
+                      ? "Remote Jobs"
+                      : "All Jobs"}
+                </h3>
+                <p role="status" className="min-h-5 text-sm text-[var(--ink-muted)]">
+                  {jobsLoading ? "Updating jobs..." : ""}
+                </p>
+              </div>
               <JobFilters
                 cluster={cluster}
                 proximity={proximity}

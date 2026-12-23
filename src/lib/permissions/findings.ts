@@ -2,13 +2,16 @@
  * Places where today's behaviour is inconsistent, surprising or looks unsafe,
  * found while writing the permission table (RH1, 2026-12-01; revised after
  * review the same day). Each is encoded in the table exactly as it behaves;
- * none is fixed here.
+ * none is fixed here. A finding leaves the list when its fix lands, and its
+ * number is not reused. P3 left on 2026-12-22: Program Setup's orientation,
+ * SPOKES and certification lists are admin-only in the routes, as they already
+ * were in the database.
  *
  * `plainWords` entries appear on docs/permissions/who-can-do-what.md under
  * "Things the code does today that you may not expect", in this order.
  */
 export const FINDING_IDS = [
-  "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
+  "P1", "P2", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12",
   "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25", "P26",
   "P27", "P28", "P29", "P30", "P31", "P32", "P33", "P34", "P35",
 ] as const;
@@ -57,16 +60,6 @@ export const FINDINGS: readonly Finding[] = [
       "Both read and write GrantGoal through the RLS client, and GrantGoal's only policy is admin-only. A coordinator's GET returns an empty list, a create fails with a database permission error (500), and coordinator rollups built by grant-metrics.ts show no targets. Only admins can use grant goals. This contradicts owner decision R3 (2026-11-06), which keeps grant-goal editing with regional coordinators.",
     plainWords:
       "Regional coordinators cannot see or set grant targets. The screen exists, but the database refuses them, so only an administrator can use it. This goes against your decision that regional coordinators edit grant targets.",
-  },
-  {
-    id: "P3",
-    severity: "medium",
-    file: "src/app/api/teacher/orientation/route.ts; src/app/api/teacher/spokes/config/route.ts",
-    symbol: "POST, PUT, DELETE",
-    today:
-      "The routes admit teachers (withTeacherAuth) but write OrientationItem, SpokesChecklistTemplate and SpokesModuleTemplate through the RLS client, whose write policies are admin-only. A teacher's change fails with a database error.",
-    plainWords:
-      "Program Setup shows instructors the orientation steps and the SPOKES checklists as if they could edit them, but only an administrator's changes save.",
   },
   {
     id: "P4",
@@ -177,7 +170,7 @@ export const FINDINGS: readonly Finding[] = [
     file: "src/components/ui/NavBar.tsx",
     symbol: "STAFF_ITEMS",
     today:
-      "The review says the menu shows admin tools to instructors. Program Setup (/teacher/manage) is mostly instructor work (P3, P4); its AI settings and audit panels are hidden unless the viewer is admin. AI Review (/teacher/failed-extractions) is withTeacherAuth. The menu matches what the routes allow, apart from P3.",
+      "The review says the menu shows admin tools to instructors. Program Setup (/teacher/manage) is mostly instructor work (P4); its orientation, SPOKES and certification lists are view-only for them, and its AI settings and audit panels are hidden unless the viewer is admin. AI Review (/teacher/failed-extractions) is withTeacherAuth. The menu matches what the routes allow.",
     plainWords: null,
   },
   {

@@ -62,7 +62,8 @@ describe("SettingsView role split", () => {
     // them — so rendering the form for staff would promise a save that 403s.
     const student = renderToString(<SettingsView initialRole="student" />);
     assert.ok(student.includes("Work Availability"));
-    assert.ok(student.includes("How do you get to work?"));
+    // The questions wait for the stored answers: WorkAvailabilitySection.failures.test.tsx.
+    assert.ok(student.includes("Loading your answers"));
 
     const staff = renderToString(<SettingsView initialRole="teacher" />);
     assert.ok(!staff.includes("Work Availability"));
