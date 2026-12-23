@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import type { ComponentProps } from "react";
 import { renderToString } from "react-dom/server";
 
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
@@ -71,7 +72,11 @@ const DATA: StudentData = {
   workProfile: null,
 };
 
-function renderOverview(newPassword: string, resetStatus: "idle" | "saving" | "done" = "idle"): string {
+function renderOverview(
+  newPassword: string,
+  resetStatus: "idle" | "saving" | "done" = "idle",
+  archiveResult: ComponentProps<typeof OverviewTab>["archiveResult"] = null,
+): string {
   return renderToString(
     <OverviewTab
       data={DATA}
@@ -89,7 +94,7 @@ function renderOverview(newPassword: string, resetStatus: "idle" | "saving" | "d
       onToggleStudentStatus={noop}
       archiving={false}
       onArchive={noop}
-      archiveResult={null}
+      archiveResult={archiveResult}
     />,
   );
 }
@@ -240,5 +245,28 @@ describe("instructor password reset: after it works", () => {
     assert.match(close, /\bmin-h-11\b/u);
     assert.match(SOURCE, /onClick=\{onClose\}\s*>\s*Close/u);
     assert.match(SOURCE, /<ResetDonePanel password=\{newPassword\} onClose=\{onToggleResetPw\} \/>/u);
+  });
+});
+
+describe("the archive result", () => {
+  const archived = (missingFileCount?: number) =>
+    renderOverview("", "idle", { storageKey: "archives/stu-1/a.zip", fileCount: 12, missingFileCount })
+      .replace(/<!--[\s\S]*?-->/gu, "");
+
+  it("says how many files are missing, what to do, and where the list is", () => {
+    const html = archived(2);
+    assert.ok(html.includes("Archive created with 12 files."));
+    assert.match(
+      html,
+      /<p role="alert"[^>]*>Files missing from the archive: 2\. Try making it again\. If files are still missing, open manifest\.json in the ZIP to see which ones\.<\/p>/u,
+    );
+    assert.ok(html.includes("Download ZIP archive"), "an archive with a file missing can still be downloaded");
+  });
+
+  it("says nothing about missing files when none are", () => {
+    for (const html of [archived(0), archived()]) {
+      assert.ok(html.includes("Archive created with 12 files."));
+      assert.ok(!html.includes("Files missing"));
+    }
   });
 });

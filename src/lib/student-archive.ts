@@ -176,6 +176,20 @@ interface ArchiveTruncationEntry {
   cap: number;
 }
 
+/**
+ * One of the student's files that is not in the archive.
+ *
+ * `could_not_read`: storage failed, so a later try may get it.
+ * `not_in_storage`: the upload is on record, but its content is gone.
+ * `no_file_record`: a form, certificate or portfolio item points at an upload
+ * that was deleted.
+ */
+interface ArchiveMissingFile extends Omit<ArchiveManifestEntry, "path"> {
+  fileId: string;
+  filename: string | null;
+  reason: "could_not_read" | "not_in_storage" | "no_file_record";
+}
+
 interface ArchiveManifest {
   studentId: string;
   displayName: string;
@@ -192,6 +206,8 @@ interface ArchiveManifest {
    * it isn't either.
    */
   truncated: ArchiveTruncationEntry[];
+  /** Files that should be here and are not. Empty when the archive is complete. */
+  missing: ArchiveMissingFile[];
 }
 
 /** Record one capped relation as truncated, once per model. */
@@ -202,14 +218,20 @@ function recordTruncation(manifest: ArchiveManifest, model: string, kept: number
 
 /**
  * Generate a ZIP archive of all student files (forms, signatures, cert evidence,
- * portfolio items, resume) and upload it to storage.
+ * portfolio items and every other upload) and upload it to storage.
  *
- * Returns the storage key of the ZIP archive.
+ * Returns the storage key of the ZIP archive, and how many of the student's
+ * files are missing from it. The manifest names them.
+ *
+ * With `failOnUnreadableFile`, a file that storage could not hand over makes
+ * this throw before anything is stored, because a retry may get it. A file
+ * that is gone for good never does: no retry would ever succeed.
  */
 export async function generateStudentArchive(
   studentId: string,
   archivedByTeacherId: string,
-): Promise<{ storageKey: string; fileCount: number }> {
+  options: { failOnUnreadableFile?: boolean } = {},
+): Promise<{ storageKey: string; fileCount: number; missingFileCount: number }> {
   // Fetch student data with all file references
   const student = await prisma.student.findUnique({
     where: { id: studentId },
@@ -796,6 +818,7 @@ export async function generateStudentArchive(
     fileCount: 0,
     entries: [],
     truncated: [],
+    missing: [],
   };
 
   // Ticket D5b — resolve every capped relation's actual export list, once,
@@ -883,31 +906,49 @@ export async function generateStudentArchive(
     }
   }
 
-  // Helper to add a file to the archive
+  // By file id, because more than one form or item can point at one file.
+  const archivedFileIds = new Set<string>();
+  const missingFiles = new Map<string, ArchiveMissingFile>();
+
+  function recordMissing(
+    fileId: string,
+    entry: Omit<ArchiveManifestEntry, "path">,
+    reason: ArchiveMissingFile["reason"],
+  ): void {
+    if (archivedFileIds.has(fileId) || missingFiles.has(fileId)) return;
+    const fileRecord = fileMap.get(fileId);
+    const filename = fileRecord ? safeEntryName(fileRecord.filename) : null;
+    missingFiles.set(fileId, { ...entry, fileId, filename, reason });
+  }
+
+  // Helper to add a file to the archive, or to record that it is missing
   async function addFile(
     folder: string,
     fileId: string,
     entry: Omit<ArchiveManifestEntry, "path">,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const fileRecord = fileMap.get(fileId);
-    if (!fileRecord) return false;
+    if (!fileRecord) return recordMissing(fileId, entry, "no_file_record");
 
     try {
       const result = await downloadFile(fileRecord.storageKey);
-      if (!result) return false;
+      if (!result) return recordMissing(fileId, entry, "not_in_storage");
 
+      // Reserved only once the download succeeded, so a failed download
+      // does not burn a name and push the next file to " (2)".
       const archivePath = reserveEntryPath(folder, fileRecord.filename);
       archive.append(result.buffer, { name: archivePath });
       manifest.entries.push({ ...entry, path: archivePath });
       manifest.fileCount++;
-      return true;
+      archivedFileIds.add(fileId);
+      missingFiles.delete(fileId);
     } catch (err) {
       logger.error("Archive: failed to download file", {
         student: studentLogKey(studentId),
         fileId,
         error: errorForLog(err),
       });
-      return false;
+      recordMissing(fileId, entry, "could_not_read");
     }
   }
 
@@ -977,22 +1018,24 @@ export async function generateStudentArchive(
     }
   }
 
-  // 4. General uploads (resume files, etc.)
+  // 4. Every other upload, whatever its category: chat attachments, resumes
+  // the app made, vision board pictures, earlier copies of a form. A list of
+  // categories here would leave out the next one someone adds.
   for (const file of student.files) {
-    if (file.category === "resume" || file.category === "general") {
-      try {
-        const result = await downloadFile(file.storageKey);
-        if (result) {
-          // Reserved only once the download succeeded, so a failed download
-          // does not burn a name and push the next file to " (2)".
-          const archivePath = reserveEntryPath("files", file.filename);
-          archive.append(result.buffer, { name: archivePath });
-          manifest.entries.push({ path: archivePath, type: file.category });
-          manifest.fileCount++;
-        }
-      } catch {
-        // Skip files that fail to download
-      }
+    if (archivedFileIds.has(file.id) || missingFiles.has(file.id)) continue;
+    await addFile("files", file.id, { type: file.category });
+  }
+
+  manifest.missing = [...missingFiles.values()];
+  if (manifest.missing.length > 0) {
+    const couldNotRead = manifest.missing.filter((file) => file.reason === "could_not_read").length;
+    logger.warn("Student archive is missing files", {
+      student: studentLogKey(studentId),
+      missingFiles: manifest.missing.length,
+      couldNotRead,
+    });
+    if (options.failOnUnreadableFile && couldNotRead > 0) {
+      throw new Error(`Archive stopped: ${couldNotRead} file(s) could not be read`);
     }
   }
 
@@ -1166,5 +1209,9 @@ export async function generateStudentArchive(
     object: path.basename(storageKey),
   });
 
-  return { storageKey, fileCount: manifest.fileCount };
+  return {
+    storageKey,
+    fileCount: manifest.fileCount,
+    missingFileCount: manifest.missing.length,
+  };
 }

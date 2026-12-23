@@ -50,7 +50,10 @@ async function parseOptionalBody(
  *
  * Sequence (export-before-purge; see docs/DATA_RETENTION_POLICY.md):
  *   1. Generate the full student data bundle (ZIP in Supabase Storage) via
- *      the existing archive utility. If this fails, NOTHING is changed.
+ *      the existing archive utility. If this fails, NOTHING is changed. A
+ *      file that storage could not hand over counts as a failure, because a
+ *      retry may get it. A file that is gone for good does not: it is listed
+ *      in the archive's manifest and counted on the audit row.
  *   2. In one atomic UPDATE: isActive=false, sessionVersion+1 (forces
  *      logout everywhere), offboardedAt=now.
  *   3. Withdraw every live employer introduction, so nothing this student is
@@ -108,9 +111,11 @@ export const POST = withAdminAuth(
     }
 
     // Step 1 — export bundle FIRST. If it fails, the student stays untouched.
-    let archive: { storageKey: string; fileCount: number };
+    let archive: Awaited<ReturnType<typeof generateStudentArchive>>;
     try {
-      archive = await generateStudentArchive(studentId, session.id);
+      archive = await generateStudentArchive(studentId, session.id, {
+        failOnUnreadableFile: true,
+      });
     } catch (error) {
       logger.error("Offboarding archive generation failed", {
         student: studentLogKey(studentId),
@@ -172,6 +177,7 @@ export const POST = withAdminAuth(
       metadata: {
         archiveStorageKey: archive.storageKey,
         archiveFileCount: archive.fileCount,
+        archiveMissingFileCount: archive.missingFileCount,
         sessionVersionBumped: true,
         connectionsWithdrawn,
         ...(withdrawalFailed ? { alert: "connection_withdrawal_failed" } : {}),

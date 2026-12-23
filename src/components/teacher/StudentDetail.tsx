@@ -42,6 +42,7 @@ type GoalAction = { status?: string; content?: string; confirm?: boolean; review
 interface ArchiveResult {
   storageKey: string;
   fileCount: number;
+  missingFileCount?: number;
 }
 
 /**

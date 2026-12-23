@@ -19,7 +19,7 @@ export const POST = withTeacherAuth(async (session, _req: NextRequest, ctx: unkn
   const studentId = student.id;
 
   try {
-    const { storageKey, fileCount } = await generateStudentArchive(
+    const { storageKey, fileCount, missingFileCount } = await generateStudentArchive(
       studentId,
       session.id,
     );
@@ -33,12 +33,12 @@ export const POST = withTeacherAuth(async (session, _req: NextRequest, ctx: unkn
       action: "teacher.student.archive",
       targetType: "student",
       targetId: studentId,
-      // Count only: audit summaries carry no student name.
-      summary: `Archived ${fileCount} files.`,
-      metadata: { storageKey, fileCount },
+      // Counts only: audit summaries carry no student name.
+      summary: `Archived ${fileCount} files.${missingFileCount > 0 ? ` Missing: ${missingFileCount}.` : ""}`,
+      metadata: { storageKey, fileCount, missingFileCount },
     });
 
-    return NextResponse.json({ storageKey, fileCount, audited });
+    return NextResponse.json({ storageKey, fileCount, missingFileCount, audited });
   } catch (error) {
     logger.error("Archive generation failed", {
       student: studentLogKey(studentId),
