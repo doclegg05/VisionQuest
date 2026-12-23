@@ -11,6 +11,8 @@ let session = mockAdminSession();
 let writes: string[] = [];
 /** The fields the last edit sent to the database. */
 let edited: Record<string, unknown> = {};
+/** The fields the last new item sent to the database. */
+let created: Record<string, unknown> = {};
 
 function table(name: string) {
   const record = (label: string) => async () => {
@@ -21,7 +23,10 @@ function table(name: string) {
     findMany: async () => [TEMPLATE],
     findUnique: async ({ where }: { where: { id: string } }) => (where.id === TEMPLATE.id ? TEMPLATE : null),
     aggregate: async () => ({ _max: { sortOrder: 0 } }),
-    create: record("create"),
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      created = data;
+      return record("create")();
+    },
     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
       if (where.id !== TEMPLATE.id) throw Object.assign(new Error("No record was found for an update."), { code: "P2025" });
       edited = data;
@@ -43,7 +48,7 @@ before(async () => {
   route = await import("./route");
 });
 
-const send = (method: "POST" | "PUT" | "DELETE", body: Record<string, unknown>) =>
+const send = (method: "POST" | "PUT" | "DELETE", body: Record<string, unknown> | null) =>
   route[method](mockRequest("/api/teacher/spokes/config", { method, body }) as never);
 
 describe("/api/teacher/spokes/config writes", () => {
@@ -51,6 +56,7 @@ describe("/api/teacher/spokes/config writes", () => {
     session = mockAdminSession();
     writes = [];
     edited = {};
+    created = {};
     logAuditEvent.mock.resetCalls();
     mock.method(console, "error", () => {});
   });
@@ -69,6 +75,36 @@ describe("/api/teacher/spokes/config writes", () => {
         assert.equal(logAuditEvent.mock.callCount(), 0);
       });
     }
+
+    // The form sends `id: null` and a sort order with a new item.
+    it(`an admin adds a ${entity} at the end of the list`, async () => {
+      const form = { id: null, label: " New ", description: " ", category: "", required: false, active: true, sortOrder: "" };
+      assert.equal((await send("POST", { entity, ...form })).status, 200);
+      assert.deepEqual(created, {
+        label: "New",
+        description: null,
+        ...(entity === "checklist" && { category: "orientation" }),
+        required: false,
+        active: true,
+        sortOrder: 1,
+      });
+      assert.equal(logAuditEvent.mock.callCount(), 1);
+    });
+
+    it(`a new ${entity} is required and active unless the form says otherwise`, async () => {
+      assert.equal((await send("POST", { entity, label: "New" })).status, 200);
+      assert.equal(created.required, true);
+      assert.equal(created.active, true);
+    });
+
+    it(`a new ${entity} needs a label`, async () => {
+      for (const label of [undefined, "", "  "]) {
+        const res = await send("POST", { entity, label });
+        assert.equal(res.status, 400);
+        assert.equal((await res.json()).error, "Label is required.");
+      }
+      assert.deepEqual(writes, []);
+    });
 
     it(`an admin deletes a ${entity}`, async () => {
       assert.equal((await send("DELETE", { entity, id: TEMPLATE.id })).status, 200);
@@ -117,6 +153,26 @@ describe("/api/teacher/spokes/config writes", () => {
       assert.equal(edited.active, false);
       assert.equal(edited.label, undefined);
       assert.equal(edited.required, undefined);
+    });
+  }
+
+  for (const method of ["POST", "PUT", "DELETE"] as const) {
+    it(`${method} answers 400 to a body it cannot use`, async () => {
+      const broken = new Request("http://localhost/api/teacher/spokes/config", { method, body: "{" });
+      assert.equal((await route[method](broken as never)).status, 400);
+      for (const body of [null, {}, { entity: "other", id: TEMPLATE.id, label: "New" }]) {
+        assert.equal((await send(method, body)).status, 400);
+      }
+      assert.deepEqual(writes, []);
+    });
+  }
+
+  for (const id of [undefined, "", 7]) {
+    it(`DELETE refuses the id ${JSON.stringify(id)}`, async () => {
+      const res = await send("DELETE", { entity: "module", id });
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).error, "id is required.");
+      assert.deepEqual(writes, []);
     });
   }
 

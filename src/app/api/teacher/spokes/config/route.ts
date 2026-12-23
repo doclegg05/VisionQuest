@@ -8,9 +8,23 @@ import { parseBody } from "@/lib/schemas";
 
 const NOT_AN_ORDER = "Sort order must be a whole number.";
 
+const templateEntity = z.enum(["checklist", "module"], "entity must be checklist or module.");
+const templateId = z.string("id is required.").min(1, "id is required.");
+
+const templateCreateSchema = z.object({
+  entity: templateEntity,
+  label: z.string("Label is required.").trim().min(1, "Label is required."),
+  description: z.string().trim().optional(),
+  category: z.string().trim().optional(),
+  required: z.boolean().default(true),
+  active: z.boolean().default(true),
+});
+
+const templateDeleteSchema = z.object({ entity: templateEntity, id: templateId });
+
 const templateUpdateSchema = z.object({
-  entity: z.enum(["checklist", "module"], "entity must be checklist or module."),
-  id: z.string("id is required.").min(1, "id is required."),
+  entity: templateEntity,
+  id: templateId,
   label: z.string().trim().optional(),
   description: z.string().trim().optional(),
   category: z.string().trim().optional(),
@@ -22,10 +36,6 @@ const templateUpdateSchema = z.object({
     z.coerce.number(NOT_AN_ORDER).int(NOT_AN_ORDER).optional(),
   ),
 });
-
-function isTemplateEntity(value: unknown): value is "checklist" | "module" {
-  return value === "checklist" || value === "module";
-}
 
 export const GET = withTeacherAuth(async (_session) => {
   const [checklistTemplates, moduleTemplates] = await Promise.all([
@@ -43,33 +53,23 @@ export const GET = withTeacherAuth(async (_session) => {
 // Every class shares these lists, so only an admin changes them. Row security
 // says the same.
 export const POST = withAdminAuth(async (session, req: Request) => {
-  const body = await req.json();
-  if (!isTemplateEntity(body.entity)) {
-    return NextResponse.json({ error: "entity must be checklist or module." }, { status: 400 });
-  }
-
-  if (typeof body.label !== "string" || !body.label.trim()) {
-    return NextResponse.json({ error: "Label is required." }, { status: 400 });
-  }
+  const body = await parseBody(req, templateCreateSchema);
+  const data = {
+    label: body.label,
+    description: body.description || null,
+    required: body.required,
+    active: body.active,
+  };
 
   if (body.entity === "checklist") {
+    const category = body.category || "orientation";
     const maxOrder = await prisma.spokesChecklistTemplate.aggregate({
-      where: {
-        category: typeof body.category === "string" ? body.category : "orientation",
-      },
+      where: { category },
       _max: { sortOrder: true },
     });
 
     const template = await prisma.spokesChecklistTemplate.create({
-      data: {
-        label: body.label.trim(),
-        description: typeof body.description === "string" && body.description.trim() ? body.description.trim() : null,
-        category:
-          typeof body.category === "string" && body.category.trim() ? body.category.trim() : "orientation",
-        required: body.required !== false,
-        active: body.active !== false,
-        sortOrder: (maxOrder._max.sortOrder ?? -1) + 1,
-      },
+      data: { ...data, category, sortOrder: (maxOrder._max.sortOrder ?? -1) + 1 },
     });
 
     await logAuditEvent({
@@ -90,13 +90,7 @@ export const POST = withAdminAuth(async (session, req: Request) => {
   });
 
   const template = await prisma.spokesModuleTemplate.create({
-    data: {
-      label: body.label.trim(),
-      description: typeof body.description === "string" && body.description.trim() ? body.description.trim() : null,
-      required: body.required !== false,
-      active: body.active !== false,
-      sortOrder: (maxOrder._max.sortOrder ?? -1) + 1,
-    },
+    data: { ...data, sortOrder: (maxOrder._max.sortOrder ?? -1) + 1 },
   });
 
   await logAuditEvent({
@@ -163,28 +157,22 @@ export const PUT = withAdminAuth(async (session, req: Request) => {
 });
 
 export const DELETE = withAdminAuth(async (session, req: Request) => {
-  const body = await req.json();
-  if (!isTemplateEntity(body.entity)) {
-    return NextResponse.json({ error: "entity must be checklist or module." }, { status: 400 });
-  }
-  if (typeof body.id !== "string" || !body.id) {
-    return NextResponse.json({ error: "id is required." }, { status: 400 });
-  }
+  const { entity, id } = await parseBody(req, templateDeleteSchema);
 
-  if (body.entity === "checklist") {
+  if (entity === "checklist") {
     const template = await prisma.spokesChecklistTemplate.findUnique({
-      where: { id: body.id },
+      where: { id },
       select: { id: true, label: true },
     });
     if (!template) throw notFound("SPOKES checklist item not found.");
-    await prisma.spokesChecklistTemplate.delete({ where: { id: body.id } });
+    await prisma.spokesChecklistTemplate.delete({ where: { id } });
 
     await logAuditEvent({
       actorId: session.id,
       actorRole: session.role,
       action: "teacher.spokes.checklist_template.delete",
       targetType: "spokes_checklist_template",
-      targetId: body.id,
+      targetId: id,
       summary: `Deleted SPOKES checklist item "${template.label}".`,
     });
 
@@ -192,18 +180,18 @@ export const DELETE = withAdminAuth(async (session, req: Request) => {
   }
 
   const template = await prisma.spokesModuleTemplate.findUnique({
-    where: { id: body.id },
+    where: { id },
     select: { id: true, label: true },
   });
   if (!template) throw notFound("SPOKES module not found.");
-  await prisma.spokesModuleTemplate.delete({ where: { id: body.id } });
+  await prisma.spokesModuleTemplate.delete({ where: { id } });
 
   await logAuditEvent({
     actorId: session.id,
     actorRole: session.role,
     action: "teacher.spokes.module_template.delete",
     targetType: "spokes_module_template",
-    targetId: body.id,
+    targetId: id,
     summary: `Deleted SPOKES module "${template.label}".`,
   });
 
