@@ -21,6 +21,7 @@ import {
 import { useConfirm } from "@/components/ui/useConfirm";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import {
+  archiveNotMade,
   nextNotice,
   orientationOutcome,
   releaseFlag,
@@ -408,6 +409,7 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
           body: { isActive: !active },
           failed: active ? "The account is still active." : "The account is still inactive.",
           done: active ? "Account turned off." : "Account turned back on.",
+          partFailed: archiveNotMade,
         },
         page,
       );

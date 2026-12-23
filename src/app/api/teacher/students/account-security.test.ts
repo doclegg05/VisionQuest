@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 import type { Session } from "@/lib/api-error";
 import { NextRequest } from "next/server";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
 
 const teacher: Session = { id: "teacher-1", studentId: "teacher", displayName: "Teacher", role: "teacher" };
 let session: Session | null = teacher;
@@ -83,6 +84,53 @@ describe("archive privacy", () => {
     const view = recordView.mock.calls.at(-1)?.arguments[0];
     assert.equal(view?.targetStudentId, "authorized-student");
     assert.equal(view?.surface, "archive");
+  });
+});
+
+describe("the archive that deactivation makes", () => {
+  const setActive = (isActive: unknown) => status(request("PATCH", { isActive }), context());
+
+  it("answers with no problem when the archive was made", async () => {
+    const response = await setActive(false);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, isActive: false });
+  });
+
+  it("turns the account off and says why there is no archive when the files are too large", async () => {
+    archive.mock.mockImplementationOnce(async () => { throw new ArchiveTooLargeError(); });
+    const response = await setActive(false);
+    assert.equal(response.status, 200, "the account is off, so the answer is not a failure");
+    assert.equal(update.mock.callCount(), 1);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      isActive: false,
+      archiveError: "This student has more than 50 MB of files, which is too much for one archive. Tell your program admin.",
+    });
+  });
+
+  it("says to try again, and nothing about the cause, for any other archive failure", async () => {
+    archive.mock.mockImplementationOnce(async () => { throw new Error("bucket vq-test refused key archives/authorized-student"); });
+    const response = await setActive(false);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      isActive: false,
+      archiveError: "Press Archive Student Records to try again.",
+    });
+  });
+
+  it("makes no archive when an account is turned back on", async () => {
+    const response = await setActive(true);
+    assert.deepEqual(await response.json(), { ok: true, isActive: true });
+    assert.equal(archive.mock.callCount(), 0);
+  });
+
+  it("refuses a body without a true or false, and changes nothing", async () => {
+    for (const isActive of ["false", null, undefined]) {
+      assert.equal((await setActive(isActive)).status, 400);
+    }
+    assert.equal(update.mock.callCount(), 0);
+    assert.equal(archive.mock.callCount(), 0);
   });
 });
 

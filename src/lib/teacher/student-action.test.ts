@@ -17,6 +17,7 @@ import {
   nextNotice,
   orientationOutcome,
   releaseFlag,
+  archiveNotMade,
   runStudentAction,
   sendStudentAction,
   type Notice,
@@ -524,6 +525,50 @@ describe("runStudentAction", () => {
 
     assert.deepEqual(stub.events, ["clear", "reload", "success: Step verified."]);
     assert.equal(outcome.resetForm, true);
+  });
+
+  describe("turning an account off, which also makes an archive", () => {
+    const TURN_OFF: StudentActionRequest = {
+      url: "/api/teacher/students/s1/status",
+      method: "PATCH",
+      body: { isActive: false },
+      failed: "The account is still active.",
+      done: "Account turned off.",
+      partFailed: archiveNotMade,
+    };
+    const TOO_LARGE =
+      "This student has more than 50 MB of files, which is too much for one archive. Tell your program admin.";
+
+    it("reloads, because the account is off, and shows the archive problem as an error that stays", async () => {
+      mockFetch(async () => json(200, { ok: true, isActive: false, archiveError: TOO_LARGE }));
+      const stub = page();
+
+      await runStudentAction(TURN_OFF, stub);
+
+      assert.deepEqual(stub.events, [
+        "clear",
+        "reload",
+        `error: The account was turned off, but no records archive was made. ${TOO_LARGE}`,
+      ]);
+    });
+
+    it("shows the done line when the archive was made", async () => {
+      mockFetch(async () => json(200, { ok: true, isActive: false }));
+      const stub = page();
+
+      await runStudentAction(TURN_OFF, stub);
+
+      assert.deepEqual(stub.events, ["clear", "reload", "success: Account turned off."]);
+    });
+
+    it("says the account is still active when the whole request failed", async () => {
+      mockFetch(async () => json(500, { archiveError: TOO_LARGE }));
+      const stub = page();
+
+      await runStudentAction(TURN_OFF, stub);
+
+      assert.deepEqual(stub.events, ["clear", `error: The account is still active. ${SERVER_ENDING}`]);
+    });
   });
 });
 

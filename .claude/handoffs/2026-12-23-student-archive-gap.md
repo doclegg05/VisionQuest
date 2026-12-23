@@ -9,6 +9,7 @@ Branch `fix/student-archive-gap`, on top of `fix/three-small-faults` (#358). The
 - **It says what is missing.** `manifest.json` has a `missing` list with the reason for each file. The count is in both routes' answers, their audit rows, one log line and the staff screen.
 - **Offboarding stops when a file could not be read**, before anything changes. It goes on when a file is gone for good. The reason is in the engineering log.
 - **It stops at 50 MB of files**, with a sentence for staff, because a larger ZIP could use up the server's memory. Lookout raised it on #359.
+- **Deactivation tells staff when no archive was made.** It used to answer before the archive ended and only log a failure. The answer now waits for the archive and carries `archiveError`, which stays on the student page until it is dismissed. The account is turned off either way.
 
 ## What was checked
 

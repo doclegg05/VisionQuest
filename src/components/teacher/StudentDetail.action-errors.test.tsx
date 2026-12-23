@@ -175,6 +175,10 @@ describe("StudentDetail writes go through the shared helper (source scan)", () =
     assert.ok(overview.includes('"Archive Student Records"'), "the archive button is no longer called Archive Student Records");
   });
 
+  it("turning an account off shows it when no archive was made", () => {
+    assert.ok(handlerSource("toggleStudentStatus").includes("partFailed: archiveNotMade,"));
+  });
+
   it("uses the plain fallbacks the review asked for", () => {
     assert.ok(SOURCE.includes('"That job application was not verified."'));
     assert.ok(SOURCE.includes('"The records archive was not created."'));

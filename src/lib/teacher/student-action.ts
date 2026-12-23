@@ -21,6 +21,12 @@ export interface StudentActionRequest {
   failed: string;
   /** Shown when it worked. A function words it from the server's answer. Leave out to show nothing. */
   done?: DoneLine;
+  /**
+   * For a write that was saved while a second part of it failed. Words that
+   * part from the server's answer, or gives null when nothing failed. It is
+   * shown as an error in place of `done`, so it stays until it is dismissed.
+   */
+  partFailed?: (payload: unknown) => string | null;
 }
 
 export type DoneLine = string | ((payload: unknown) => string);
@@ -185,16 +191,32 @@ export async function sendStudentAction(request: StudentActionRequest): Promise<
 }
 
 /** What the page shows and does after one action. Pure, so a broken handler fails a unit test. */
-export function actionOutcome(result: StudentActionResult, done?: DoneLine): ActionOutcome {
+export function actionOutcome(
+  result: StudentActionResult,
+  done?: DoneLine,
+  partFailed?: StudentActionRequest["partFailed"],
+): ActionOutcome {
   if (!result.ok) {
     return { notice: { kind: "error", text: result.message }, resetForm: false, reload: false };
   }
+  const problem = partFailed?.(result.payload);
+  if (problem) return { notice: { kind: "error", text: problem }, resetForm: true, reload: true };
   const text = typeof done === "function" ? done(result.payload) : done;
   return {
     notice: text ? { kind: "success", text } : null,
     resetForm: true,
     reload: true,
   };
+}
+
+/**
+ * Turning an account off also makes a records archive. The server's answer
+ * carries `archiveError`, a sentence for staff, when that archive failed.
+ */
+export function archiveNotMade(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  if (!("archiveError" in payload) || typeof payload.archiveError !== "string") return null;
+  return `The account was turned off, but no records archive was made. ${payload.archiveError}`;
 }
 
 /**
@@ -271,7 +293,7 @@ export async function runStudentAction(
   page: StudentActionPage,
 ): Promise<ActionOutcome> {
   page.notify(null);
-  const outcome = actionOutcome(await sendStudentAction(request), request.done);
+  const outcome = actionOutcome(await sendStudentAction(request), request.done, request.partFailed);
   if (outcome.reload) await page.reload();
   page.notify(outcome.notice);
   return outcome;
