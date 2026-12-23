@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Check } from "@phosphor-icons/react";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import PageIntro from "@/components/ui/PageIntro";
 import StaffMfaPanel from "@/components/auth/StaffMfaPanel";
 import SecurityQuestionAnswerFields from "@/components/auth/SecurityQuestionAnswerFields";
+import { api } from "@/lib/api";
 import { createEmptySecurityQuestionAnswers } from "@/lib/security-questions";
 import { ChangePasswordSection } from "@/components/settings/ChangePasswordSection";
 import { ConsentSection } from "@/components/settings/ConsentSection";
@@ -19,6 +21,18 @@ import {
 } from "@/lib/nudges/sms-policy-shared";
 
 const PHONE_REGEX = /^\+?[1-9]\d{1,14}$/;
+
+/** Each part of the page loads on its own, so one that fails does not blank the rest. */
+type LoadStatus = "loading" | "ready" | "failed";
+
+interface NotificationChoices {
+  email?: { enabled: boolean };
+  sms?: { enabled: boolean; destination: string | null; consented: boolean };
+}
+
+function logLoadFailure(part: string, error: unknown): void {
+  console.error(`Failed to load ${part}:`, error instanceof Error ? error.message : "Unknown error");
+}
 
 interface SettingsViewProps {
   /**
@@ -64,10 +78,14 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
 
   const [securityQuestions, setSecurityQuestions] = useState(createEmptySecurityQuestionAnswers());
   const [recoveryConfigured, setRecoveryConfigured] = useState(false);
+  const [recoveryLoad, setRecoveryLoad] = useState<LoadStatus>("loading");
   const [recoveryStatus, setRecoveryStatus] = useState<"idle" | "saving" | "success" | "error">("idle");
   const [recoveryError, setRecoveryError] = useState("");
 
-  // Notification preferences state
+  // Notification preferences state. The switches read "off" until the stored
+  // choices arrive, and each save sends both, so they stay hidden until then:
+  // turning on email would also turn texts off and end the consent to them.
+  const [notifLoad, setNotifLoad] = useState<LoadStatus>("loading");
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [smsEnabled, setSmsEnabled] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -95,58 +113,68 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
   const [notifError, setNotifError] = useState("");
 
   // Profile state (student-only)
+  const [profileLoad, setProfileLoad] = useState<LoadStatus>("loading");
   const [birthDate, setBirthDate] = useState("");
   const [savedBirthDate, setSavedBirthDate] = useState<string | null>(null);
   const [profileStatus, setProfileStatus] = useState<"idle" | "saving" | "success" | "error">("idle");
   const [profileError, setProfileError] = useState("");
 
+  const loadNotifications = useCallback(async () => {
+    try {
+      const { email, sms } = await api.get<NotificationChoices>("/api/notifications/preferences");
+      if (!email) throw new Error("The answer had no choices in it");
+      setEmailEnabled(email.enabled);
+      setSmsEnabled(Boolean(sms?.enabled));
+      setPhoneNumber(sms?.destination ?? "");
+      setSmsConsented(Boolean(sms?.consented));
+      setNotifLoad("ready");
+    } catch (error) {
+      logLoadFailure("notification choices", error);
+      setNotifLoad("failed");
+    }
+  }, []);
+
+  const loadRecovery = useCallback(async () => {
+    try {
+      const { configured } = await api.get<{ configured?: boolean }>("/api/settings/security-questions");
+      setRecoveryConfigured(Boolean(configured));
+      setRecoveryLoad("ready");
+    } catch (error) {
+      logLoadFailure("recovery questions", error);
+      setRecoveryLoad("failed");
+    }
+  }, []);
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const profile = await api.get<{ birthDate: string | null }>("/api/settings/profile");
+      setBirthDate(profile.birthDate ?? "");
+      setSavedBirthDate(profile.birthDate);
+      setProfileLoad("ready");
+    } catch (error) {
+      logLoadFailure("birthdate", error);
+      setProfileLoad("failed");
+    }
+  }, []);
+
   useEffect(() => {
-    async function loadSettings() {
+    async function loadStudentParts() {
+      // Each route group admits only its own roles, so a sign-in check that
+      // fails still leaves a role that is safe to show.
+      let role = initialRole ?? "student";
       try {
-        const [sessionRes, notifRes] = await Promise.all([
-          fetch("/api/auth/session"),
-          fetch("/api/notifications/preferences"),
-        ]);
-
-        const [sessionData, notifData] = await Promise.all([
-          sessionRes.json(),
-          notifRes.json(),
-        ]);
-
-        const role = sessionData?.student?.role ?? initialRole ?? "student";
-        setSessionRole(role);
-
-        if (notifData) {
-          setEmailEnabled(Boolean(notifData.email?.enabled));
-          setSmsEnabled(Boolean(notifData.sms?.enabled));
-          setPhoneNumber(notifData.sms?.destination ?? "");
-          setSmsConsented(Boolean(notifData.sms?.consented));
-        }
-
-        if (role !== "teacher" && role !== "admin") {
-          const [recoveryRes, profileRes] = await Promise.all([
-            fetch("/api/settings/security-questions"),
-            fetch("/api/settings/profile"),
-          ]);
-          const recoveryData = await recoveryRes.json();
-          if (recoveryRes.ok) {
-            setRecoveryConfigured(Boolean(recoveryData.configured));
-          }
-          if (profileRes.ok) {
-            const profileData = (await profileRes.json()) as { birthDate: string | null };
-            setBirthDate(profileData.birthDate ?? "");
-            setSavedBirthDate(profileData.birthDate);
-          }
-        }
+        const session = await api.get<{ student?: { role?: string } | null }>("/api/auth/session");
+        role = session.student?.role ?? role;
       } catch (error) {
-        // This text was written to the key form's error slot, which only
-        // showed after a failed save, so it never reached the screen.
-        console.error("Failed to load settings:", error instanceof Error ? error.message : "Unknown error");
+        logLoadFailure("the sign-in", error);
       }
+      setSessionRole(role);
+      if (role !== "teacher" && role !== "admin") await Promise.all([loadRecovery(), loadProfile()]);
     }
 
-    void loadSettings();
-  }, [initialRole]);
+    void loadNotifications();
+    void loadStudentParts();
+  }, [initialRole, loadNotifications, loadRecovery, loadProfile]);
 
   /**
    * Step 1 of consent: text a code to the number on file.
@@ -286,6 +314,7 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
 
       const data = (await res.json()) as { birthDate: string | null };
       setSavedBirthDate(data.birthDate);
+      setProfileLoad("ready");
       setProfileStatus("success");
       setTimeout(() => setProfileStatus("idle"), 3000);
     } catch {
@@ -313,6 +342,7 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
       }
 
       setRecoveryConfigured(true);
+      setRecoveryLoad("ready");
       setRecoveryStatus("success");
       setSecurityQuestions(createEmptySecurityQuestionAnswers());
       setTimeout(() => setRecoveryStatus("idle"), 3000);
@@ -350,6 +380,12 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
               We only share it with SPOKES staff.
             </p>
           </div>
+
+          {profileLoad === "failed" && (
+            <div className="mb-4">
+              <LoadFailed message="We could not check if we have your birthdate." onRetry={loadProfile} />
+            </div>
+          )}
 
           <div className="flex flex-col gap-3 md:flex-row md:items-end">
             <div className="flex-1">
@@ -414,16 +450,24 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
               This reset option is only for your classroom account. If you forget your password, answer these questions to choose a new one. No email needed.
             </p>
           </div>
-          <span
-            className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] ${
-              recoveryConfigured
-                ? "bg-[var(--badge-success-bg)] text-[var(--badge-success-text)]"
-                : "bg-[var(--badge-warning-bg)] text-[var(--badge-warning-text)]"
-            }`}
-          >
-            {recoveryConfigured ? "Configured" : "Not set up yet"}
-          </span>
+          {recoveryLoad === "ready" && (
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] ${
+                recoveryConfigured
+                  ? "bg-[var(--badge-success-bg)] text-[var(--badge-success-text)]"
+                  : "bg-[var(--badge-warning-bg)] text-[var(--badge-warning-text)]"
+              }`}
+            >
+              {recoveryConfigured ? "Configured" : "Not set up yet"}
+            </span>
+          )}
         </div>
+
+        {recoveryLoad === "failed" && (
+          <div className="mt-4">
+            <LoadFailed message="We could not check if your recovery questions are set up." onRetry={loadRecovery} />
+          </div>
+        )}
 
         {recoveryConfigured && (
           <p className="mt-4 text-sm text-[var(--ink-muted)]">
@@ -507,7 +551,12 @@ export function SettingsView({ initialRole = null }: SettingsViewProps = {}) {
           </p>
         </div>
 
-        <div className="divide-y divide-[var(--border)]">
+        {notifLoad === "loading" && <p className="text-sm text-[var(--ink-muted)]">Loading your choices...</p>}
+        {notifLoad === "failed" && (
+          <LoadFailed message="We could not load your notification choices." onRetry={loadNotifications} />
+        )}
+
+        <div hidden={notifLoad !== "ready"} className="divide-y divide-[var(--border)]">
           {/* Email toggle */}
           <div className="flex items-start justify-between gap-4 py-4">
             <div>

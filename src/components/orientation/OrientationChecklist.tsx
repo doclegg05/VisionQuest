@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import OrientationFormDetail from "./OrientationFormDetail";
 import BirthdatePromptModal from "./BirthdatePromptModal";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { ActionNotice } from "@/components/teacher/student-detail/ActionNotice";
 import { sendStudentAction, type StudentActionRequest, type StudentActionResult } from "@/lib/teacher/student-action";
@@ -46,7 +47,8 @@ async function fetchChecklist(targetStudentId?: string): Promise<SavedChecklist>
 async function fetchOrientationFormStatuses(targetStudentId?: string): Promise<Record<string, string>> {
   const params = targetStudentId ? `?studentId=${encodeURIComponent(targetStudentId)}` : "";
   const res = await fetch(`/api/forms/status${params}`);
-  const data = res.ok ? await res.json() : { submissions: [] };
+  if (!res.ok) throw new Error("Failed to load form statuses");
+  const data = await res.json();
   const statusMap: Record<string, string> = {};
   for (const sub of data.submissions) {
     statusMap[sub.formId] = sub.status;
@@ -95,6 +97,8 @@ export default function OrientationChecklist({
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [formStatuses, setFormStatuses] = useState<Record<string, string>>({});
+  /** The last check failed, so a form that shows no status may have been turned in. */
+  const [formsUnknown, setFormsUnknown] = useState(false);
   const [showBirthdatePrompt, setShowBirthdatePrompt] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [finished, setFinished] = useState(false);
@@ -133,10 +137,17 @@ export default function OrientationChecklist({
     }
   }, [isSelfView]);
 
-  const fetchFormStatuses = useCallback(() => {
-    fetchOrientationFormStatuses(targetStudentId)
-      .then((statusMap) => setFormStatuses(statusMap))
-      .catch(() => {});
+  const fetchFormStatuses = useCallback(async (isCurrent: () => boolean = () => true) => {
+    try {
+      const statusMap = await fetchOrientationFormStatuses(targetStudentId);
+      if (!isCurrent()) return;
+      setFormStatuses(statusMap);
+      setFormsUnknown(false);
+    } catch (err) {
+      if (!isCurrent()) return;
+      console.error("Failed to load form statuses:", err instanceof Error ? err.message : "Unknown error");
+      setFormsUnknown(true);
+    }
   }, [targetStudentId]);
 
   const fetchItems = useCallback(async () => {
@@ -172,16 +183,12 @@ export default function OrientationChecklist({
         if (!cancelled) setLoading(false);
       });
 
-    fetchOrientationFormStatuses(targetStudentId)
-      .then((statusMap) => {
-        if (!cancelled) setFormStatuses(statusMap);
-      })
-      .catch(() => {});
+    void fetchFormStatuses(() => !cancelled);
 
     return () => {
       cancelled = true;
     };
-  }, [targetStudentId, replaceItems, markFinished]);
+  }, [targetStudentId, replaceItems, markFinished, fetchFormStatuses]);
 
   function patchItem(itemId: string, change: Partial<OrientationItem>) {
     replaceItems(itemsRef.current.map((item) => (item.id === itemId ? { ...item, ...change } : item)));
@@ -426,11 +433,19 @@ export default function OrientationChecklist({
                         <span className="text-success shrink-0 text-sm ml-1">✓</span>
                       )}
                     </label>
+                    {expandedItem === item.id && detail.forms.length > 0 && formsUnknown && (
+                      <div className="ml-7 mt-2">
+                        <LoadFailed
+                          message="We could not check if these forms were turned in."
+                          onRetry={() => fetchFormStatuses()}
+                        />
+                      </div>
+                    )}
                     {expandedItem === item.id && hasDetails && (
                       <OrientationFormDetail
                         itemLabel={item.label}
                         formStatuses={formStatuses}
-                        onUploadComplete={fetchFormStatuses}
+                        onUploadComplete={() => void fetchFormStatuses()}
                         targetStudentId={targetStudentId}
                       />
                     )}

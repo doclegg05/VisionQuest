@@ -59,7 +59,7 @@ gh variable delete GEMINI_EVAL_BUDGET_OK --repo doclegg05/VisionQuest
 | NOT RUN | A secret is missing on a fork PR, which never receives secrets | 0, with a notice |
 | NOT RUN | A secret is missing on this repository's own run (nightly, dispatch, or a PR from a branch here) | 4 |
 | NOT RUN | Credits or the key's spending limit ran out (exit 3) | 3 |
-| NOT RUN | OpenRouter refused the key or model, or could not be reached (exit 4) | 4 |
+| NOT RUN | OpenRouter refused the key or model, was down, or could not be reached (exit 4) | 4 |
 
 Setting the repository variable `SAGE_EVAL_SOFT_FAIL=1` turns every NOT RUN exit into 0. FAILED always fails. The quality and answer-quality steps are `continue-on-error`, so their NOT RUN or FAILED shows on the step and in the summary but never fails the job.
 
@@ -71,7 +71,7 @@ Setting the repository variable `SAGE_EVAL_SOFT_FAIL=1` turns every NOT RUN exit
 
 - An OpenRouter `credits` error (402, or a 403 naming the key limit) is exit 3.
 - An OpenRouter 401 or 404 is exit 4, and so is a 400 whose body says the model id is not valid (`OpenRouterError` kind `unknown_model`). Any other 400 means the harness sent a request OpenRouter's schema refuses: it stays an ordinary failure, and the log names it as `(400, bad_request)`. Fix the request, not the key. The embedding preflight reads embedding failures by the same rule. Any other 403 is also an ordinary failure.
-- A network failure before any call has succeeded is exit 4.
+- A network failure, a 408 or a 5xx before any call has succeeded is exit 4. A timeout on our side is an ordinary failure, because it can mean the model has become too slow.
 - For a local `--provider=gemini` run, a Gemini 429 whose body names the drained-wallet shape (`prepayment`, credits depleted, quota exhausted) is exit 3. An ordinary per-minute rate limit is also a 429, and it stays a normal failure.
 
 Each eval's `main().catch(reportEvalFailure)` sets the exit code. Every per-case catch in the eval scripts rethrows these errors, so a not-run run stops at once instead of grading each case as a miss.

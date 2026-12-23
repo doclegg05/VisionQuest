@@ -8,6 +8,7 @@ import {
   createHookTable,
   elementsIn,
   fire,
+  retryIn,
   settle,
   stubServer,
   type Answer,
@@ -208,5 +209,44 @@ describe("OrientationChecklist failures", () => {
     const html = table.html(checklist);
     assert.match(alertsIn(html).join(), /^"Step 1" was not unchecked\./);
     assert.ok(html.includes(DONE));
+  });
+});
+
+describe("OrientationChecklist form statuses", () => {
+  const FORMS_FAILED = "We could not check if these forms were turned in.";
+  const STEP = { ...item({ id: "1", completed: false }), label: "Media Release Form" };
+
+  /** Opens the checklist with one step that has a form, and shows that form. `forms` is read at each request. */
+  async function openStep(answers: { forms: Answer }): Promise<void> {
+    serve(({ url }) =>
+      url.startsWith("/api/forms/status")
+        ? answers.forms
+        : { status: 200, body: { items: [STEP], orientationComplete: false } },
+    );
+    await table.mount(checklist);
+    const step = elementsIn(table.render(checklist)).find((el) => el.type === "div" && typeof el.props.onClick === "function");
+    await fire(step, "onClick", { preventDefault: () => {} });
+  }
+
+  for (const forms of [SERVER_ERROR, "down"] as const) {
+    it(`says it could not check, where an unchecked form looks like one never turned in (${forms === "down" ? "no answer" : "refused"})`, async () => {
+      await openStep({ forms });
+      assert.deepEqual(alertsIn(table.html(checklist)), [FORMS_FAILED]);
+    });
+  }
+
+  it("Try Again shows the form as turned in", async () => {
+    const answers: { forms: Answer } = { forms: SERVER_ERROR };
+    await openStep(answers);
+    answers.forms = { status: 200, body: { submissions: [{ formId: "media-release", status: "approved" }] } };
+    await fire(retryIn(table.render(checklist)), "onRetry");
+    const html = table.html(checklist);
+    assert.deepEqual(alertsIn(html), []);
+    assert.match(html, /Approved/);
+  });
+
+  it("says nothing when the check worked", async () => {
+    await openStep({ forms: { status: 200, body: { submissions: [] } } });
+    assert.deepEqual(alertsIn(table.html(checklist)), []);
   });
 });

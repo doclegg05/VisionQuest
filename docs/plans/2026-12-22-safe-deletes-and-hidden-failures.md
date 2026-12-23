@@ -17,9 +17,9 @@ This plan fixes the three problems reported after the 2026-12-22 session (`.clau
 | Pull request | Holds | Needs | State |
 | --- | --- | --- | --- |
 | 1 | The screens and check-in work of 2026-12-22 | Nothing | Built, #349 |
-| 2 | F2, safe deletes | PR 1 (both edit `OrientationManager.tsx`) | Built |
-| 3 | F1, honest nightly report | Nothing. Can run beside PR 2 | Not started |
-| 4 | F3, the remaining screens | PR 1 (test helper), PR 2 (both edit `CertManager.tsx`) | Not started |
+| 2 | F2, safe deletes | PR 1 (both edit `OrientationManager.tsx`) | Built, #350 |
+| 3 | F1, honest nightly report | Nothing. Can run beside PR 2 | Built, #351 |
+| 4 | F3, the remaining screens | PR 1 (test helper), PR 2 (both edit `CertManager.tsx`) | Built, #352 |
 
 F2 goes before F1 and F3 because it is the only one that destroys records.
 

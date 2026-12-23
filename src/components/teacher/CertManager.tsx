@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { ActionNotice } from "./student-detail/ActionNotice";
+import { sendStudentAction, type Notice } from "@/lib/teacher/student-action";
 
 interface CertTemplate {
   id: string;
@@ -20,6 +22,7 @@ export default function CertManager({ canEdit }: { canEdit: boolean }) {
   const [templates, setTemplates] = useState<CertTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -43,6 +46,9 @@ export default function CertManager({ canEdit }: { canEdit: boolean }) {
         const data = await res.json();
         setTemplates(data.templates || []);
         setError(null);
+      } else {
+        // Without this the page says there are none yet.
+        setError("Failed to load. Please try again.");
       }
     } catch (err) {
       console.error("Failed to load templates:", err instanceof Error ? err.message : "Unknown error");
@@ -55,22 +61,20 @@ export default function CertManager({ canEdit }: { canEdit: boolean }) {
   async function handleSave() {
     if (!form.label.trim()) return;
 
-    const method = editingId ? "PUT" : "POST";
-    const body = editingId ? { id: editingId, ...form } : form;
-
-    try {
-      const res = await fetch("/api/teacher/certifications", {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        resetForm();
-        fetchTemplates();
-      }
-    } catch (err) {
-      console.error("Failed to save template:", err instanceof Error ? err.message : "Unknown error");
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/certifications",
+      method: editingId ? "PUT" : "POST",
+      body: editingId ? { id: editingId, ...form } : form,
+      failed: "That requirement was not saved.",
+    });
+    // On a failure the form stays open with what was typed.
+    if (!result.ok) {
+      setNotice({ kind: "error", text: result.message });
+      return;
     }
+    resetForm();
+    fetchTemplates();
   }
 
   async function handleDelete(id: string) {
@@ -82,16 +86,15 @@ export default function CertManager({ canEdit }: { canEdit: boolean }) {
       }))
     ) return;
 
-    try {
-      const res = await fetch("/api/teacher/certifications", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      if (res.ok) fetchTemplates();
-    } catch (err) {
-      console.error("Failed to delete template:", err instanceof Error ? err.message : "Unknown error");
-    }
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/certifications",
+      method: "DELETE",
+      body: { id },
+      failed: "That requirement was not deleted.",
+    });
+    if (result.ok) fetchTemplates();
+    else setNotice({ kind: "error", text: result.message });
   }
 
   function startEdit(t: CertTemplate) {
@@ -117,7 +120,7 @@ export default function CertManager({ canEdit }: { canEdit: boolean }) {
 
   if (error) return (
     <div className="text-center py-12">
-      <p className="text-[var(--badge-error-text)] mb-4">{error}</p>
+      <p role="alert" className="text-[var(--badge-error-text)] mb-4">{error}</p>
       <button onClick={fetchTemplates} className="primary-button px-4 py-2 pointer-coarse:min-h-11">
         Try Again
       </button>
@@ -241,6 +244,7 @@ export default function CertManager({ canEdit }: { canEdit: boolean }) {
           + Add Certification Requirement
         </button>
       ))}
+      <ActionNotice notice={notice} onDismiss={() => setNotice(null)} />
       {confirmDialog}
     </div>
   );
