@@ -528,6 +528,8 @@ describe("runStudentAction", () => {
   });
 
   describe("turning an account off, which also makes an archive", () => {
+    const UNCONFIRMED =
+      "We could not confirm the account was turned off. Check its status on this page before you try again.";
     const TURN_OFF: StudentActionRequest = {
       url: "/api/teacher/students/s1/status",
       method: "PATCH",
@@ -535,6 +537,7 @@ describe("runStudentAction", () => {
       failed: "The account is still active.",
       done: "Account turned off.",
       partFailed: archiveNotMade,
+      unconfirmed: UNCONFIRMED,
     };
     const TOO_LARGE =
       "This student has more than 50 MB of files, which is too much for one archive. Tell your program admin.";
@@ -561,14 +564,33 @@ describe("runStudentAction", () => {
       assert.deepEqual(stub.events, ["clear", "reload", "success: Account turned off."]);
     });
 
-    it("says the account is still active when the whole request failed", async () => {
-      mockFetch(async () => json(500, { archiveError: TOO_LARGE }));
+    it("says the account is still active when the server refused, and does not reload", async () => {
+      mockFetch(async () => json(403, { error: "Cannot change status of staff accounts" }));
       const stub = page();
 
       await runStudentAction(TURN_OFF, stub);
 
-      assert.deepEqual(stub.events, ["clear", `error: The account is still active. ${SERVER_ENDING}`]);
+      assert.deepEqual(stub.events, ["clear", `error: The account is still active. ${NO_ACCESS_ENDING}`]);
     });
+
+    // The account is turned off before the archive is made, so a lost answer
+    // or a server failure does not show whether it is off.
+    const LOST: [string, () => Promise<Response>][] = [
+      ["no answer came back", async () => { throw new TypeError("fetch failed"); }],
+      ["the server failed", async () => json(500, { archiveError: TOO_LARGE })],
+      ["a proxy gave up waiting", async () => new Response("<html>504</html>", { status: 504 })],
+    ];
+    for (const [name, answer] of LOST) {
+      it(`does not say the account is still active when ${name}, and reloads to show what was saved`, async () => {
+        mockFetch(answer);
+        const stub = page();
+
+        const outcome = await runStudentAction(TURN_OFF, stub);
+
+        assert.deepEqual(stub.events, ["clear", "reload", `error: ${UNCONFIRMED}`]);
+        assert.deepEqual([outcome.reload, outcome.resetForm], [true, false]);
+      });
+    }
   });
 });
 

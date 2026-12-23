@@ -1,6 +1,6 @@
 # The student archive gap (2026-12-23)
 
-Branch `fix/student-archive-gap`, on top of `fix/three-small-faults` (#358). The three-faults handoff covers that work.
+Branch `fix/student-archive-gap`, built on `fix/three-small-faults` (#358). The three-faults handoff covers that work. `main` was merged in after #353 and #351 landed.
 
 ## What changed
 
@@ -9,7 +9,7 @@ Branch `fix/student-archive-gap`, on top of `fix/three-small-faults` (#358). The
 - **It says what is missing.** `manifest.json` has a `missing` list with the reason for each file. The count is in both routes' answers, their audit rows, one log line and the staff screen.
 - **Offboarding stops when a file could not be read**, before anything changes. It goes on when a file is gone for good. The reason is in the engineering log.
 - **It stops at 50 MB of files**, with a sentence for staff, because a larger ZIP could use up the server's memory. Lookout raised it on #359.
-- **Deactivation tells staff when no archive was made.** It used to answer before the archive ended and only log a failure. The answer now waits for the archive and carries `archiveError`, which stays on the student page until it is dismissed. The account is turned off either way.
+- **Deactivation tells staff when no archive was made.** It used to answer before the archive ended and only log a failure. The answer now waits for the archive and carries `archiveError`, which stays on the student page until it is dismissed. The account is turned off either way. When no answer comes back, or the server fails, the page says it could not confirm the change and reloads the student. It used to say the account was still active. Lookout raised it on #359.
 
 ## What was checked
 
@@ -24,7 +24,7 @@ Branch `fix/student-archive-gap`, on top of `fix/three-small-faults` (#358). The
 
 ## Merge order
 
-#351 stands alone. #349, #350, #352, #353, #355, #356, #357, #358 and this branch are a stack: each holds the ones before it. Merging the last one with a merge commit brings in all of them.
+#353 and #351 are on `main`, as squash merges. #353 held #349, #350 and #352, which are closed. This branch holds #355, #356, #357 and #358, so merging #359 brings in all four, and they can then be closed. Do not merge them one by one: after a squash merge, the next one conflicts.
 
 ## Seen on the way, not changed
 

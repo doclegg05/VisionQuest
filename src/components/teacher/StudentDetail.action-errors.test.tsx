@@ -179,6 +179,12 @@ describe("StudentDetail writes go through the shared helper (source scan)", () =
     assert.ok(handlerSource("toggleStudentStatus").includes("partFailed: archiveNotMade,"));
   });
 
+  it("turning an account off or on never says what the account is when the answer was lost", () => {
+    const source = handlerSource("toggleStudentStatus");
+    assert.match(source, /unconfirmed: active\s*\? "We could not confirm the account was turned off\. Check its status on this page before you try again\."/u);
+    assert.match(source, /: "We could not confirm the account was turned back on\. Check its status on this page before you try again\."/u);
+  });
+
   it("uses the plain fallbacks the review asked for", () => {
     assert.ok(SOURCE.includes('"That job application was not verified."'));
     assert.ok(SOURCE.includes('"The records archive was not created."'));

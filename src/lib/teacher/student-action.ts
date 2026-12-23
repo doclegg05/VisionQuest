@@ -27,6 +27,12 @@ export interface StudentActionRequest {
    * shown as an error in place of `done`, so it stays until it is dismissed.
    */
   partFailed?: (payload: unknown) => string | null;
+  /**
+   * For a write that can be saved although its answer is lost or is a server
+   * failure. It is then the whole message, in place of `failed`, and the page
+   * reloads to show what was saved. A refusal (a 4xx) still uses `failed`.
+   */
+  unconfirmed?: string;
 }
 
 export type DoneLine = string | ((payload: unknown) => string);
@@ -158,8 +164,14 @@ export function endingForStatus(status: number): string {
   return OTHER_ENDING;
 }
 
+/** True when a write that failed may still have been saved: no answer came back, or the server failed part way. */
+function mayHaveSaved(status: number | null): boolean {
+  return status === null || status >= 500;
+}
+
 function failure(request: StudentActionRequest, reason: string, status: number | null): StudentActionResult {
-  return { ok: false, message: `${request.failed} ${reason}`, status };
+  const unsure = mayHaveSaved(status) ? request.unconfirmed : undefined;
+  return { ok: false, message: unsure ?? `${request.failed} ${reason}`, status };
 }
 
 /**
@@ -285,15 +297,19 @@ export function orientationOutcome(
 
 /**
  * Sends one write for the page. A failure is shown and the page is left as it
- * is, because nothing changed. A success reloads the student, then shows the
- * done line. The page's `notify` decides what is shown: see `nextNotice`.
+ * is, because nothing changed. An `unconfirmed` failure also reloads the
+ * student, because something may have. A success reloads, then shows the done
+ * line. The page's `notify` decides what is shown: see `nextNotice`.
  */
 export async function runStudentAction(
   request: StudentActionRequest,
   page: StudentActionPage,
 ): Promise<ActionOutcome> {
   page.notify(null);
-  const outcome = actionOutcome(await sendStudentAction(request), request.done, request.partFailed);
+  const result = await sendStudentAction(request);
+  const settled = actionOutcome(result, request.done, request.partFailed);
+  const unsure = !result.ok && request.unconfirmed !== undefined && mayHaveSaved(result.status);
+  const outcome = unsure ? { ...settled, reload: true } : settled;
   if (outcome.reload) await page.reload();
   page.notify(outcome.notice);
   return outcome;
