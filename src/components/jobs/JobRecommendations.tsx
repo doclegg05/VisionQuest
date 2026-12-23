@@ -2,6 +2,7 @@
 
 import { JobCard } from "./JobCard";
 import type { JobTrackingUpdate } from "./JobCard";
+import type { JobDrafts } from "./job-drafts";
 import type { JobMatchReason, JobWorkMode, SavedJobStatus } from "@/lib/job-board/types";
 
 interface RecommendedJob {
@@ -27,12 +28,13 @@ interface RecommendedJob {
 
 interface JobRecommendationsProps {
   jobs: RecommendedJob[];
+  drafts: JobDrafts;
   onSave: (jobId: string, updates?: JobTrackingUpdate) => void | Promise<void>;
   /** W4: "Not interested". Omitted while hiding is off. */
   onHide?: (jobId: string) => Promise<void>;
 }
 
-export function JobRecommendations({ jobs, onSave, onHide }: JobRecommendationsProps) {
+export function JobRecommendations({ jobs, drafts, onSave, onHide }: JobRecommendationsProps) {
   // Only show jobs with score >= 50
   const recommended = jobs.filter((j) => j.matchScore >= 50);
 
@@ -46,7 +48,7 @@ export function JobRecommendations({ jobs, onSave, onHide }: JobRecommendationsP
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {recommended.slice(0, 6).map((job) => (
           <div key={job.id} className="border-l-4 border-[var(--primary)] rounded-xl">
-            <JobCard {...job} onSave={onSave} onHide={onHide} />
+            <JobCard {...job} drafts={drafts} onSave={onSave} onHide={onHide} />
           </div>
         ))}
       </div>

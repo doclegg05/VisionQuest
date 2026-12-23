@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
 import { HIDE_ERROR_MESSAGE, JobCard, runHideAndDescribeError } from "./JobCard";
+import { createJobDrafts } from "./job-drafts";
 import { HIDDEN_LOAD_ERROR_MESSAGE, HiddenJobsPanel } from "./HiddenJobsPanel";
 
 function renderCard(overrides?: Partial<Parameters<typeof JobCard>[0]>) {
@@ -18,6 +19,7 @@ function renderCard(overrides?: Partial<Parameters<typeof JobCard>[0]>) {
       clusters={[]}
       savedStatus={null}
       url="https://example.com/a"
+      drafts={createJobDrafts()}
       onSave={async () => undefined}
       {...(overrides ?? {})}
     />,

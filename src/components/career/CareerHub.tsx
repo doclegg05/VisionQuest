@@ -9,6 +9,7 @@ import { BandedJobList } from "@/components/jobs/BandedJobList";
 import { JobRecommendations } from "@/components/jobs/JobRecommendations";
 import { HiddenJobsPanel, useHiddenJobs } from "@/components/jobs/HiddenJobsPanel";
 import type { JobTrackingUpdate } from "@/components/jobs/JobCard";
+import { createJobDrafts } from "@/components/jobs/job-drafts";
 import { describeSaveError, SaveJobError } from "@/lib/job-board/save-error";
 import AskSageLink from "@/components/sage/AskSageLink";
 import type { JobMatchReason, JobWorkMode, SavedJobStatus } from "@/lib/job-board/types";
@@ -111,6 +112,7 @@ export default function CareerHub({
   const [minPay, setMinPay] = useState("");
   const [jobType, setJobType] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [drafts] = useState(createJobDrafts);
 
   useEffect(() => {
     const handle = setTimeout(() => setDebouncedKeyword(keyword), 300);
@@ -255,7 +257,7 @@ export default function CareerHub({
           </div>
         )}
 
-        {/* Stays up while the jobs load again: each card holds the status and notes the student has not saved. */}
+        {/* Stays up while the jobs load again, so the card a student is working on does not leave the screen. */}
         {jobsData && (
           <div className="mt-6 space-y-6">
             {!hasPersonalizedMatches && (
@@ -280,7 +282,7 @@ export default function CareerHub({
             )}
 
             {hasPersonalizedMatches && (
-              <JobRecommendations jobs={jobsData.jobs} onSave={handleSaveJob} onHide={onHide} />
+              <JobRecommendations jobs={jobsData.jobs} drafts={drafts} onSave={handleSaveJob} onHide={onHide} />
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -327,7 +329,7 @@ export default function CareerHub({
                     : "No jobs available right now. Check back after your teacher's next refresh."}
               </div>
             ) : (
-              <BandedJobList jobs={jobsData.jobs} onSave={handleSaveJob} onHide={onHide} />
+              <BandedJobList jobs={jobsData.jobs} drafts={drafts} onSave={handleSaveJob} onHide={onHide} />
             )}
           </div>
         )}

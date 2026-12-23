@@ -3,11 +3,12 @@ import { before, beforeEach, describe, it, mock } from "node:test";
 
 import { createHookTable, elementsIn, fire } from "../hook-table.test-support";
 import type { ListJob } from "./JobList";
+import { createJobDrafts } from "./job-drafts";
 
 /**
  * Every search and every save loads the jobs again and hands the list a new
  * array. That used to close "Show more jobs", so a card past the first 20 left
- * the screen with the status and notes the student had not saved on it.
+ * the screen while the student was working on it.
  */
 
 const table = createHookTable();
@@ -26,7 +27,7 @@ const loaded = (count: number): ListJob[] =>
   }));
 
 /** The list as it renders with a fresh answer from the server. */
-const list = (count: number) => () => JobList({ jobs: loaded(count), onSave: () => {} });
+const list = (count: number) => () => JobList({ jobs: loaded(count), drafts: createJobDrafts(), onSave: () => {} });
 const cards = (count: number) =>
   elementsIn(table.render(list(count))).filter((el) => typeof el.type === "function" && el.type.name === "JobCard");
 const showMore = (count: number) => elementsIn(table.render(list(count))).find((el) => el.type === "button");

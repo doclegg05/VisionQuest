@@ -49,6 +49,7 @@ export function createHookTable() {
       if (!inChildren) effects.push(effect);
     },
     useId: () => "test-id",
+    useSyncExternalStore: (_subscribe: unknown, current: () => unknown) => current(),
   };
 
   function render(component: () => ReactNode): ReactNode {
