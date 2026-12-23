@@ -230,17 +230,20 @@ export async function applyGoalTransition({
   const data = { ...fieldData(fields), ...statusData(actor, decision.change) };
   if (Object.keys(data).length === 0) return { ok: true, changed: false };
 
+  // When a BHAG is marked completed, award XP and check tier unlocks. This goes
+  // first: if it fails the goal stays open, and completing it again awards the
+  // XP. A goal already saved as completed has no change left to retry with.
+  // Awarding it twice adds nothing.
+  if (goal.level === "bhag" && (data.status ?? goal.status) === "completed") {
+    await updateProgression(goal.studentId, recordBhagCompleted);
+  }
+
   const updated = await prisma.goal.update({ where: { id: goal.id }, data });
 
   invalidatePrefix(`goals:${goal.studentId}`);
 
   if (goalCountsTowardPlan(updated.status) && isGoalLevel(updated.level)) {
     await ensureGoalLevelProgression(goal.studentId, [updated.level]);
-  }
-
-  // When a BHAG is marked completed, award XP and check tier unlocks.
-  if (updated.level === "bhag" && updated.status === "completed") {
-    await updateProgression(goal.studentId, recordBhagCompleted);
   }
 
   return { ok: true, changed: true, goal: updated };

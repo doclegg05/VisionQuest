@@ -14,12 +14,13 @@ interface AwardEventParams {
   /** Mutation to apply to the progression state snapshot (same as engine functions). */
   mutate?: (state: ProgressionState) => void;
   /**
-   * What a REAL ledger failure does. `true` rethrows it. `false` logs it and
-   * returns `false`, which then reads the same as "already awarded": right
-   * when the award is a side effect the caller must survive, wrong when the
-   * caller retries, rolls back or reports on failure. Required, so each caller
-   * decides: a hidden default of `false` cost certifications their retry
-   * (PR #346). A duplicate returns `false` either way.
+   * What a REAL failure does, in the ledger or the state snapshot. `true`
+   * rethrows it. `false` logs it and returns `false`, which then reads the
+   * same as "already awarded": right when the award is a side effect the
+   * caller must survive, wrong when the caller retries, rolls back or reports
+   * on failure. Required, so each caller decides: a hidden default of `false`
+   * cost certifications their retry (PR #346). A duplicate returns `false`
+   * either way.
    */
   rethrowOnFailure: boolean;
 }
@@ -30,7 +31,8 @@ interface AwardEventParams {
  * 1. Inserts a ProgressionEvent row unless one with the same key exists
  * 2. If it exists (unique constraint), returns false (no-op). A failure
  *    follows `rethrowOnFailure`
- * 3. If new, updates the Progression state snapshot via updateProgression()
+ * 3. If new, updates the Progression state snapshot via updateProgression().
+ *    A failure removes the event row again, then follows `rethrowOnFailure`
  * 4. Returns true if newly awarded
  *
  * Usage:
@@ -109,7 +111,9 @@ export async function awardEvent({
             error: errorForLog(rollbackErr),
           }),
         );
-      throw err;
+      if (rethrowOnFailure) throw err;
+      logger.error("Failed to update progression for an event", { eventType, sourceType, error: errorForLog(err) });
+      return false;
     }
   }
 

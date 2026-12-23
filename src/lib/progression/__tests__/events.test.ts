@@ -244,32 +244,35 @@ describe("awardEvent idempotency", () => {
     assert.equal(result, false, "a caller that chose false gets false, not a throw");
   });
 
-  it("rolls back the event row when updateProgression fails, so a retry re-applies", async () => {
-    mockInsert.mock.mockImplementation(async () => [{ id: "evt-rollback" }]);
-    mockUpdateProgression.mock.mockImplementation(async () => {
-      throw new Error("progression write hard-failed");
-    });
-    const mutate = mock.fn();
-
-    await assert.rejects(
-      () =>
+  // rethrowOnFailure covers both writes. The snapshot step used to throw at a
+  // caller that chose false, and those callers save something first: a student
+  // whose goal was saved got an error, and trying again added the goal twice.
+  for (const rethrowOnFailure of [true, false]) {
+    it(`rolls back the event row when updateProgression fails, then ${rethrowOnFailure ? "rethrows" : "returns false"}`, async () => {
+      mockInsert.mock.mockImplementation(async () => [{ id: "evt-rollback" }]);
+      mockUpdateProgression.mock.mockImplementation(async () => {
+        throw new Error("progression write hard-failed");
+      });
+      const award = () =>
         events.awardEvent({
           studentId: "stu-1",
           eventType: "orientation_complete",
           sourceType: "certification",
           sourceId: "cert-1",
           xp: 100,
-          mutate,
-          rethrowOnFailure: false,
-        }),
-      /progression write hard-failed/,
-    );
+          mutate: mock.fn(),
+          rethrowOnFailure,
+        });
 
-    // The just-created event row must be deleted so the unique constraint
-    // doesn't block re-applying both the event and the mutation on retry.
-    assert.equal(mockDelete.mock.callCount(), 1, "event row should be rolled back");
-    assert.deepEqual(mockDelete.mock.calls[0].arguments[0], {
-      where: { id: "evt-rollback" },
+      if (rethrowOnFailure) await assert.rejects(award, /progression write hard-failed/);
+      else assert.equal(await award(), false);
+
+      // The just-created event row must be deleted so the unique constraint
+      // doesn't block re-applying both the event and the mutation on retry.
+      assert.equal(mockDelete.mock.callCount(), 1, "event row should be rolled back");
+      assert.deepEqual(mockDelete.mock.calls[0].arguments[0], {
+        where: { id: "evt-rollback" },
+      });
     });
-  });
+  }
 });
