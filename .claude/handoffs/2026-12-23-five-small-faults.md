@@ -26,4 +26,4 @@ Branch `fix/five-small-faults`, on top of `fix/job-status-button` (#353). It hol
 
 ## Seen on the way, not changed
 
-Four small faults, listed in `docs/open-items.md` under "Small faults seen while fixing the five of 2026-12-22".
+Four small faults. They were fixed next: see `2026-12-23-four-small-faults.md`.
