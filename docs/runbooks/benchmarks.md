@@ -37,6 +37,7 @@ production TypeScript directly.
 | 0 | everything passed, watched or was skipped — and **every** run without `--compare`, which measures rather than judges |
 | 1 | with `--compare`: a **gate**- or **nightly**-tier metric under its floor, or a suite whose scorer threw |
 | 2 | a usage or config error — unknown suite or tier, unparseable config, `--update-baseline` without `--reason` |
+| 3 | with `--compare`: nothing regressed, but at least one **gate**- or **nightly**-tier suite could not reach its AI model (no credit, provider down, or key or model refused). Its line starts `NOT RUN`. Still a red run, because nothing was measured. A real failure beside it makes the exit 1 |
 
 **Tier decides the consequence; status decides the meaning.** A `watch`-tier
 suite can record `FAIL` in its result file and its table row — that is the
@@ -216,7 +217,7 @@ whether or not the metric is `exact`.
 | `fail` | the floor was crossed, or an `exact` metric moved off its baseline |
 | `info` | nothing to judge against — no floor **and** no baseline |
 | `skipped` | no value: the suite's `requires` were unmet, or the scorer marked the metric `details.skipped: true`. On every tier. The runner records a self-skipped metric's value as `null`, so the placeholder the scorer returned (often `0`) is never judged, shown or written to the baseline |
-| `error` | the scorer threw, did not return a declared metric, or returned `null` for a gate/nightly metric whose `requires` were met, or measured zero samples (`n: 0`) for a floored gate/nightly metric. A metric the scorer marks `details.skipped: true` is `skipped`, not an error. Issue #220: `sage-latency` passed its 6000 ms floor for a week with `p95_ms: 0` over no samples |
+| `error` | the scorer threw, did not return a declared metric, or returned `null` for a gate/nightly metric whose `requires` were met, or measured zero samples (`n: 0`) for a floored gate/nightly metric. A metric the scorer marks `details.skipped: true` is `skipped`, not an error. Issue #220: `sage-latency` passed its 6000 ms floor for a week with `p95_ms: 0` over no samples. An error with `notRun` set (`credits` or `unavailable`) means the suite could not reach its AI model: it prints as `NOT RUN`, and it is not a regression (issue #339) |
 
 The suite's own `status` is the worst of its metrics, except `skipped` and
 `error`, which are facts about the run rather than about any metric. A suite
@@ -337,7 +338,8 @@ still.
 - **No PII in fixtures or in `details`.** Result files are committed.
 - **A number nobody reads is not a benchmark.** Every nightly result is
   uploaded and, on `main`, committed; every regression opens or updates the one
-  issue titled "Benchmark regression".
+  issue titled "Benchmark regression". A night whose only failures did not run
+  leaves that issue alone and says why on the run's last line.
 
 ---
 
@@ -375,7 +377,12 @@ then `--tier=nightly --compare` followed by `--tier=watch`. Uploads
 `reports/benchmarks/latest/`, pushes `chore/nightly-benchmark-results` and
 opens or updates one results PR (protected `main` rejects a direct push —
 GH006) with `[skip ci]` so the merge does not re-trigger full CI, and
-opens or updates the "Benchmark regression" issue on any failure.
+opens or updates the "Benchmark regression" issue when a floor was crossed, a
+scorer broke, or a step died without recording why. When the only failures are
+suites that could not reach their AI model (exit 3), no issue is filed; the run
+is still red, and its last line names the reason and the suites
+(`scripts/bench/lib/nightly-report.mjs`). For the credit case, follow
+`docs/runbooks/sage-eval-budget.md`.
 
 Model-backed suites never run per-PR. They run nightly, and only when
 `OPENROUTER_API_KEY` exists. `sage-grounding`, `sage-readability`,
