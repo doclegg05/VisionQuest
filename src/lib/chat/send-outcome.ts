@@ -203,6 +203,7 @@ interface RetryableMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  attachmentIds?: string[];
   failure?: { keepOnRetry: boolean; retryOf: string | null };
 }
 
@@ -212,14 +213,15 @@ function retireCutOffNote<M extends RetryableMessage>(message: M): M {
 }
 
 /**
- * The transcript to resend from. The student's message stays: the retry
- * answers it and does not add it again. The failed turn goes, unless it
- * carries a partial reply, which stays in view with its note rewritten.
+ * The transcript to resend from, with the words and files of the message that
+ * got no answer. The student's message stays: the retry answers it and does
+ * not add it again. The failed turn goes, unless it carries a partial reply,
+ * which stays in view with its note rewritten.
  */
 export function prepareRetry<M extends RetryableMessage>(
   messages: readonly M[],
   failedId: string,
-): { messages: M[]; text: string; retryOf: string | null } | null {
+): { messages: M[]; text: string; attachmentIds: string[] | undefined; retryOf: string | null } | null {
   const failedIndex = messages.findIndex((message) => message.id === failedId);
   if (failedIndex < 0) return null;
   const userIndex = messages.slice(0, failedIndex).map((message) => message.role).lastIndexOf("user");
@@ -231,6 +233,7 @@ export function prepareRetry<M extends RetryableMessage>(
       ? messages.map((message, index) => (index === failedIndex ? retireCutOffNote(message) : message))
       : messages.filter((_, index) => index !== failedIndex),
     text: messages[userIndex].content,
+    attachmentIds: messages[userIndex].attachmentIds,
     retryOf: failed.failure?.retryOf ?? null,
   };
 }

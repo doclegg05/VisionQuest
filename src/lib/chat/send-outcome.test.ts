@@ -218,7 +218,14 @@ describe("prepareRetry", () => {
 
   it("drops a plain failure and keeps the question, which the retry answers", () => {
     const prepared = prepareRetry(messages, "err-1");
-    assert.deepEqual(prepared, { messages: messages.slice(0, 3), text: "second", retryOf: "m1" });
+    assert.deepEqual(prepared, { messages: messages.slice(0, 3), text: "second", attachmentIds: undefined, retryOf: "m1" });
+  });
+
+  it("brings back the files sent with that question, and no others", () => {
+    const withFiles = messages.map((m) => (m.id === "u1" ? { ...m, attachmentIds: ["file-1", "file-2"] } : m));
+    assert.deepEqual(prepareRetry(withFiles, "err-1")?.attachmentIds, ["file-1", "file-2"]);
+    const earlier = messages.map((m) => (m.id === "u0" ? { ...m, attachmentIds: ["file-1"] } : m));
+    assert.equal(prepareRetry(earlier, "err-1")?.attachmentIds, undefined);
   });
 
   it("(3) keeps a failure that carries the 988 block or a partial reply", () => {
