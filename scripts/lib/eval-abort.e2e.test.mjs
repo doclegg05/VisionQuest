@@ -72,11 +72,18 @@ describe("eval runs that cannot evaluate exit with 'not run' codes", () => {
   }
 
   it("sage-quality-eval.mjs exits 1 when no scenario produced a reply", () => {
-    // Every call fails with a 500, which is not a not-run error. Before
-    // 2026-10-15 the eval printed "Replies generated: 0/8" and exited 0.
-    const { code, output } = runEval("scripts/sage-quality-eval.mjs", [], 500);
+    // Every call is refused with a 403 that names no key limit, which is not a
+    // not-run error. Before 2026-10-15 the eval printed "Replies generated:
+    // 0/8" and exited 0.
+    const { code, output } = runEval("scripts/sage-quality-eval.mjs", [], 403);
     assert.equal(code, 1, output.slice(-1500));
     assert.match(output, /No scenario produced a reply/);
+  });
+
+  it("sage-quality-eval.mjs exits 4 when OpenRouter answers every call with a server error", () => {
+    const { code, output } = runEval("scripts/sage-quality-eval.mjs", [], 503);
+    assert.equal(code, 4, output.slice(-1500));
+    assert.match(output, /OpenRouter answered with a server error \(HTTP 503\) before any call succeeded/);
   });
 
   it("sage-agent-eval.mjs exits 4 when the model is unavailable", () => {

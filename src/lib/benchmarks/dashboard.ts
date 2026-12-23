@@ -355,7 +355,9 @@ function buildSuite(
   if (!hasResult) {
     state = "not-run";
   } else if (result?.status === "error") {
-    state = "error";
+    // The runner keeps a suite that could not reach its AI model as an error so
+    // the night stays red. To a reader nothing broke: the test did not run.
+    state = result.notRun ? "skipped" : "error";
   } else if (suiteSkipped) {
     state = "skipped";
   } else {
@@ -375,7 +377,8 @@ function buildSuite(
     provider: stringOrNull(result?.provider),
     model: stringOrNull(result?.model),
     durationMs: result ? finiteOrNull(result.durationMs) : null,
-    note: stringOrNull(result?.skipped) ?? stringOrNull(result?.error),
+    // The first line is the reason; the rest of an error is its stack.
+    note: stringOrNull(result?.skipped) ?? stringOrNull(result?.error)?.split("\n")[0] ?? null,
     notes: stringOrNull(config.notes),
     problem,
     metrics,

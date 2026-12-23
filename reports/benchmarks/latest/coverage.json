@@ -1,44 +1,44 @@
 {
   "suite": "coverage",
   "tier": "nightly",
-  "startedAt": "2026-12-22T13:26:59.260Z",
-  "durationMs": 270317,
-  "commit": "800a9aa",
+  "startedAt": "2026-12-23T13:03:37.651Z",
+  "durationMs": 277861,
+  "commit": "4416df1",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
+    "memGb": 15.3,
     "node": "v24.24.0",
     "ollama": null
   },
   "metrics": [
     {
       "id": "line_coverage",
-      "value": 0.7527060355745615,
+      "value": 0.7534292937321484,
       "unit": "ratio",
       "direction": "higher",
-      "n": 195027,
+      "n": 195011,
       "floor": 0.6,
       "tolerance": 0.01,
       "baseline": null,
       "status": "pass",
       "details": {
-        "eligibleFileCount": 1168,
-        "reportedFileCount": 1165,
-        "totalLinesFound": 195027,
-        "totalLinesHit": 146798,
+        "eligibleFileCount": 1169,
+        "reportedFileCount": 1166,
+        "totalLinesFound": 195011,
+        "totalLinesHit": 146927,
         "importFailureCount": 193
       }
     },
     {
       "id": "untested_modules",
-      "value": 253,
+      "value": 252,
       "unit": "count",
       "reason": "tracked, not gated; the list is the deliverable",
       "direction": "lower",
-      "n": 1168,
+      "n": 1169,
       "floor": null,
       "tolerance": null,
       "baseline": null,
@@ -159,7 +159,6 @@
           "src/app/api/teacher/audit/route.ts",
           "src/app/api/teacher/availability/[id]/route.ts",
           "src/app/api/teacher/availability/route.ts",
-          "src/app/api/teacher/certifications/route.ts",
           "src/app/api/teacher/classes/[id]/enrollments/[enrollmentId]/route.ts",
           "src/app/api/teacher/classes/[id]/readiness-check/route.ts",
           "src/app/api/teacher/classes/[id]/requirements/route.ts",
@@ -299,8 +298,8 @@
           "src/lib/rtw-next-steps.ts",
           "src/lib/sage/ingest.ts"
         ],
-        "reachableCount": 915,
-        "testFileCount": 969
+        "reachableCount": 917,
+        "testFileCount": 972
       }
     }
   ],
