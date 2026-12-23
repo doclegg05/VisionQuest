@@ -139,6 +139,7 @@ describe("POST /api/applications", () => {
     mockSyncStudentAlerts.mock.mockImplementation(async () => undefined);
     mockLogAuditEvent.mock.mockImplementation(async () => undefined);
     mockDeleteFile.mock.mockImplementation(async () => undefined);
+    mockDeleteFile.mock.mockImplementation(async () => undefined);
   });
 
   for (const status of ["interviewing", "offer"] as const) {
@@ -299,6 +300,33 @@ describe("POST /api/applications", () => {
       assert.equal(mockWarn.mock.calls[0].arguments[1]?.effect, "cleanupDetachedGeneratedResumeFile");
       assert.equal(mockLogAuditEvent.mock.callCount(), 1, "the audit row is still written");
       assert.equal(mockSyncStudentAlerts.mock.callCount(), 1, "the alert sync still runs");
+    });
+
+    it("names a resume it could not delete, without the student id in its storage path", async () => {
+      mockApplicationFindUnique.mock.mockImplementationOnce(async () => ({
+        id: "application-1",
+        resumeFileId: "old-generated-resume",
+        appliedAt: null,
+      }));
+      mockFileFindFirst.mock.mockImplementation(async () => ({
+        id: "old-generated-resume",
+        storageKey: `${session.id}/7f0c.pdf`,
+      }));
+      mockDeleteFile.mock.mockImplementation(async () => {
+        throw new Error("storage is down");
+      });
+
+      const res = await route.POST(applyRequest() as never);
+
+      assert.equal(res.status, 200);
+      assert.equal(mockWarn.mock.callCount(), 1);
+      // The row goes next, so this line is all that says which stored file is left.
+      assert.equal(mockFileDeleteMany.mock.callCount(), 1);
+      const payload = mockWarn.mock.calls[0].arguments[1] ?? {};
+      assert.equal(payload.student, studentLogKey(session.id));
+      assert.equal(payload.object, "7f0c.pdf");
+      const serialized = JSON.stringify(mockWarn.mock.calls[0].arguments);
+      assert.ok(!serialized.includes(session.id), `log line leaked the student id: ${serialized}`);
     });
 
     it("still reports failure when the application write itself fails", async () => {

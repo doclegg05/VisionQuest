@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { generateStorageKey, uploadFile, deleteFile, validateFile } from "@/lib/storage";
 import { validateUploadContent } from "@/lib/file-security";
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { ApiError, withAuth, badRequest, notFound } from "@/lib/api-error";
 import { parseBody, deleteFileSchema } from "@/lib/schemas";
@@ -78,7 +79,8 @@ export const DELETE = withAuth(async (session, req: Request) => {
     await deleteFile(file.storageKey);
   } catch (err) {
     logger.error("Failed to delete file from storage; aborting DB delete", {
-      storageKey: file.storageKey,
+      student: studentLogKey(session.id),
+      fileId: file.id,
       error: errorForLog(err),
     });
     throw new ApiError(500, "Failed to delete file. Please try again.");

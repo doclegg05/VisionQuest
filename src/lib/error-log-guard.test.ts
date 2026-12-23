@@ -78,6 +78,11 @@ const REJECTED: Record<string, string> = {
   "a subjectId shorthand": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subjectId });\n}\n`,
   "a subjectId key": `${PRELUDE}export function probe(id: string) {\n  logger.error("x", { subjectId: id });\n}\n`,
   "a subjectId value under another key": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subject: subjectId });\n}\n`,
+  // A storage key starts with the student's id: `<studentId>/<uuid>.pdf`.
+  "a storageKey shorthand": `${PRELUDE}export function probe(storageKey: string) {\n  logger.info("x", { storageKey });\n}\n`,
+  "a storageKey read off a file": `${PRELUDE}export function probe(file: { storageKey: string }) {\n  logger.info("x", { storageKey: file.storageKey });\n}\n`,
+  "a storageKey value under another key": `${PRELUDE}export function probe(storageKey: string) {\n  logger.info("x", { object: storageKey });\n}\n`,
+  "a file's storageKey under another key": `${PRELUDE}export function probe(file: { storageKey: string }) {\n  logger.info("x", { object: file.storageKey });\n}\n`,
 };
 
 const ALLOWED: Record<string, string> = {
@@ -93,6 +98,7 @@ const ALLOWED: Record<string, string> = {
   "a reason enum, shorthand": `${PRELUDE}export function probe(reason: "low_mood" | "chat") {\n  logger.error("x", { reason });\n}\n`,
   "a reason field read off a result": `${PRELUDE}export function probe() {\n  logger.info("x", { reason: result.reason });\n}\n`,
   "a count in a template literal": `${PRELUDE}export function probe() {\n  logger.info(\`sent \${sent}\`);\n}\n`,
+  "the last part of a storage key": `${PRELUDE}declare const path: { basename: (key: string) => string };\nexport function probe(file: { storageKey: string }) {\n  logger.info("x", { object: path.basename(file.storageKey) });\n}\n`,
   "shorthand counts": `${PRELUDE}export function probe(scanned: number) {\n  logger.info("done", { scanned, sent });\n}\n`,
 };
 

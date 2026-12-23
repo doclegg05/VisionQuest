@@ -903,8 +903,8 @@ export async function generateStudentArchive(
       return true;
     } catch (err) {
       logger.error("Archive: failed to download file", {
+        student: studentLogKey(studentId),
         fileId,
-        storageKey: fileRecord.storageKey,
         error: errorForLog(err),
       });
       return false;
@@ -1152,7 +1152,8 @@ export async function generateStudentArchive(
     });
   }
 
-  // No name: the key reaches audit rows, logs and presigned URLs (H15c).
+  // No name: the key reaches audit rows and presigned URLs (H15c). Logs get
+  // only its last part, because the key holds the student id.
   const dateStamp = new Date().toISOString().slice(0, 10);
   const storageKey = `archives/${studentId}/archive_${dateStamp}_${crypto.randomUUID().slice(0, 8)}.zip`;
 
@@ -1162,7 +1163,7 @@ export async function generateStudentArchive(
     student: studentLogKey(studentId),
     fileCount: manifest.fileCount,
     archiveSize: zipBuffer.length,
-    storageKey,
+    object: path.basename(storageKey),
   });
 
   return { storageKey, fileCount: manifest.fileCount };
