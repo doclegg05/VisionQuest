@@ -1,15 +1,15 @@
 {
   "suite": "sage-grounding",
   "tier": "nightly",
-  "startedAt": "2026-12-23T13:08:27.544Z",
-  "durationMs": 8296,
-  "commit": "4416df1",
+  "startedAt": "2026-12-24T13:18:21.293Z",
+  "durationMs": 7506,
+  "commit": "ea32b8f",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.3,
+    "memGb": 15.6,
     "node": "v24.24.0",
     "ollama": null
   },
