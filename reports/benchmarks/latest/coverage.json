@@ -1,9 +1,9 @@
 {
   "suite": "coverage",
   "tier": "nightly",
-  "startedAt": "2026-12-24T13:12:29.898Z",
-  "durationMs": 340186,
-  "commit": "ea32b8f",
+  "startedAt": "2026-12-25T13:00:59.880Z",
+  "durationMs": 264289,
+  "commit": "bd640b8",
   "provider": null,
   "model": null,
   "host": {
@@ -16,7 +16,7 @@
   "metrics": [
     {
       "id": "line_coverage",
-      "value": 0.7776485471759713,
+      "value": 0.7778321906627489,
       "unit": "ratio",
       "direction": "higher",
       "n": 196032,
@@ -28,7 +28,7 @@
         "eligibleFileCount": 1176,
         "reportedFileCount": 1173,
         "totalLinesFound": 196032,
-        "totalLinesHit": 152444,
+        "totalLinesHit": 152480,
         "importFailureCount": 193
       }
     },

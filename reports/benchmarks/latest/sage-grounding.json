@@ -1,9 +1,9 @@
 {
   "suite": "sage-grounding",
   "tier": "nightly",
-  "startedAt": "2026-12-24T13:18:21.293Z",
-  "durationMs": 7506,
-  "commit": "ea32b8f",
+  "startedAt": "2026-12-25T13:05:35.736Z",
+  "durationMs": 7120,
+  "commit": "bd640b8",
   "provider": null,
   "model": null,
   "host": {
