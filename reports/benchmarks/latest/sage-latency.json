@@ -1,9 +1,9 @@
 {
   "suite": "sage-latency",
   "tier": "nightly",
-  "startedAt": "2026-12-24T13:18:10.089Z",
+  "startedAt": "2026-12-25T13:05:24.173Z",
   "durationMs": 0,
-  "commit": "ea32b8f",
+  "commit": "bd640b8",
   "provider": null,
   "model": null,
   "host": {
