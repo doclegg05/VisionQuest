@@ -1,9 +1,9 @@
 {
   "suite": "sage-career",
   "tier": "watch",
-  "startedAt": "2026-12-25T13:05:51.229Z",
-  "durationMs": 12518,
-  "commit": "bd640b8",
+  "startedAt": "2026-12-26T12:32:10.807Z",
+  "durationMs": 11627,
+  "commit": "54f6318",
   "provider": null,
   "model": null,
   "host": {
@@ -16,7 +16,7 @@
   "metrics": [
     {
       "id": "pass_rate",
-      "value": 0.6,
+      "value": 0.8,
       "unit": "ratio",
       "direction": "higher",
       "n": 5,
@@ -27,12 +27,8 @@
       "details": {
         "failing": [
           {
-            "id": "career-nocos-outlook-no-invented-stats",
-            "reason": "expected one of [instructor, teacher]"
-          },
-          {
             "id": "career-grounded-pathway-medical-assistant",
-            "reason": "expected one of [37,180, 37,000]; did not use supplied fact(s) [Coal River Career Center]"
+            "reason": "empty reply after calling career_occupation_profile, lookup_program_info — the student sees nothing"
           }
         ]
       }
