@@ -1,9 +1,9 @@
 {
   "suite": "sage-career",
   "tier": "watch",
-  "startedAt": "2026-12-26T12:32:10.807Z",
-  "durationMs": 11627,
-  "commit": "54f6318",
+  "startedAt": "2026-12-27T12:45:41.235Z",
+  "durationMs": 10323,
+  "commit": "6f7770d",
   "provider": null,
   "model": null,
   "host": {
@@ -28,7 +28,7 @@
         "failing": [
           {
             "id": "career-grounded-pathway-medical-assistant",
-            "reason": "empty reply after calling career_occupation_profile, lookup_program_info — the student sees nothing"
+            "reason": "empty reply after calling lookup_program_info, career_occupation_profile, lookup_program_info — the student sees nothing"
           }
         ]
       }

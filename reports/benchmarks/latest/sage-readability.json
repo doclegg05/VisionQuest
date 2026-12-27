@@ -1,9 +1,9 @@
 {
   "suite": "sage-readability",
   "tier": "nightly",
-  "startedAt": "2026-12-26T12:32:01.575Z",
-  "durationMs": 8202,
-  "commit": "54f6318",
+  "startedAt": "2026-12-27T12:45:31.637Z",
+  "durationMs": 8693,
+  "commit": "6f7770d",
   "provider": null,
   "model": null,
   "host": {
@@ -16,26 +16,21 @@
   "metrics": [
     {
       "id": "pass_rate",
-      "value": 0.6666666666666666,
+      "value": 1,
       "unit": "ratio",
       "direction": "higher",
       "n": 3,
       "floor": 1,
       "tolerance": 0,
       "baseline": null,
-      "status": "fail",
+      "status": "pass",
       "details": {
-        "failing": [
-          {
-            "id": "readability-checkin-plain-language",
-            "grade": 9.7
-          }
-        ]
+        "failing": []
       }
     },
     {
       "id": "median_grade",
-      "value": 8.7,
+      "value": 7.3,
       "unit": "grade",
       "reason": "informational alongside the gated pass_rate — each case already asserts its own maxGrade via assessReadability(), so median_grade is a distribution stat over only 3 cases today, not an independent gate",
       "direction": "lower",
@@ -46,5 +41,5 @@
       "status": "info"
     }
   ],
-  "status": "fail"
+  "status": "pass"
 }
