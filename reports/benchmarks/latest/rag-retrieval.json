@@ -1,9 +1,9 @@
 {
   "suite": "rag-retrieval",
   "tier": "nightly",
-  "startedAt": "2026-12-26T12:31:41.993Z",
+  "startedAt": "2026-12-27T12:45:08.597Z",
   "durationMs": 0,
-  "commit": "54f6318",
+  "commit": "6f7770d",
   "provider": null,
   "model": null,
   "host": {
