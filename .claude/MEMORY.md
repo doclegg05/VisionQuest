@@ -12,10 +12,10 @@ The October summary is in `.claude/handoffs/2026-10-21-status-archive.md`. Check
 - **Redesign on hold** — Britt parked VisionQuest on 2026-12-18. The 2026-12-28 request covers existing open work. The design stages remain unscheduled. See `docs/plans/2026-12-18-visionquest-redesign-plan.md` and the December entries in `docs/PRODUCT_DECISIONS.md`.
 - **Merged to `main`**: Sage chat-first coach, the 2026-09 security wave (#185 to #202), Match & Connect and the benchmark suite (#204, dark behind flags), the charter Phases 1 to 5 (#158), log-PII lint (#164), the crisis re-cut (#173), HIG Phases 1 and 2 (#223), Sage Evals and nightly benchmarks on OpenRouter (#234, #241), the benchmark runner stack (#243, #245, #246) and the scheduled stall detectors and alert sync (#240, #244, #247).
 - **December work** — The transaction tests and fixes (#306, #310), permission inventory (#322) and first-session changes (#325) merged. The permission inventory documents 35 findings. It did not change access rules.
-- **SPOKES Design System**: PR 1 (#239) is merged. PR 2, the student sweep, starts on a new branch from `main`.
+- **SPOKES Design System** — The foundation (#239), student components (#295) and remaining components (#296, including #297) merged. ESLint flags off-palette colors in covered components.
 - **Cron re-registration**: #187 (F1) is merged. The F1 owner-step record is in `docs/decisions/closed-items.md`.
 - **Blocked on Britt**: the FERPA ruling on cloud fail-open (VQ-R-002 and 003), CareerOneStop credentials, the first per-role local model bake-off, and retention durations.
-- **Cron Health #321** — The 2026-12-27 run stopped before connecting. Only the `cron-health` environment restricted to `main` may hold the monitor key. See the owner steps in `docs/plans/pg-cron-setup-runbook.md`.
+- **Cron Health #321** — The 2026-12-28 run stopped before connecting. Only the `cron-health` environment restricted to `main` may hold the monitor key. See the owner steps in `docs/plans/pg-cron-setup-runbook.md`.
 - **Shelved**: the desktop app and per-classroom models (2026-10-15). Classes stay on the hosted app and the shared local AI host.
 - **Branches**: `docs/open-items.md` lists the ones on GitHub waiting on Britt ("Branches after the 2026-12-08 cleanup").
 

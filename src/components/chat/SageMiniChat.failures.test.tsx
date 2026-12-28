@@ -66,6 +66,28 @@ const shown = () => elementsIn(table.render(chat)).flatMap((el) => {
 });
 const composer = () => elementsIn(table.render(chat)).find((el) => typeof el.props.onSend === "function");
 
+describe("SageMiniChat scrolling", () => {
+  for (const reduce of [true, false]) {
+    it(`opens with ${reduce ? "instant" : "smooth"} scrolling when reduced motion is ${reduce ? "on" : "off"}`, async () => {
+      const end = elementsIn(table.render(chat)).find((el) => el.type === "div" && el.props.ref && !el.props.children);
+      assert.ok(end);
+      const calls: ScrollBehavior[] = [];
+      const ref = end.props.ref as { current: unknown };
+      ref.current = { scrollIntoView: ({ behavior }: ScrollIntoViewOptions) => calls.push(behavior!) };
+      Object.assign(globalThis, { window: { matchMedia: (query: string) => {
+        assert.equal(query, "(prefers-reduced-motion: reduce)");
+        return { matches: reduce };
+      } } });
+      try {
+        await open({ [LIST]: ACTIVE, [HISTORY]: SAID });
+        assert.deepEqual(calls, [reduce ? "instant" : "smooth"]);
+      } finally {
+        Reflect.deleteProperty(globalThis, "window");
+      }
+    });
+  }
+});
+
 describe("SageMiniChat load failures", () => {
   for (const [name, answers] of [
     ["the list of chats is refused", { [LIST]: SERVER_ERROR }],

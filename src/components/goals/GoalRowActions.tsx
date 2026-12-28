@@ -19,12 +19,12 @@ const BUTTON_BASE =
 /**
  * Edit and Remove controls for a goal row. Always visible in muted ink with
  * real 44px targets, so a student on a phone can reach them; hover only adds
- * emphasis, it never reveals (F45 / UX-06). The negative vertical margin keeps
- * the row's layout height near the text line while the hit area stays 44px.
+ * emphasis (F45 / UX-06). Reserve the full height so the controls never
+ * extend into the next row when the goal fits on a single line.
  */
 export function GoalRowActions({ label, goalId, onEdit, onDismiss, iconSize = 14 }: GoalRowActionsProps) {
   return (
-    <div data-goal-id={goalId} className="-my-1.5 ml-2 flex shrink-0 gap-1">
+    <div data-goal-id={goalId} className="ml-2 flex shrink-0 gap-1">
       <button
         type="button"
         onClick={onEdit}

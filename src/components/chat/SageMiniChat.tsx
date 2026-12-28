@@ -8,6 +8,7 @@ import { ConfirmToolCard } from "./ConfirmToolCard";
 import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
 import { isUpToDate, toShownMessages } from "./saved-messages";
+import { prefersReducedMotion, scrollWithFallback } from "./log-scroll";
 import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { parseChatSseChunk, type ChatSseEvent } from "@/lib/chat/sse";
@@ -106,7 +107,8 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
   const panelRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const end = messagesEndRef.current;
+    if (end) scrollWithFallback((behavior) => end.scrollIntoView({ behavior }), prefersReducedMotion() ? "instant" : "smooth");
   }, []);
 
   useEffect(() => {

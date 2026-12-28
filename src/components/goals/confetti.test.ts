@@ -63,6 +63,36 @@ function engineWith(frames: ReturnType<typeof fakeFrames>, canvas: HTMLCanvasEle
 }
 
 describe("createConfettiEngine (F36: per-instance state)", () => {
+  it("skips celebrations on reduced motion and clears a running burst when the preference changes", () => {
+    const preference = { matches: true };
+    Object.assign(globalThis, { window: { matchMedia: (query: string) => {
+      assert.equal(query, "(prefers-reduced-motion: reduce)");
+      return preference;
+    } } });
+    try {
+      const frames = fakeFrames();
+      const { canvas, calls } = fakeCanvas();
+      const engine = engineWith(frames, canvas);
+      engine.burst(50, 50);
+      assert.equal(frames.pending(), 0);
+      assert.equal(engine.particleCount(), 0);
+
+      preference.matches = false;
+      engine.burst(50, 50);
+      frames.run();
+      assert.ok(calls.fillRect > 0);
+      const before = { ...calls };
+      preference.matches = true;
+      frames.run();
+      assert.equal(calls.fillRect, before.fillRect);
+      assert.ok(calls.clearRect > before.clearRect);
+      assert.equal(frames.pending(), 0);
+      assert.equal(engine.particleCount(), 0);
+    } finally {
+      Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
   it("keeps particles per engine so a burst on one never lands on another", () => {
     const frames = fakeFrames();
     const a = engineWith(frames, fakeCanvas().canvas);

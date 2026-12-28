@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { composite, contrastRatio, parseColor } from "../src/lib/wcag-contrast";
 
 /**
  * E2E: Automated accessibility scans (axe-core) for public routes.
@@ -40,6 +41,29 @@ const PUBLIC_ROUTES = [
 const THEMES = ["light", "dark"] as const;
 
 test.describe("Accessibility — public routes (WCAG 2.x A/AA)", () => {
+  // The general scan runs with this link off screen. Check its keyboard-only state directly.
+  for (const theme of THEMES) {
+    test(`the focused skip link is readable and works in ${theme} mode`, async ({ page, context, baseURL }) => {
+      await context.addCookies([{ name: "vq-theme", value: theme, url: baseURL! }]);
+      await page.goto("/");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.keyboard.press("Tab");
+      const link = page.getByRole("link", { name: "Skip to main content" });
+      await expect(link).toBeFocused();
+      await expect(link).toBeInViewport();
+      const paint = await link.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { text: style.color, background: style.backgroundColor, height: element.getBoundingClientRect().height };
+      });
+      const background = parseColor(paint.background);
+      expect(background.a).toBe(1);
+      expect(contrastRatio(composite(parseColor(paint.text), background), composite(background, background))).toBeGreaterThanOrEqual(4.5);
+      expect(paint.height).toBeGreaterThanOrEqual(44);
+      await link.press("Enter");
+      await expect(page.locator("main#main-content:target")).toBeVisible();
+    });
+  }
+
   for (const theme of THEMES) for (const route of PUBLIC_ROUTES) {
     test(`${route.name} (${route.path}, ${theme}) has no axe violations`, async ({ page, context }) => {
       const { origin } = new URL(test.info().project.use.baseURL ?? "http://localhost:3000");
