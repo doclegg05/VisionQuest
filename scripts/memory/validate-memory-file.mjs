@@ -67,7 +67,7 @@ export function checkItemFile(text) {
 }
 
 export function checkMemoryFile(text) {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const errors = [];
   if (lines.length > MAX_LINES) {
     errors.push(`file has ${lines.length} lines, the limit is ${MAX_LINES}`);

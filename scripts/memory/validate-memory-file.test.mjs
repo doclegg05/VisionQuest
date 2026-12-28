@@ -22,6 +22,13 @@ test("valid fixture has no errors", () => {
   assert.deepEqual(checkMemoryFile(build()), []);
 });
 
+test("Windows line endings preserve headings and section limits", () => {
+  const windows = build().replaceAll("\n", "\r\n");
+  assert.deepEqual(checkMemoryFile(windows), []);
+  const longSession = windows.replace("## Last Session\r\n", "## Last Session\r\n" + "- line\r\n".repeat(4));
+  assert.ok(checkMemoryFile(longSession).some((e) => e.includes("Last Session has 5 lines")));
+});
+
 test("over 300 lines fails", () => {
   const filler = Array.from({ length: 300 }, (_, i) => `filler ${i}`);
   const errors = checkMemoryFile(build(HEADINGS, filler));

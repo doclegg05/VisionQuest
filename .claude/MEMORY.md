@@ -7,20 +7,21 @@
 - **Repo**: https://github.com/doclegg05/VisionQuest.git · Hosted build: https://visionquest.onrender.com
 
 ## Current Status
-Summary as of the last handoff (2026-10-19). The full earlier text is in `.claude/handoffs/2026-10-21-status-archive.md`.
+The October summary is in `.claude/handoffs/2026-10-21-status-archive.md`. Check GitHub for current issue and pull request states.
 - **Stage**: pre-launch. Not live, and not deployed to students or instructors (Britt, 2026-12-02). `CLAUDE.md`, Project Stage, has the full text.
+- **Redesign on hold** — Britt parked VisionQuest on 2026-12-18. The 2026-12-28 request covers existing open work. The design stages remain unscheduled. See `docs/plans/2026-12-18-visionquest-redesign-plan.md` and the December entries in `docs/PRODUCT_DECISIONS.md`.
 - **Merged to `main`**: Sage chat-first coach, the 2026-09 security wave (#185 to #202), Match & Connect and the benchmark suite (#204, dark behind flags), the charter Phases 1 to 5 (#158), log-PII lint (#164), the crisis re-cut (#173), HIG Phases 1 and 2 (#223), Sage Evals and nightly benchmarks on OpenRouter (#234, #241), the benchmark runner stack (#243, #245, #246) and the scheduled stall detectors and alert sync (#240, #244, #247).
-- **Open PRs**: the task pull requests built from the 2026-12-01 review findings plan (#301, merged 2026-12-02); #324, #325 and #318 (DB2 follow-ups, `23c45c4b`) merged 2026-12-02. #306 (DB1) has an empty diff against `main`, because #310 carried it; closing it is recommended. The plan's Progress table lists each one and its state.
+- **December work** — The transaction tests and fixes (#306, #310), permission inventory (#322) and first-session changes (#325) merged. The permission inventory documents 35 findings. It did not change access rules.
 - **SPOKES Design System**: PR 1 (#239) is merged. PR 2, the student sweep, starts on a new branch from `main`.
 - **Cron re-registration**: #187 (F1) is merged. The F1 owner-step record is in `docs/decisions/closed-items.md`.
 - **Blocked on Britt**: the FERPA ruling on cloud fail-open (VQ-R-002 and 003), CareerOneStop credentials, the first per-role local model bake-off, and retention durations.
-- **Blocked on Britt**: live cron health is unverified, because the `CRON_CHECK_DATABASE_URL` repository secret was absent when last checked.
+- **Cron Health #321** — The 2026-12-27 run stopped before connecting. Only the `cron-health` environment restricted to `main` may hold the monitor key. See the owner steps in `docs/plans/pg-cron-setup-runbook.md`.
 - **Shelved**: the desktop app and per-classroom models (2026-10-15). Classes stay on the hosted app and the shared local AI host.
 - **Branches**: `docs/open-items.md` lists the ones on GitHub waiting on Britt ("Branches after the 2026-12-08 cleanup").
 
 ## Last Session
-- **Date**: 2026-12-23
-- **Handoff**: .claude/handoffs/2026-12-23-hosted-archive-storage.md
+- **Date**: 2026-12-28
+- **Handoff**: .claude/handoffs/2026-12-28-open-work.md
 
 ## Open Items
 - The backlog is `docs/open-items.md`: read its "Waiting on Britt" section before you ask Britt for a decision or plan new work, and search it for the area you are changing. Add items there, and move finished ones to `docs/decisions/closed-items.md`.
