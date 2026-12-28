@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "@/lib/source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
@@ -23,10 +23,7 @@ import type { StudentData } from "./student-detail/types";
  *      text, the password reset error and the first-load line.
  */
 
-const SOURCE = readFileSync(
-  path.join(process.cwd(), "src/components/teacher/StudentDetail.tsx"),
-  "utf8",
-);
+const SOURCE = readSourceText(path.join(process.cwd(), "src/components/teacher/StudentDetail.tsx"));
 
 /** Every handler on the page that writes. A new one belongs in this list. */
 const ACTION_HANDLERS = [
@@ -171,7 +168,7 @@ describe("StudentDetail writes go through the shared helper (source scan)", () =
       "The archive was made, but we could not show its download link. Press Archive Student Records again to get the link.",
     );
     // The message names a button, so the button must carry those words.
-    const overview = readFileSync(path.join(process.cwd(), "src/components/teacher/student-detail/OverviewTab.tsx"), "utf8");
+    const overview = readSourceText(path.join(process.cwd(), "src/components/teacher/student-detail/OverviewTab.tsx"));
     assert.ok(overview.includes('"Archive Student Records"'), "the archive button is no longer called Archive Student Records");
   });
 
@@ -444,7 +441,7 @@ describe("orientation badges read as plain words", () => {
 
 describe("the reset panel does not keep a password it no longer needs", () => {
   // A source scan: no DOM library is installed, so the handlers cannot be clicked here.
-  const source = readFileSync(new URL("./StudentDetail.tsx", import.meta.url), "utf8");
+  const source = readSourceText(new URL("./StudentDetail.tsx", import.meta.url));
 
   it("clears the typed or generated password whenever the panel is opened or closed", () => {
     const toggles = source.match(/onToggleResetPw=\{[^\n]+/g) ?? [];

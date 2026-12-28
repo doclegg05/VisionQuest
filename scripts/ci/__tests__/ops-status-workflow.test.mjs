@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 const dir = resolve(import.meta.dirname, '../../../.github/workflows');
-const read = (file) => readFileSync(resolve(dir, file), 'utf8');
+const read = (file) => readFileSync(resolve(dir, file), 'utf8').replaceAll('\r\n', '\n');
 
 function jobBlocks(text) {
   const jobsText = text.slice(text.indexOf('\njobs:'));

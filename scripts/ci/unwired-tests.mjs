@@ -10,7 +10,7 @@ const DB_TEST = /\.db\.test\.[cm]?[jt]sx?$/;
 
 /** The text of every `run:` step value in a workflow file, comments dropped. */
 export function extractRunCommands(yaml) {
-  const lines = yaml.split("\n");
+  const lines = yaml.split(/\r?\n/);
   const runs = [];
   for (let i = 0; i < lines.length; i += 1) {
     const match = /^(\s*)(?:- )?run:\s*(.*)$/.exec(lines[i]);

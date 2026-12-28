@@ -9,13 +9,13 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "../source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { RECENT_MINUTES } from "./closeout.guards";
 
 const ROOT = path.resolve(__dirname, "../../..");
-const read = (file: string): string => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string): string => readSourceText(path.join(ROOT, file));
 
 /** The text of a `##` or `###` section of DEPLOY.md, heading included, up to the next heading of that depth or shallower. */
 function section(markdown: string, heading: string): string {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { readSourceText } from "../source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { FINDINGS, FINDING_IDS } from "./findings";
@@ -212,7 +213,7 @@ describe("labels and reasons", () => {
 });
 
 describe("generated pages", () => {
-  const read = (name: string) => readFileSync(path.join(ROOT, "docs", "permissions", name), "utf8");
+  const read = (name: string) => readSourceText(path.join(ROOT, "docs", "permissions", name));
   const pages: Array<[string, () => string]> = [
     ["who-can-do-what.md", renderWhoCanDoWhat],
     ["why-each-role-needs-access.md", renderWhyEachRole],

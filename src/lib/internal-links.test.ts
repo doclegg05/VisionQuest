@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { sourcePath } from "./source-file.test-support";
 
 /**
  * Every internal link in src must resolve to a real app route.
@@ -28,7 +29,7 @@ function walk(dir: string): string[] {
 }
 
 function routePattern(file: string): RegExp {
-  const segments = relative(APP, file)
+  const segments = sourcePath(relative(APP, file))
     .split("/")
     .slice(0, -1)
     .filter((segment) => !/^\(.*\)$/.test(segment));
@@ -59,7 +60,7 @@ function unresolvedLinks(): string[] {
             const dynamicSegment = Boolean(match[3]) && raw.endsWith("/");
             const path = (dynamicSegment ? `${raw}x` : raw).replace(/(.)\/$/, "$1");
             if (NON_PAGE.test(path) || routes.some((route) => route.test(path))) return [];
-            return [`${relative(ROOT, file)}:${index + 1} ${raw}`];
+            return [`${sourcePath(relative(ROOT, file))}:${index + 1} ${raw}`];
           }),
         ),
     );

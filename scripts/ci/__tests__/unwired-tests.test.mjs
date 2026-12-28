@@ -32,6 +32,7 @@ test("extractRunCommands reads inline and block run values and skips comments", 
     "      - run: echo e2e/not-a-run-comment.spec.ts # trailing",
   ].join("\n");
   const runs = extractRunCommands(yaml);
+  assert.deepEqual(extractRunCommands(yaml.replaceAll("\n", "\r\n")), runs);
   assert.equal(runs.length, 4);
   assert.equal(runs[0], "npm ci");
   assert.match(runs[1], /npm test\nnode --test scripts\/x\.test\.mjs/);

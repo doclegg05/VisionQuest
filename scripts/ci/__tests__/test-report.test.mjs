@@ -79,6 +79,13 @@ test("findUnreportedFiles lists expected files with no result, sorted", () => {
   assert.deepEqual(findUnreportedFiles(["src/a.test.ts"], ["src/a.test.ts", "src/extra.test.ts"]), []);
 });
 
+test("Windows test paths match the Git inventory without masking a missing file", () => {
+  assert.deepEqual(
+    findUnreportedFiles(["src/app/page.test.tsx", "src/lib/page.test.tsx"], ["src\\app\\page.test.tsx"]),
+    ["src/lib/page.test.tsx"],
+  );
+});
+
 test("check-db-suite fails a placeholder-only run and passes a real one", () => {
   const red = run("check-db-suite.mjs", ["--min", "1", "--", process.execPath, "--test", fixture("placeholder")]);
   assert.equal(red.status, 1, red.stdout + red.stderr);
@@ -149,15 +156,15 @@ test("the reporter plus check-test-files-reported catch a file that never report
     const options = [
       "--test-reporter=tap",
       "--test-reporter-destination=stdout",
-      `--test-reporter=${path.join(ciDir, "reported-files-reporter.mjs")}`,
+      `--test-reporter=${new URL("../reported-files-reporter.mjs", import.meta.url).href}`,
       `--test-reporter-destination=${reported}`,
-    ].join(" ");
+    ].map((option) => JSON.stringify(option)).join(" ");
     const runResult = spawnSync(
       process.execPath,
       ["--test", ...["three-real", "failing", "indirect"].map((name) => path.relative(process.cwd(), fixture(name)))],
       { encoding: "utf8", env: { ...ENV, NODE_OPTIONS: options } },
     );
-    assert.equal(runResult.status, 1, "the failing fixture fails the run, and still reports");
+    assert.equal(runResult.status, 1, `the failing fixture fails the run, and still reports\n${runResult.stderr}`);
     const files = JSON.parse(readFileSync(reported, "utf8"));
     // indirect.fixture.mjs registers its tests from a helper module; it still
     // counts as the file that reported, and the helper does not.

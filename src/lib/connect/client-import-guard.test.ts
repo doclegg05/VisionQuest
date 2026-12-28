@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { sourcePath } from "../source-file.test-support";
 
 /**
  * A `"use client"` file may not import — or re-export — a module that
@@ -228,11 +229,11 @@ describe("client files never import or re-export a Prisma-backed module", () => 
     const clientFiles = CLIENT_FILES.filter((file) => isClientFile(readFileSync(file, "utf8")));
     assert.ok(clientFiles.length > 0, 'no "use client" file was detected');
     assert.ok(
-      clientFiles.some((file) => file.includes("/src/app/")),
+      clientFiles.some((file) => sourcePath(file).includes("/src/app/")),
       'no "use client" file found under src/app — the second root is not being walked',
     );
     assert.ok(
-      clientFiles.some((file) => file.includes("/src/components/")),
+      clientFiles.some((file) => sourcePath(file).includes("/src/components/")),
       'no "use client" file found under src/components',
     );
   });

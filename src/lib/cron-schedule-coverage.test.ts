@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
+import { sourcePath } from "./source-file.test-support";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -126,7 +127,7 @@ describe("bearer-authenticated routes", () => {
   it("live under /api/internal", () => {
     const outside = routeFiles(API_DIR)
       .filter((file) => /CRON_SECRET|isAuthorizedInternalRequest/.test(readFileSync(file, "utf8")))
-      .map((file) => relative(REPO_ROOT, file))
+      .map((file) => sourcePath(relative(REPO_ROOT, file)))
       .filter((file) => !file.startsWith("src/app/api/internal/"));
     assert.deepEqual(outside, []);
   });

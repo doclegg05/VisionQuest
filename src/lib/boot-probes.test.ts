@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- mock scaffolding stands in for functions with several different signatures. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 
 // ---------------------------------------------------------------------------
@@ -628,7 +628,7 @@ describe("cloud AI choice stops or allows a production start", () => {
 // nothing else. Those values alone must pass the check with the block on, and
 // the relay tokens must be listed without a value.
 describe("the Render blueprint states the choice", () => {
-  const blueprint = readFileSync(new URL("../../render.yaml", import.meta.url), "utf8");
+  const blueprint = readSourceText(new URL("../../render.yaml", import.meta.url));
 
   /** Each `- key:` entry and the one property line under it, as the file writes them. */
   function blueprintEntries(): Map<string, { property: string; value: string }> {

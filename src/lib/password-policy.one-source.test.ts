@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { sourcePath } from "./source-file.test-support";
 import { describe, it } from "node:test";
 
 /**
@@ -86,6 +87,7 @@ function literalPasswordLengths(source: string): number[] {
 function sourceFiles(): string[] {
   return readdirSync(SRC, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/u.test(file) && !/\.test\.tsx?$/u.test(file))
+    .map(sourcePath)
     .sort();
 }
 

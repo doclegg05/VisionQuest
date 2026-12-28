@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { sourcePath } from "./source-file.test-support";
 import { describe, it } from "node:test";
 import { classifyGetRoute, libReach, type LibReach } from "./staff-read-walk";
 
@@ -61,7 +62,7 @@ const MIN_IN_SCOPE = 33;
 function routeFiles(): Array<{ key: string; file: string }> {
   return readdirSync(path.resolve(API_ROOT), { recursive: true, encoding: "utf8" })
     .filter((file) => path.basename(file) === "route.ts")
-    .map((file) => ({ key: path.join("src/app/api", file), file: path.join(API_ROOT, file) }))
+    .map((file) => ({ key: sourcePath(path.join("src/app/api", file)), file: path.join(API_ROOT, file) }))
     .sort((a, b) => a.key.localeCompare(b.key));
 }
 
@@ -69,7 +70,7 @@ function libSources(): LibReach {
   const files = readdirSync(path.resolve(LIB_ROOT), { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/u.test(file) && !/\.test\.tsx?$/u.test(file))
     .map((file) => path.join(LIB_ROOT, file));
-  return libReach(files.map((file) => ({ file, source: readFileSync(file, "utf8") })));
+  return libReach(files.map((file) => ({ file: sourcePath(file), source: readFileSync(file, "utf8") })));
 }
 
 function inScopeRoutes(): Map<string, { records: boolean; why: string[] }> {

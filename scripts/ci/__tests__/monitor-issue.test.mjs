@@ -641,7 +641,7 @@ function jobPermissions(block) {
 
 for (const [file, otherJobs] of Object.entries(WORKFLOWS)) {
   test(`${file}: the monitor job waits on every job, runs on the default branch only, and holds only what it needs`, () => {
-    const text = readFileSync(resolve(import.meta.dirname, '../../../.github/workflows', file), 'utf8');
+    const text = readFileSync(resolve(import.meta.dirname, '../../../.github/workflows', file), 'utf8').replaceAll('\r\n', '\n');
     const jobs = jobBlocks(text);
     const monitor = jobs.monitor;
     assert.ok(monitor, 'has a monitor job');

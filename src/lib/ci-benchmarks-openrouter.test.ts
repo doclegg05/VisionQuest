@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { readSourceText } from "./source-file.test-support";
 
 import { DEFAULT_GEMINI_MODEL } from "./gemini";
 
@@ -21,7 +22,7 @@ import { DEFAULT_GEMINI_MODEL } from "./gemini";
  */
 
 /** The workflow without its comment lines, so prose about a key never counts as mapping it. */
-const WORKFLOW = readFileSync(path.resolve(".github/workflows/benchmarks.yml"), "utf8")
+const WORKFLOW = readSourceText(path.resolve(".github/workflows/benchmarks.yml"))
   .split("\n")
   .filter((line) => !line.trimStart().startsWith("#"))
   .join("\n");
@@ -151,8 +152,12 @@ describe("Benchmarks workflow: a night that could not reach the AI model is not 
     }
   }
 
-  const bash = (script: string, env: Record<string, string>) =>
-    spawnSync("bash", ["-e", "-c", script], { encoding: "utf8", env: { ...process.env, ...env } });
+  // Windows' system bash.exe can be a WSL launcher. Git Bash can see the
+  // same temporary files as Node, including the stub npm used below.
+  const gitBash = path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe");
+  const shell = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
+  const bash = (script: string, env: Record<string, string>, cwd?: string) =>
+    spawnSync(shell, ["-e", "-c", script], { cwd, encoding: "utf8", env: { ...process.env, ...env } });
 
   it("records each nightly step's exit code, and still fails the step", () => {
     for (const name of ["Nightly-tier benchmarks", "Nightly-tier model benchmarks"]) {
@@ -162,7 +167,8 @@ describe("Benchmarks workflow: a night that could not reach the AI model is not 
           writeFileSync(npm, `#!/bin/sh\nexit ${code}\n`);
           chmodSync(npm, 0o755);
           const output = path.join(dir, "output");
-          const run = bash(blockOf(findStep(name), "run"), { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: output });
+          const script = blockOf(findStep(name), "run");
+          const run = bash('export PATH="$PWD:$PATH"\n' + script, { GITHUB_OUTPUT: "output" }, dir);
           assert.equal(run.status, code, `${name} exits ${code}`);
           assert.equal(readFileSync(output, "utf8"), `exit_code=${code}\n`, name);
         });
@@ -209,7 +215,7 @@ describe("Benchmarks workflow: a night that could not reach the AI model is not 
     const cwd = process.cwd();
     const savedEnv = { NIGHTLY_EXIT: process.env.NIGHTLY_EXIT, MODELS_EXIT: process.env.MODELS_EXIT };
     try {
-      symlinkSync(path.join(cwd, "scripts"), path.join(root, "scripts"));
+      symlinkSync(path.join(cwd, "scripts"), path.join(root, "scripts"), process.platform === "win32" ? "junction" : "dir");
       const latest = path.join(root, "reports/benchmarks/latest");
       mkdirSync(latest, { recursive: true });
       for (const result of results) writeFileSync(path.join(latest, `${result.suite}.json`), JSON.stringify(result));
@@ -261,7 +267,7 @@ describe("Benchmarks workflow: a night that could not reach the AI model is not 
  */
 const RENDER_SKIP = /\[(?:skip (?:render|deploy|cd)|(?:render|deploy|cd) skip)\]/gi;
 const HAS_RENDER_SKIP = new RegExp(RENDER_SKIP.source, "i");
-const RAW_WORKFLOW = readFileSync(path.resolve(".github/workflows/benchmarks.yml"), "utf8");
+const RAW_WORKFLOW = readSourceText(path.resolve(".github/workflows/benchmarks.yml"));
 const commitResultsJob = WORKFLOW.slice(WORKFLOW.indexOf("\n  commit-results:\n"), WORKFLOW.indexOf("\n  monitor:\n"));
 
 /** The string a `commit_title:` argument resolves to: a literal, or a `const` declared in the same job. */
@@ -290,7 +296,7 @@ describe("Benchmarks workflow: the nightly results merge does not redeploy Rende
     const hits = readdirSync(dir)
       .filter((name) => /\.ya?ml$/.test(name))
       .flatMap((name) =>
-        readFileSync(path.join(dir, name), "utf8")
+        readSourceText(path.join(dir, name))
           .split("\n")
           .filter((line) => HAS_RENDER_SKIP.test(line))
           .map((line) => `${name}: ${line.trim()}`)
@@ -302,7 +308,7 @@ describe("Benchmarks workflow: the nightly results merge does not redeploy Rende
 });
 
 describe("render.yaml: the build filter ignores only the nightly results (MON3)", () => {
-  const RENDER_YAML = readFileSync(path.resolve("render.yaml"), "utf8");
+  const RENDER_YAML = readSourceText(path.resolve("render.yaml"));
 
   it("declares one buildFilter whose only entry ignores reports/benchmarks/latest/**", () => {
     const blocks = RENDER_YAML.split("\n").filter((line) => /^\s*buildFilter:\s*$/.test(line));
