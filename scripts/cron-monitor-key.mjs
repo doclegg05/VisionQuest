@@ -30,6 +30,7 @@
 import { spawn } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes as cryptoRandomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
+import { pathToFileURL } from "node:url";
 
 const ROLE = "vq_cron_monitor";
 const ITERATIONS = 4096;
@@ -159,7 +160,7 @@ async function main() {
   }
 }
 
-const isMain = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   main().then((code) => {
     process.exitCode = code;
