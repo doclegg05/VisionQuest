@@ -57,8 +57,22 @@ async function attach(count: number): Promise<void> {
 }
 
 const TOO_MANY = "You can send 3 files in one message. Send these first, or remove one.";
+const remove = (number: number, detail = 0) =>
+  fire(labelled(`Remove attachment form-${number}.pdf`, "button"), "onClick", { detail });
 
 describe("files attached in the chat box", () => {
+  it("returns keyboard focus to the compact draft without opening the keyboard on a pointer tap", async () => {
+    let focuses = 0;
+    const box = labelled("Message to Sage", "textarea")?.props.ref as { current: unknown };
+    box.current = { focus: () => { focuses += 1; } };
+    await attach(2);
+    await remove(1, 1);
+    assert.equal(focuses, 0);
+    await remove(2);
+    assert.equal(focuses, 1);
+    assert.deepEqual(sent, []);
+  });
+
   it("stop at three, and it says what to do", async () => {
     await attach(2);
     await pressUpload();
@@ -72,7 +86,7 @@ describe("files attached in the chat box", () => {
   it("can be added again after one is removed", async () => {
     await attach(3);
     await pressUpload();
-    await fire(labelled("Remove attachment form-2.pdf", "button"), "onClick");
+    await remove(2);
     assert.equal(problem(), undefined);
     await pressUpload();
     assert.equal(pickerOpened, 1);
@@ -81,9 +95,9 @@ describe("files attached in the chat box", () => {
   it("are not called attached after they are removed", async () => {
     await attach(2);
     assert.equal(news(), "form-2.pdf is attached. Send your message and Sage will see it.");
-    await fire(labelled("Remove attachment form-2.pdf", "button"), "onClick");
+    await remove(2);
     assert.equal(news(), "form-2.pdf was removed.");
-    await fire(labelled("Remove attachment form-1.pdf", "button"), "onClick");
+    await remove(1);
     assert.equal(news(), "form-1.pdf was removed.");
   });
 
@@ -94,7 +108,7 @@ describe("files attached in the chat box", () => {
     const file = new File(["x"], "slow.pdf", { type: "application/pdf" });
     const upload = labelled("Upload file", "input")?.props.onChange as (event: object) => Promise<void>;
     const uploading = upload({ target: { files: [file], value: "slow.pdf" } });
-    await fire(labelled("Remove attachment form-1.pdf", "button"), "onClick");
+    await remove(1);
     assert.equal(news(), "Uploading slow.pdf...");
     finish(Response.json({ data: { fileUploadId: "file-9", filename: "slow.pdf" } }));
     await uploading;

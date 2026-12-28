@@ -82,13 +82,18 @@ const history = Array.from({ length: seeded }, (_, i) => ({
   content: i % 2 === 0 ? "What should I do next on my plan this week?" : "Start with the resume draft. Then book a mock interview for Thursday so you can practice.",
 }));
 
-window.fetch = async (input: RequestInfo | URL) => {
+let uploads = 0;
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   window.__requests.push(url);
   if (url.startsWith("/api/chat/conversations")) {
     return json({ conversations: seeded > 0 ? [{ id: "c1", title: "This week", active: true, updatedAt: "2026-12-01T10:00:00Z" }] : [] });
   }
   if (url.startsWith("/api/chat/history")) return json({ messages: history });
+  if (url === "/api/chat/upload" && init?.body instanceof FormData) {
+    const file = init.body.get("file");
+    if (file instanceof File) return json({ data: { fileUploadId: `file-${++uploads}`, filename: file.name } });
+  }
   if (url.startsWith("/api/notifications")) return json({ notifications: [], unreadCount: 0 });
   if (url.startsWith("/api/goals")) return json({ goals: [] });
   // Nothing should send; if something does, it fails rather than streams.

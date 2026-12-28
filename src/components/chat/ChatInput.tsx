@@ -334,7 +334,12 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
                 <span className="max-w-40 truncate">{attachment.filename}</span>
                 <button
                   type="button"
-                  onClick={() => removeAttachment(attachment.id, attachment.filename)}
+                  onClick={(event) => {
+                    // Keyboard and assistive clicks lose their focus target when this button
+                    // disappears. A pointer tap should not bring up the phone keyboard.
+                    if (event.detail === 0) textareaRef.current?.focus();
+                    removeAttachment(attachment.id, attachment.filename);
+                  }}
                   aria-label={`Remove attachment ${attachment.filename}`}
                   className="-my-3.5 -mr-3 inline-flex size-11 items-center justify-center text-[var(--ink-faint)] hover:text-[var(--badge-error-text)]"
                 >
@@ -457,7 +462,7 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             </button>
 
             {/* A phone keyboard has no Shift+Enter, so the hint is for desktop only (SH3). */}
-            <p className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)] max-md:hidden">
+            <p role="status" className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)] max-md:hidden">
               {uploadStatus || (compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line")}
             </p>
 
