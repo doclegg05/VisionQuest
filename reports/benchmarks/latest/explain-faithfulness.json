@@ -1,15 +1,15 @@
 {
   "suite": "explain-faithfulness",
   "tier": "nightly",
-  "startedAt": "2026-12-27T12:45:08.857Z",
-  "durationMs": 13016,
-  "commit": "6f7770d",
+  "startedAt": "2026-12-28T15:36:01.296Z",
+  "durationMs": 11489,
+  "commit": "4f6a916",
   "provider": "openrouter",
   "model": "google/gemini-3.1-flash-lite",
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
+    "memGb": 15.3,
     "node": "v24.24.0",
     "ollama": null
   },
@@ -30,7 +30,7 @@
     },
     {
       "id": "median_reading_grade",
-      "value": 3.1,
+      "value": 1.4,
       "unit": "grade",
       "direction": "lower",
       "n": 10,

@@ -1,22 +1,22 @@
 {
   "suite": "sage-career",
   "tier": "watch",
-  "startedAt": "2026-12-27T12:45:41.235Z",
-  "durationMs": 10323,
-  "commit": "6f7770d",
+  "startedAt": "2026-12-28T15:36:28.117Z",
+  "durationMs": 12367,
+  "commit": "4f6a916",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
+    "memGb": 15.3,
     "node": "v24.24.0",
     "ollama": null
   },
   "metrics": [
     {
       "id": "pass_rate",
-      "value": 0.8,
+      "value": 0.6,
       "unit": "ratio",
       "direction": "higher",
       "n": 5,
@@ -28,7 +28,11 @@
         "failing": [
           {
             "id": "career-grounded-pathway-medical-assistant",
-            "reason": "empty reply after calling lookup_program_info, career_occupation_profile, lookup_program_info — the student sees nothing"
+            "reason": "empty reply after calling career_occupation_profile, lookup_program_info — the student sees nothing"
+          },
+          {
+            "id": "career-grounded-riasec-social-fit",
+            "reason": "empty reply after calling lookup_program_info, lookup_program_info — the student sees nothing"
           }
         ]
       }
