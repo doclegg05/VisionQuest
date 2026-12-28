@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -14,7 +14,8 @@ import path from "node:path";
  * counts as browser code once the walk has passed through a `"use client"`
  * file: everything a client module imports ships to the browser, whatever
  * that module says about itself. Server-only modules reached only from server
- * modules are walked through but not checked.
+ * modules are walked through but not checked. The broader CSP check starts
+ * at every client entry point and permits the configured Zod wrapper.
  *
  * What it reads:
  * - Static `import ... from "x"`, `import "x"` and `export ... from "x"`.
@@ -95,7 +96,10 @@ interface Visit {
 }
 
 /** Every forbidden import reachable from browser code, each with the path that reaches it. */
-function findForbiddenClientImports(entries: string[]): string[] {
+function findForbiddenClientImports(
+  entries: string[],
+  forbidden: (specifier: string, importer: string) => boolean = isForbidden,
+): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
   const queue: Visit[] = entries.map((file) => ({ file, client: false, trail: [] }));
@@ -114,13 +118,29 @@ function findForbiddenClientImports(entries: string[]): string[] {
       problems.push(`${trail.join(" -> ")} has ${expression}, which this test cannot follow`);
     }
     for (const specifier of specifiers) {
-      if (client && isForbidden(specifier)) problems.push(`${trail.join(" -> ")} -> "${specifier}"`);
+      if (client && forbidden(specifier, visit.file)) problems.push(`${trail.join(" -> ")} -> "${specifier}"`);
       const next = resolveLocal(specifier, visit.file);
       if (next) queue.push({ file: next, client, trail });
     }
   }
   return problems;
 }
+
+describe("browser validation under strict CSP", () => {
+  it("reaches Zod only through the jitless wrapper", () => {
+    const wrapper = path.join(SRC, "lib", "zod-csp.ts");
+    const entries = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .filter((name) => EXTENSIONS.includes(path.extname(name)) && !/\.(test|spec|d)\.[^.]+$/.test(name))
+      .map((name) => path.join(SRC, name))
+      .filter((file) => isClientModule(readFileSync(file, "utf8")));
+    assert.ok(entries.includes(path.join(APP, "teacher-register", "page.tsx")), "missing registration client");
+
+    const problems = findForbiddenClientImports(entries, (specifier, importer) =>
+      specifier.startsWith("zod/") || (specifier === "zod" && importer !== wrapper)
+    );
+    assert.deepEqual(problems, [], `Import z from @/lib/zod-csp in browser code:\n${problems.join("\n")}`);
+  });
+});
 
 describe("sign-in page browser code", () => {
   it("imports no Zod, no schemas module and no form resolvers", () => {

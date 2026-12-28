@@ -18,7 +18,7 @@
 // the field list before anything is sent.
 // =============================================================================
 
-import { z } from "zod";
+import { z } from "@/lib/zod-csp";
 
 /**
  * Every field a packet may ever contain, in the order the student sees them.
