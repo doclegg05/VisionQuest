@@ -490,6 +490,11 @@ for (const [width, height] of [[375, 667], [1280, 800]]) {
       await expect(box).toHaveValue("Please check this draft");
       await expect(page.getByRole("status").filter({ hasText: `${name} was removed.` })).toBeVisible();
     }
+    // An error clears the removal status. The desktop keyboard hint is not another announcement.
+    await input.setInputFiles({ name: "empty.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) });
+    await expect(page.getByRole("alert").filter({ hasText: "This file is empty." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Enter to send|was removed/ })).toHaveCount(0);
+    if (width >= 768) await expect(page.getByText("Enter to send · Shift+Enter for a new line")).toBeVisible();
     expect(await page.evaluate(() => window.__requests.includes("/api/chat/send"))).toBe(false);
   });
 }

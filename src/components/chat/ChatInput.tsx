@@ -462,8 +462,9 @@ export default function ChatInput({ onSend, disabled, compact, role = "student",
             </button>
 
             {/* A phone keyboard has no Shift+Enter, so the hint is for desktop only (SH3). */}
-            <p role="status" className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)] max-md:hidden">
-              {uploadStatus || (compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line")}
+            <p className="min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)] max-md:hidden">
+              <span role="status">{uploadStatus ?? ""}</span>
+              {!uploadStatus && (compact ? "Enter sends" : "Enter to send · Shift+Enter for a new line")}
             </p>
 
             {disabled && onStop ? (
