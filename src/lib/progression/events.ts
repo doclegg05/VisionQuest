@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { errorForLog } from "@/lib/log-error";
+import { studentLogKey } from "@/lib/log-keys";
 import { logger } from "@/lib/logger";
 import { updateProgression } from "./service";
 import type { ProgressionState } from "./engine";
@@ -14,25 +15,25 @@ interface AwardEventParams {
   /** Mutation to apply to the progression state snapshot (same as engine functions). */
   mutate?: (state: ProgressionState) => void;
   /**
-   * When true, a non-P2002 create failure is rethrown instead of being
-   * swallowed into a `false` return. Default false preserves the original
-   * contract for every existing caller, where `false` means "no-op" without
-   * distinguishing "already recorded" (P2002 — genuinely idempotent) from
-   * "the write actually failed" (any other error). A caller that needs a
-   * real failure to surface as an error (e.g. an API route that must 500,
-   * not 200, when the ledger write breaks) opts in per-call. P2002 still
-   * returns false either way — this only changes what happens to a REAL
-   * failure, never the idempotent path.
+   * What a REAL failure does, in the ledger or the state snapshot. `true`
+   * rethrows it. `false` logs it and returns `false`, which then reads the
+   * same as "already awarded": right when the award is a side effect the
+   * caller must survive, wrong when the caller retries, rolls back or reports
+   * on failure. Required, so each caller decides: a hidden default of `false`
+   * cost certifications their retry (PR #346). A duplicate returns `false`
+   * either way.
    */
-  rethrowOnFailure?: boolean;
+  rethrowOnFailure: boolean;
 }
 
 /**
  * Award a progression event with idempotency.
  *
- * 1. Attempts to insert a ProgressionEvent row
- * 2. If duplicate (unique constraint), returns false (no-op)
- * 3. If new, updates the Progression state snapshot via updateProgression()
+ * 1. Inserts a ProgressionEvent row unless one with the same key exists
+ * 2. If it exists (unique constraint), returns false (no-op). A failure
+ *    follows `rethrowOnFailure`
+ * 3. If new, updates the Progression state snapshot via updateProgression().
+ *    A failure removes the event row again, then follows `rethrowOnFailure`
  * 4. Returns true if newly awarded
  *
  * Usage:
@@ -43,6 +44,7 @@ interface AwardEventParams {
  *     sourceId: conversationId,
  *     xp: 10,
  *     mutate: (state) => recordChatSession(state),
+ *     rethrowOnFailure: false,
  *   });
  */
 export async function awardEvent({
@@ -53,43 +55,43 @@ export async function awardEvent({
   xp,
   metadata,
   mutate,
-  rethrowOnFailure = false,
+  rethrowOnFailure,
 }: AwardEventParams): Promise<boolean> {
+  // For the log lines below. Never log `sourceId`: goal awards and finishing
+  // orientation build it from the student id.
+  const about = { eventType, sourceType, student: studentLogKey(studentId) };
   let createdEventId: string;
   try {
-    const created = await prisma.progressionEvent.create({
-      data: {
-        studentId,
-        eventType,
-        sourceType,
-        sourceId,
-        xp,
-        metadata: metadata ? JSON.stringify(metadata) : null,
-      },
+    // ON CONFLICT DO NOTHING, not an insert that fails. Most calls are repeats
+    // (the app shell checks in on every page load), and a failed insert writes
+    // an ERROR to the Postgres log each time, which buries the real ones.
+    const [created] = await prisma.progressionEvent.createManyAndReturn({
+      data: [
+        {
+          studentId,
+          eventType,
+          sourceType,
+          sourceId,
+          xp,
+          metadata: metadata ? JSON.stringify(metadata) : null,
+        },
+      ],
+      skipDuplicates: true,
+      select: { id: true },
     });
+    // No row back = already awarded (idempotent)
+    if (!created) return false;
     createdEventId = created.id;
   } catch (err) {
-    // Unique constraint violation = already awarded (idempotent)
-    if (
-      typeof err === "object" && err !== null && "code" in err &&
-      (err as { code: string }).code === "P2002"
-    ) {
-      return false;
-    }
-    logger.error("Failed to create progression event", {
-      eventType,
-      sourceType,
-      sourceId,
-      error: errorForLog(err),
-    });
+    logger.error("Failed to create progression event", { ...about, error: errorForLog(err) });
     if (rethrowOnFailure) throw err;
     return false;
   }
 
   // Update the progression state snapshot. The event row is the idempotency
   // key, so it is created first — but that means a failure here would otherwise
-  // be unrecoverable: a retry hits the unique constraint (P2002 → returns
-  // false) and skips the mutation forever, leaving the event recorded with no
+  // be unrecoverable: a retry finds the row already there (returns false)
+  // and skips the mutation forever, leaving the event recorded with no
   // XP/state change. Roll the event row back on failure so a retry re-applies
   // both. (A single $transaction would be cleaner, but updateProgression uses
   // optimistic version-locking with internal retries that don't compose with
@@ -102,13 +104,14 @@ export async function awardEvent({
         .delete({ where: { id: createdEventId } })
         .catch((rollbackErr) =>
           logger.error("Failed to roll back progression event after update failure", {
-            eventType,
-            sourceType,
-            sourceId,
+            ...about,
+            eventId: createdEventId,
             error: errorForLog(rollbackErr),
           }),
         );
-      throw err;
+      if (rethrowOnFailure) throw err;
+      logger.error("Failed to update progression for an event", { ...about, error: errorForLog(err) });
+      return false;
     }
   }
 

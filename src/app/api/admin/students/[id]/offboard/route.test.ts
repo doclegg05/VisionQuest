@@ -8,6 +8,7 @@ import {
   mockRequest,
 } from "@/lib/test-helpers";
 import type { Session } from "@/lib/api-error";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
 
 // Zod's cuid check requires a "c"-prefixed id, matching real Student ids.
 const STUDENT_ID = "cstu0000000000000000001";
@@ -170,6 +171,7 @@ beforeEach(() => {
   mockGenerateStudentArchive.mock.mockImplementation(async () => ({
     storageKey: `archives/${STUDENT_ID}/Test_Student_2026-07-20.zip`,
     fileCount: 7,
+    missingFileCount: 0,
   }));
   mockLogAuditEvent.mock.mockImplementation(async () => undefined);
   currentSession = mockAdminSession();
@@ -238,11 +240,13 @@ describe("POST /api/admin/students/:id/offboard", () => {
     assert.equal(json.data.isActive, false);
     assert.equal(json.data.offboardedAt, "2026-07-20T12:00:00.000Z");
 
-    // Archive is generated with the admin session as the actor.
+    // Archive is generated with the admin session as the actor, and a file
+    // that storage could not hand over stops it.
     assert.equal(mockGenerateStudentArchive.mock.callCount(), 1);
     assert.deepEqual(mockGenerateStudentArchive.mock.calls[0].arguments, [
       STUDENT_ID,
       currentSession.id,
+      { failOnUnreadableFile: true },
     ]);
 
     // One atomic UPDATE sets all three flags.
@@ -264,12 +268,40 @@ describe("POST /api/admin/students/:id/offboard", () => {
     assert.equal(auditArgs.metadata.reason, "Completed program");
   });
 
+  it("offboards when files are gone for good, and says how many in the answer and the audit row", async () => {
+    mockGenerateStudentArchive.mock.mockImplementation(async () => ({
+      storageKey: `archives/${STUDENT_ID}/a.zip`,
+      fileCount: 7,
+      missingFileCount: 2,
+    }));
+    const res = await callRoute();
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).data.archive.missingFileCount, 2);
+    assert.equal(mockStudentUpdate.mock.callCount(), 1);
+    const auditArgs = mockLogAuditEvent.mock.calls[0].arguments[0];
+    assert.equal(auditArgs.metadata.archiveMissingFileCount, 2);
+  });
+
   it("does not deactivate the student when archive generation fails", async () => {
     mockGenerateStudentArchive.mock.mockImplementation(async () => {
       throw new Error("storage unreachable");
     });
     const res = await callRoute();
     assert.equal(res.status, 500);
+    assert.equal(mockStudentUpdate.mock.callCount(), 0);
+    assert.equal(mockLogAuditEvent.mock.callCount(), 0);
+  });
+
+  it("says why, not to try again, when the student has too many files for one archive", async () => {
+    mockGenerateStudentArchive.mock.mockImplementation(async () => {
+      throw new ArchiveTooLargeError();
+    });
+    const res = await callRoute();
+    assert.equal(res.status, 413);
+    assert.equal(
+      (await res.json()).error,
+      "This student has more than 50 MB of files, which is too much for one archive. The student was not deactivated.",
+    );
     assert.equal(mockStudentUpdate.mock.callCount(), 0);
     assert.equal(mockLogAuditEvent.mock.callCount(), 0);
   });

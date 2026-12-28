@@ -11,7 +11,8 @@
  * --needs-embeddings step, and again after one fails.
  *
  * Exit 0: the key embeds. 3: credits or the key's limit ran out. 4: the key
- * or model was refused, or OpenRouter could not be reached. 1: anything else.
+ * or model was refused, or OpenRouter was down or could not be reached. 1:
+ * anything else.
  *
  * The text is a fixed synthetic sentence. Does not read .env.local.
  *

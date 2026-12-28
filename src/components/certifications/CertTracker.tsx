@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import CertificateDownload from "@/components/ui/CertificateDownload";
+import { LoadFailed } from "@/components/ui/LoadFailed";
+import { sendStudentAction } from "@/lib/teacher/student-action";
 
 interface CertRequirement {
   id: string | null;
@@ -28,12 +30,27 @@ interface CertData {
   studentName: string;
 }
 
+/** A change that failed, shown on the requirement it was for. The rest of the page stays. */
+interface Failure {
+  requirementId: string;
+  text: string;
+}
+
+const NOT_UPLOADED = "Your file was not uploaded. Please try again.";
+
+/** Why an upload failed. A 400 says what is wrong with the file; any other answer is not for the student. */
+async function uploadFailure(res: Response): Promise<string> {
+  const data = await res.json().catch(() => null);
+  return res.status === 400 && typeof data?.error === "string" ? data.error : NOT_UPLOADED;
+}
+
 export default function CertTracker() {
   const [data, setData] = useState<CertData | null>(null);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadTarget, setUploadTarget] = useState<string | null>(null);
 
@@ -44,85 +61,78 @@ export default function CertTracker() {
   async function fetchCert() {
     try {
       const res = await fetch("/api/certifications");
-      if (res.ok) {
-        const result = await res.json();
-        setData(result);
-        setError(null);
-      }
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      setData(await res.json());
+      setLoadFailed(false);
     } catch (err) {
       console.error("Failed to load certification:", err instanceof Error ? err.message : "Unknown error");
-      setError("Failed to load. Please try again.");
+      // Without this the page says no requirements have been set up.
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   }
 
+  /** Clears the message on one requirement when it is tried again. Another one's stays. */
+  function clearFailure(requirementId: string) {
+    setFailure((showing) => (showing?.requirementId === requirementId ? null : showing));
+  }
+
+  const labelOf = (requirementId: string) => data?.requirements.find((req) => req.id === requirementId)?.label;
+
   async function toggleRequirement(requirementId: string, completed: boolean) {
     setToggling(requirementId);
+    clearFailure(requirementId);
+    const result = await sendStudentAction({
+      url: "/api/certifications",
+      method: "POST",
+      body: { requirementId, completed },
+      failed: `"${labelOf(requirementId)}" was not ${completed ? "checked off" : "unchecked"}.`,
+    });
+    if (result.ok) void fetchCert();
+    else setFailure({ requirementId, text: result.message });
+    setToggling(null);
+  }
+
+  /** Uploads a file, then attaches it to the requirement. Returns what went wrong, or null. */
+  async function sendFile(requirementId: string, file: File): Promise<string | null> {
+    if (file.size > 10 * 1024 * 1024) return "File is too large. Maximum size is 10MB.";
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("category", "certification");
+    let fileId: string;
     try {
-      const res = await fetch("/api/certifications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requirementId, completed }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setError(data?.error || "Could not update this requirement.");
-        return;
-      }
-      setError(null);
-      fetchCert();
+      const res = await fetch("/api/files", { method: "POST", body: formData });
+      if (!res.ok) return await uploadFailure(res);
+      fileId = (await res.json()).file.id;
     } catch (err) {
-      console.error("Failed to toggle requirement:", err instanceof Error ? err.message : "Unknown error");
-      setError("Could not update this requirement.");
-    } finally {
-      setToggling(null);
+      console.error("Failed to upload file:", err instanceof Error ? err.message : "Unknown error");
+      return NOT_UPLOADED;
     }
+
+    const attached = await sendStudentAction({
+      url: "/api/certifications",
+      method: "POST",
+      body: { requirementId, fileId },
+      failed: `Your file was not attached to "${labelOf(requirementId)}".`,
+    });
+    return attached.ok ? null : attached.message;
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !uploadTarget) return;
 
-    if (file.size > 10 * 1024 * 1024) {
-      setError("File is too large. Maximum size is 10MB.");
-      return;
-    }
-
     setUploading(uploadTarget);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("category", "certification");
-
-      const uploadRes = await fetch("/api/files", { method: "POST", body: formData });
-      if (uploadRes.ok) {
-        const { file: uploadedFile } = await uploadRes.json();
-        // Attach file to requirement
-        const attachRes = await fetch("/api/certifications", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ requirementId: uploadTarget, fileId: uploadedFile.id }),
-        });
-        if (!attachRes.ok) {
-          const data = await attachRes.json().catch(() => null);
-          setError(data?.error || "Could not attach this file to the requirement.");
-          return;
-        }
-        setError(null);
-        fetchCert();
-      } else {
-        const data = await uploadRes.json().catch(() => null);
-        setError(data?.error || "Could not upload this file.");
-      }
-    } catch (err) {
-      console.error("Failed to upload file:", err instanceof Error ? err.message : "Unknown error");
-      setError("Could not upload this file.");
-    } finally {
-      setUploading(null);
-      setUploadTarget(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
+    clearFailure(uploadTarget);
+    const problem = await sendFile(uploadTarget, file);
+    if (problem) setFailure({ requirementId: uploadTarget, text: problem });
+    else void fetchCert();
+    setUploading(null);
+    setUploadTarget(null);
+    // Emptied after a failure too, or picking the same file again would do nothing.
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function triggerUpload(requirementId: string) {
@@ -132,9 +142,9 @@ export default function CertTracker() {
 
   if (loading) return <p className="text-sm text-[var(--ink-faint)]">Loading certification...</p>;
 
-  if (error) return (
+  if (loadFailed && !data) return (
     <div className="text-center py-12">
-      <p role="alert" className="mb-4 text-[var(--badge-error-text)]">{error}</p>
+      <p role="alert" className="mb-4 text-[var(--badge-error-text)]">Failed to load. Please try again.</p>
       <button onClick={fetchCert} className="primary-button min-h-11 px-4 py-2 text-sm">
         Try Again
       </button>
@@ -164,6 +174,11 @@ export default function CertTracker() {
         aria-label="Attach file"
         className="hidden"
       />
+
+      {/* Only a reload after a change can fail with the list still on screen. */}
+      {loadFailed && (
+        <LoadFailed message="Your change was saved, but we could not load the new list." onRetry={fetchCert} />
+      )}
 
       {/* Progress */}
       <div className="surface-section p-5">
@@ -273,6 +288,9 @@ export default function CertTracker() {
                   <p className="mt-2 text-xs text-[var(--ink-muted)]">
                     Attach the required file before marking this item complete.
                   </p>
+                )}
+                {failure?.requirementId === req.id && (
+                  <p role="alert" className="mt-2 text-sm text-[var(--badge-error-text)]">{failure.text}</p>
                 )}
               </div>
             </div>

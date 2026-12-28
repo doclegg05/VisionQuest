@@ -1,9 +1,15 @@
 #!/usr/bin/env node
-// Guards .claude/MEMORY.md so it stays a short, current handoff file.
+// Guards .claude/MEMORY.md so it stays a short, current handoff file, and the
+// two lists it points at so they stay free of repeated and closed items.
+//
+// CLAUDE.md imports MEMORY.md, so every session pays for every byte of it.
+// The line limit alone let it reach 100 KB in 253 lines (2026-12-22).
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const MAX_LINES = 300;
+const MAX_KB = 25;
+const ITEM_FILES = ["docs/open-items.md", "docs/known-issues.md"];
 const MAX_STATUS_LINES = 20;
 const MAX_LAST_SESSION_LINES = 4;
 const REQUIRED_HEADINGS = [
@@ -44,11 +50,33 @@ function checkHeadings(lines) {
   return errors;
 }
 
+/** Problems in any list of items: closed ones, and the same one twice. */
+export function checkItemFile(text) {
+  const errors = [];
+  const firstSeen = new Map();
+  text.split("\n").forEach((line, i) => {
+    if (/^\s*- \[x\]/i.test(line) || line.includes("~~")) {
+      errors.push(`closed item on line ${i + 1}, move it to docs/decisions/closed-items.md`);
+    }
+    if (!line.startsWith("- ")) return;
+    const item = line.trim();
+    if (firstSeen.has(item)) errors.push(`line ${i + 1} repeats line ${firstSeen.get(item)}, keep one`);
+    else firstSeen.set(item, i + 1);
+  });
+  return errors;
+}
+
 export function checkMemoryFile(text) {
   const lines = text.split("\n");
   const errors = [];
   if (lines.length > MAX_LINES) {
     errors.push(`file has ${lines.length} lines, the limit is ${MAX_LINES}`);
+  }
+  const kb = Buffer.byteLength(text, "utf8") / 1024;
+  if (kb > MAX_KB) {
+    errors.push(
+      `file is ${kb.toFixed(1)} KB, the limit is ${MAX_KB} KB because every session loads it; move items to ${ITEM_FILES.join(" or ")}`,
+    );
   }
   errors.push(...checkHeadings(lines));
   for (const line of lines) {
@@ -64,22 +92,22 @@ export function checkMemoryFile(text) {
   if (last > MAX_LAST_SESSION_LINES) {
     errors.push(`Last Session has ${last} lines, the limit is ${MAX_LAST_SESSION_LINES}`);
   }
-  lines.forEach((line, i) => {
-    if (/^\s*- \[x\]/i.test(line) || line.includes("~~")) {
-      errors.push(`closed item on line ${i + 1}, move it to docs/decisions/closed-items.md`);
-    }
-  });
+  errors.push(...checkItemFile(text));
   return errors;
 }
 
 function main() {
-  const file = process.argv[2] || ".claude/MEMORY.md";
-  const errors = checkMemoryFile(fs.readFileSync(file, "utf8"));
-  if (errors.length > 0) {
-    for (const e of errors) console.error(e);
-    process.exit(1);
+  const memoryFile = process.argv[2] || ".claude/MEMORY.md";
+  const checks = [[memoryFile, checkMemoryFile]];
+  if (!process.argv[2]) checks.push(...ITEM_FILES.map((file) => [file, checkItemFile]));
+  let failed = false;
+  for (const [file, check] of checks) {
+    const errors = check(fs.readFileSync(file, "utf8"));
+    for (const e of errors) console.error(`${file}: ${e}`);
+    if (errors.length > 0) failed = true;
+    else console.log(`${file}: ok`);
   }
-  console.log(`${file}: ok`);
+  if (failed) process.exit(1);
 }
 
 const isMain =

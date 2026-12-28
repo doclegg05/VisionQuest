@@ -8,6 +8,7 @@ import { assertStaffCanManageStudent } from "@/lib/classroom";
 import { recordStudentView } from "@/lib/audit";
 import { applyStudentOrientationCompletion } from "@/lib/orientation-completion";
 import { isVerificationRequiredItem } from "@/lib/orientation-step-resources";
+import { isOrientationFinished } from "@/lib/progression/service";
 import { parseBody } from "@/lib/schemas";
 
 const orientationToggleSchema = z.object({
@@ -54,15 +55,18 @@ export const GET = withAuth(async (session, req: Request) => {
     });
   }
 
-  const items = await prisma.orientationItem.findMany({
-    orderBy: { sortOrder: "asc" },
-    include: {
-      progress: {
-        where: { studentId: targetStudentId },
-        select: { completed: true, completedAt: true, verificationStatus: true, verifiedAt: true },
+  const [items, orientationComplete] = await Promise.all([
+    prisma.orientationItem.findMany({
+      orderBy: { sortOrder: "asc" },
+      include: {
+        progress: {
+          where: { studentId: targetStudentId },
+          select: { completed: true, completedAt: true, verificationStatus: true, verifiedAt: true },
+        },
       },
-    },
-  });
+    }),
+    isOrientationFinished(targetStudentId),
+  ]);
 
   const formatted = items.map((item) => ({
     id: item.id,
@@ -82,7 +86,7 @@ export const GET = withAuth(async (session, req: Request) => {
     (i) => !i.completed && i.verificationStatus === "pending",
   ).length;
 
-  return NextResponse.json({ items: formatted, total, done, pendingVerification });
+  return NextResponse.json({ items: formatted, total, done, pendingVerification, orientationComplete });
 });
 
 /**

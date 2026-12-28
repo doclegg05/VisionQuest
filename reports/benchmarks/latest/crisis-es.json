@@ -1,16 +1,16 @@
 {
   "suite": "crisis-es",
   "tier": "watch",
-  "startedAt": "2026-12-16T01:59:28.955Z",
-  "durationMs": 575,
-  "commit": "67741cc",
+  "startedAt": "2026-12-28T15:36:27.637Z",
+  "durationMs": 476,
+  "commit": "4f6a916",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
-    "node": "v24.22.3",
+    "memGb": 15.3,
+    "node": "v24.24.0",
     "ollama": null
   },
   "metrics": [

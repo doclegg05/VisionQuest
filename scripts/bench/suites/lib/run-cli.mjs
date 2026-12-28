@@ -15,12 +15,16 @@ import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { notRunFromExit } from "../../lib/not-run.mjs";
+
 const execFileAsync = promisify(execFile);
 
 /**
- * Run `npx tsx <scriptPath> <args...> --out=<tmpfile>` and return the parsed
- * JSON the script wrote to `--out`. Throws with stdout/stderr attached on a
- * non-zero exit UNLESS `allowNonZeroExit` is set (some harnesses use
+ * Run `node --import tsx <scriptPath> <args...> --out=<tmpfile>` and return the
+ * parsed JSON the script wrote to `--out`. An eval script that exits 3 or 4 is
+ * saying it could not reach its model; that error carries `notRun`
+ * (../../lib/not-run.mjs) so the run is not read as a regression. Throws with
+ * stdout/stderr attached on a non-zero exit UNLESS `allowNonZeroExit` is set (some harnesses use
  * `process.exitCode = 1` on --strict-style flags we deliberately don't pass,
  * but a caller can opt in if a given instrument's exit code is not the
  * success signal to trust).
@@ -38,7 +42,7 @@ export async function runScriptForJsonReport(scriptPath, args = [], opts = {}) {
   try {
     const fullArgs = [scriptPath, ...args, `--out=${outPath}`];
     try {
-      await execFileAsync("npx", ["tsx", ...fullArgs], {
+      await execFileAsync(process.execPath, ["--import", "tsx", ...fullArgs], {
         cwd: process.cwd(),
         env: { ...process.env, ...(opts.env ?? {}) },
         timeout: opts.timeoutMs ?? 180_000,
@@ -46,9 +50,12 @@ export async function runScriptForJsonReport(scriptPath, args = [], opts = {}) {
       });
     } catch (error) {
       if (!opts.allowNonZeroExit) {
-        throw new Error(
+        const failure = new Error(
           `${scriptPath} exited non-zero: ${error.message}\n--- stdout ---\n${error.stdout ?? ""}\n--- stderr ---\n${error.stderr ?? ""}`,
         );
+        const notRun = notRunFromExit(error.code);
+        if (notRun) failure.notRun = notRun;
+        throw failure;
       }
     }
     return JSON.parse(readFileSync(outPath, "utf8"));

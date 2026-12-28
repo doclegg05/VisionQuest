@@ -31,7 +31,7 @@
  */
 
 import { loadEnvFile } from "./lib/sage-rag-utils.mjs";
-import { resolveEvalProvider, reportEvalFailure, trackEvalAborts } from "./lib/sage-eval-provider.mjs";
+import { assertNoRemoteDatabase, resolveEvalProvider, reportEvalFailure, trackEvalAborts } from "./lib/sage-eval-provider.mjs";
 
 loadEnvFile();
 
@@ -206,6 +206,36 @@ async function probeHit(retrieveMemories, subjectType, subjectId, scenario) {
   );
 }
 
+/**
+ * Account rows for the two sentinels. Every model call is logged against its
+ * student, so without them each insert fails its foreign key and the errors
+ * bury the scores. Only ever written to a local database: a run against any
+ * other one goes on without them. The names match nothing in the scenarios,
+ * because stored memories have their owner's name replaced.
+ */
+async function createSentinelAccounts(prisma) {
+  try {
+    assertNoRemoteDatabase();
+  } catch {
+    console.log("Not a local database: running without sentinel accounts, so model-call log errors are expected.");
+    return;
+  }
+  for (const [id, role] of [[EVAL_STUDENT_ID, "student"], [EVAL_STAFF_ID, "teacher"]]) {
+    const account = { studentId: id, displayName: "Zzqx Sentinel", role };
+    await prisma.student.upsert({ where: { id }, create: { id, ...account }, update: account });
+  }
+}
+
+/** Removes them, and through the cascade their call log. */
+async function deleteSentinelAccounts(prisma) {
+  try {
+    assertNoRemoteDatabase();
+  } catch {
+    return;
+  }
+  await prisma.student.deleteMany({ where: { id: { in: [EVAL_STUDENT_ID, EVAL_STAFF_ID] } } });
+}
+
 async function main() {
   // Resolve the provider before importing or touching the database: provider
   // checks (e.g. OpenRouter refusing a non-local DATABASE_URL) must run before
@@ -242,6 +272,8 @@ async function main() {
       ],
     },
   });
+
+  await createSentinelAccounts(prisma);
 
   const totals = { stored: 0, deduped: 0, rejected: 0 };
 
@@ -372,6 +404,7 @@ async function main() {
         ],
       },
     });
+    await deleteSentinelAccounts(prisma);
     console.log("(eval rows cleaned up — use --keep to retain)");
   }
 

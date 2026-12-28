@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { ActionNotice } from "./student-detail/ActionNotice";
+import { sendStudentAction, type Notice } from "@/lib/teacher/student-action";
 
 interface CertTemplate {
   id: string;
@@ -14,11 +16,13 @@ interface CertTemplate {
   sortOrder: number;
 }
 
-export default function CertManager() {
+/** Every class shares these requirements, so only an admin edits them. Instructors get the list. */
+export default function CertManager({ canEdit }: { canEdit: boolean }) {
   const { confirm, confirmDialog } = useConfirm();
   const [templates, setTemplates] = useState<CertTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -42,6 +46,9 @@ export default function CertManager() {
         const data = await res.json();
         setTemplates(data.templates || []);
         setError(null);
+      } else {
+        // Without this the page says there are none yet.
+        setError("Failed to load. Please try again.");
       }
     } catch (err) {
       console.error("Failed to load templates:", err instanceof Error ? err.message : "Unknown error");
@@ -54,22 +61,20 @@ export default function CertManager() {
   async function handleSave() {
     if (!form.label.trim()) return;
 
-    const method = editingId ? "PUT" : "POST";
-    const body = editingId ? { id: editingId, ...form } : form;
-
-    try {
-      const res = await fetch("/api/teacher/certifications", {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        resetForm();
-        fetchTemplates();
-      }
-    } catch (err) {
-      console.error("Failed to save template:", err instanceof Error ? err.message : "Unknown error");
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/certifications",
+      method: editingId ? "PUT" : "POST",
+      body: editingId ? { id: editingId, ...form } : form,
+      failed: "That requirement was not saved.",
+    });
+    // On a failure the form stays open with what was typed.
+    if (!result.ok) {
+      setNotice({ kind: "error", text: result.message });
+      return;
     }
+    resetForm();
+    fetchTemplates();
   }
 
   async function handleDelete(id: string) {
@@ -81,16 +86,15 @@ export default function CertManager() {
       }))
     ) return;
 
-    try {
-      const res = await fetch("/api/teacher/certifications", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      if (res.ok) fetchTemplates();
-    } catch (err) {
-      console.error("Failed to delete template:", err instanceof Error ? err.message : "Unknown error");
-    }
+    setNotice(null);
+    const result = await sendStudentAction({
+      url: "/api/teacher/certifications",
+      method: "DELETE",
+      body: { id },
+      failed: "That requirement was not deleted.",
+    });
+    if (result.ok) fetchTemplates();
+    else setNotice({ kind: "error", text: result.message });
   }
 
   function startEdit(t: CertTemplate) {
@@ -116,7 +120,7 @@ export default function CertManager() {
 
   if (error) return (
     <div className="text-center py-12">
-      <p className="text-[var(--badge-error-text)] mb-4">{error}</p>
+      <p role="alert" className="text-[var(--badge-error-text)] mb-4">{error}</p>
       <button onClick={fetchTemplates} className="primary-button px-4 py-2 pointer-coarse:min-h-11">
         Try Again
       </button>
@@ -125,9 +129,12 @@ export default function CertManager() {
 
   return (
     <div className="space-y-4">
+      {!canEdit && (
+        <p className="text-xs text-[var(--ink-muted)]">Every class uses these requirements. Ask an admin to change them.</p>
+      )}
       {templates.length === 0 ? (
         <div className="text-center text-[var(--ink-muted)] py-8 text-sm">
-          No certification requirements yet. Add one to define the Ready to Work certification.
+          No certification requirements yet.{canEdit && " Add one to define the Ready to Work certification."}
         </div>
       ) : (
         <div className="space-y-2">
@@ -159,20 +166,22 @@ export default function CertManager() {
                   )}
                 </div>
               </div>
-              <div className="flex gap-2">
-                <button onClick={() => startEdit(t)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-info-text)] hover:bg-[var(--badge-info-bg)] px-2 py-1">
-                  Edit
-                </button>
-                <button onClick={() => handleDelete(t.id)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-error-text)] hover:bg-[var(--badge-error-bg)] px-2 py-1">
-                  Delete
-                </button>
-              </div>
+              {canEdit && (
+                <div className="flex gap-2">
+                  <button onClick={() => startEdit(t)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-info-text)] hover:bg-[var(--badge-info-bg)] px-2 py-1">
+                    Edit
+                  </button>
+                  <button onClick={() => handleDelete(t.id)} className="inline-flex items-center pointer-coarse:min-h-11 rounded-lg text-xs text-[var(--badge-error-text)] hover:bg-[var(--badge-error-bg)] px-2 py-1">
+                    Delete
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
 
-      {showForm ? (
+      {canEdit && (showForm ? (
         <div className="theme-card rounded-xl p-4 space-y-3">
           <h3 className="text-sm font-semibold text-[var(--ink-strong)]">
             {editingId ? "Edit Requirement" : "New Certification Requirement"}
@@ -234,7 +243,8 @@ export default function CertManager() {
         >
           + Add Certification Requirement
         </button>
-      )}
+      ))}
+      <ActionNotice notice={notice} onDismiss={() => setNotice(null)} />
       {confirmDialog}
     </div>
   );

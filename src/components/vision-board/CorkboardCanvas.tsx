@@ -110,7 +110,7 @@ export default function CorkboardCanvas({ items, onMove, onResize, onDelete }: C
         ref={canvasRef}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
-        className="relative h-[72vh] min-h-[42rem] min-w-[68rem] overflow-hidden rounded-2xl border-[10px] border-transparent bg-[linear-gradient(145deg,rgba(211,178,87,0.55)_0%,rgba(173,136,6,0.5)_24%,rgba(211,178,87,0.6)_49%,rgba(173,136,6,0.55)_74%,rgba(211,178,87,0.55)_100%)] shadow-[0_24px_80px_rgba(0,19,63,0.2)] [border-image:linear-gradient(135deg,rgba(173,136,6,1)_0%,rgba(0,64,113,0.6)_30%,rgba(173,136,6,1)_52%,rgba(0,64,113,0.6)_72%,rgba(173,136,6,1)_100%)_1]"
+        className="relative isolate h-[72vh] min-h-[42rem] min-w-[68rem] overflow-hidden rounded-2xl border-[10px] border-transparent bg-[linear-gradient(145deg,rgba(211,178,87,0.55)_0%,rgba(173,136,6,0.5)_24%,rgba(211,178,87,0.6)_49%,rgba(173,136,6,0.55)_74%,rgba(211,178,87,0.55)_100%)] shadow-[0_24px_80px_rgba(0,19,63,0.2)] [border-image:linear-gradient(135deg,rgba(173,136,6,1)_0%,rgba(0,64,113,0.6)_30%,rgba(173,136,6,1)_52%,rgba(0,64,113,0.6)_72%,rgba(173,136,6,1)_100%)_1]"
       >
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_24%,rgba(237,243,247,0.18)_0%,transparent_42%),radial-gradient(ellipse_at_78%_18%,rgba(237,243,247,0.14)_0%,transparent_36%),radial-gradient(ellipse_at_50%_84%,rgba(167,37,63,0.12)_0%,transparent_44%)]" />
         <div className="pointer-events-none absolute inset-0 opacity-35 [background-image:radial-gradient(rgba(167,37,63,0.18)_0.7px,transparent_0.7px)] [background-size:14px_14px]" />

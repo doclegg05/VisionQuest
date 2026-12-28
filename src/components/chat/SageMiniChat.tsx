@@ -7,6 +7,8 @@ import { ActionCard } from "./ActionCard";
 import { ConfirmToolCard } from "./ConfirmToolCard";
 import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
+import { isUpToDate, toShownMessages } from "./saved-messages";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useProgression } from "@/components/progression/ProgressionProvider";
 import { parseChatSseChunk, type ChatSseEvent } from "@/lib/chat/sse";
 import { isCoordinatorRole } from "@/lib/org-roles";
@@ -89,6 +91,16 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
   const [streamingContent, setStreamingContent] = useState("");
   const [streamingActions, setStreamingActions] = useState<MiniAction[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** Goes up with each load and each send. A load that is no longer the latest must not change the chat. */
+  const latestRef = useRef(0);
+  /** True while a reply is coming and after one failed. The server may not have what the screen shows. */
+  const unsavedRef = useRef(false);
+  /** The chat on the screen, for a load that ends later. */
+  const shownRef = useRef({ conversationId, messages });
+  useEffect(() => {
+    shownRef.current = { conversationId, messages };
+  });
   const initialMessageSentRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -101,45 +113,50 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
     scrollToBottom();
   }, [messages, streamingContent, scrollToBottom]);
 
-  // Load active conversation + warm the local model on first open. Warmup is
-  // fire-and-forget — pre-loads gemma4 into VRAM so the user's first prompt
-  // doesn't pay the 20–45s cold-start hit that produces "no response" errors.
-  const loadedRef = useRef(false);
-  useEffect(() => {
-    if (!open || loadedRef.current) return;
-    loadedRef.current = true;
-
-    void apiFetch("/api/chat/warmup").catch(() => {
-      // Warmup is best-effort; rate-limit 429s and tunnel hiccups are fine.
-    });
-
-    async function loadActive() {
-      try {
-        const res = await apiFetch("/api/chat/conversations");
-        if (!res.ok) return;
-        const data = await res.json();
-        const active = data.conversations?.find((c: { active: boolean }) => c.active);
-        if (active) {
-          const histRes = await apiFetch(`/api/chat/history?conversationId=${active.id}`);
-          if (histRes.ok) {
-            const hist = await histRes.json();
-            setConversationId(active.id);
-            setMessages(
-              hist.messages.map((m: { id: string; role: string; content: string }) => ({
-                id: m.id,
-                role: m.role === "user" ? "user" : "assistant",
-                content: m.content,
-              }))
-            );
-          }
-        }
-      } catch {
-        // Ignore load errors in mini chat.
+  const loadActive = useCallback(async () => {
+    if (unsavedRef.current) return;
+    const attempt = ++latestRef.current;
+    try {
+      const res = await apiFetch("/api/chat/conversations");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      const activeId: string | null = data.conversations?.find((c: { active: boolean }) => c.active)?.id ?? null;
+      let saved: Message[] = [];
+      if (activeId) {
+        const histRes = await apiFetch(`/api/chat/history?conversationId=${activeId}`);
+        if (!histRes.ok) throw new Error(`Request failed (${histRes.status})`);
+        saved = toShownMessages((await histRes.json()).messages);
       }
+      if (attempt !== latestRef.current) return;
+      setLoadFailed(false);
+      // Nothing new: leave the screen alone. Saved messages do not carry the cards Sage asked about.
+      const shown = shownRef.current;
+      if (shown.conversationId === activeId && isUpToDate(shown.messages, saved)) return;
+      setConversationId(activeId);
+      setMessages(saved);
+    } catch (err) {
+      console.error("Failed to load the last chat:", err instanceof Error ? err.message : "Unknown error");
+      if (attempt === latestRef.current) setLoadFailed(true);
+    }
+  }, []);
+
+  // Load the active conversation on every open: the person may have started or
+  // continued a chat in another tab or on a phone. Warm the local model on the
+  // first open only. Warmup is fire-and-forget — pre-loads gemma4 into VRAM so
+  // the user's first prompt doesn't pay the 20–45s cold-start hit that produces
+  // "no response" errors.
+  const warmedRef = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    if (!warmedRef.current) {
+      warmedRef.current = true;
+      void apiFetch("/api/chat/warmup").catch(() => {
+        // Warmup is best-effort; rate-limit 429s and tunnel hiccups are fine.
+      });
     }
 
     void loadActive();
-  }, [open]);
+  }, [open, loadActive]);
 
   // Close on Escape
   useEffect(() => {
@@ -158,8 +175,12 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
     });
   }, [open]);
 
-  const handleSend = useCallback(
-    async (text: string) => {
+  /** Sends to the chat with this id, or starts a new chat when it is null. */
+  const sendTo = useCallback(
+    async (chatId: string | null, text: string, attachmentIds?: string[]) => {
+      latestRef.current++;
+      unsavedRef.current = true;
+      setLoadFailed(false);
       const userMsg: Message = {
         id: `temp-${Date.now()}`,
         role: "user",
@@ -174,7 +195,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         const res = await apiFetch("/api/chat/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, conversationId }),
+          body: JSON.stringify({ message: text, conversationId: chatId, attachmentIds }),
         });
 
         if (!res.ok) {
@@ -238,6 +259,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         ]);
         setStreamingContent("");
         setStreamingActions([]);
+        unsavedRef.current = false;
         if (!isStaff) {
           setTimeout(() => checkProgression(), 2000);
         }
@@ -251,20 +273,20 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         setIsLoading(false);
       }
     },
-    [conversationId, checkProgression, isStaff]
+    [checkProgression, isStaff]
   );
 
   // Auto-send initial message when provided via prop
   useEffect(() => {
     if (open && initialMessage && !isLoading && initialMessageSentRef.current !== initialMessage) {
       initialMessageSentRef.current = initialMessage;
-      // Start a fresh conversation for contextual asks
+      // A question from a page starts a new chat, so two students never share one.
       setConversationId(null);
       setMessages([]);
       onInitialMessageConsumed?.();
-      void handleSend(initialMessage);
+      void sendTo(null, initialMessage);
     }
-  }, [open, initialMessage, isLoading, handleSend, onInitialMessageConsumed]);
+  }, [open, initialMessage, isLoading, sendTo, onInitialMessageConsumed]);
 
   if (!open) return null;
 
@@ -330,6 +352,12 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
         </div>
       </div>
 
+      {loadFailed && (
+        <div className="px-3 pt-3">
+          <LoadFailed message="We could not open your last chat." onRetry={loadActive} />
+        </div>
+      )}
+
       {/* Messages */}
       <div
         className="flex-1 overflow-y-auto px-3 py-4"
@@ -377,7 +405,7 @@ export function SageMiniChat({ open, onClose, role = "student", initialMessage, 
       {/* Input */}
       {/* Only coordinators get their own chat role here (no attach button);
           everyone else keeps the composer's default, as before. */}
-      <ChatInput onSend={handleSend} disabled={isLoading} compact role={isCoordinator ? "coordinator" : undefined} />
+      <ChatInput onSend={(text, attachmentIds) => sendTo(conversationId, text, attachmentIds)} disabled={isLoading} compact role={isCoordinator ? "coordinator" : undefined} />
     </div>
   );
 }

@@ -1,16 +1,16 @@
 {
   "suite": "sage-readability",
   "tier": "nightly",
-  "startedAt": "2026-12-16T01:59:20.996Z",
-  "durationMs": 7739,
-  "commit": "67741cc",
+  "startedAt": "2026-12-28T15:36:20.304Z",
+  "durationMs": 7153,
+  "commit": "4f6a916",
   "provider": null,
   "model": null,
   "host": {
     "os": "linux x64",
     "cpus": 4,
-    "memGb": 15.6,
-    "node": "v24.22.3",
+    "memGb": 15.3,
+    "node": "v24.24.0",
     "ollama": null
   },
   "metrics": [
@@ -30,7 +30,7 @@
     },
     {
       "id": "median_grade",
-      "value": 5.5,
+      "value": 7.4,
       "unit": "grade",
       "reason": "informational alongside the gated pass_rate — each case already asserts its own maxGrade via assessReadability(), so median_grade is a distribution stat over only 3 cases today, not an independent gate",
       "direction": "lower",

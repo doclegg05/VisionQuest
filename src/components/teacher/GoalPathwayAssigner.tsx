@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { GoalData } from "./student-detail/types";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { goalLevelLabel, goalStatusLabel } from "@/lib/goals";
 
 interface PathwaySuggestion {
@@ -21,6 +22,12 @@ interface SuggestionsResponse {
   currentPathwayId: string | null;
   suggestions: PathwaySuggestion[];
   allPathways: PathwayOption[];
+}
+
+/** What came back for one goal. `suggestions` is null when they did not load. */
+interface LoadedSuggestions {
+  goalId: string;
+  suggestions: SuggestionsResponse | null;
 }
 
 interface GoalPathwayAssignerProps {
@@ -48,32 +55,32 @@ export default function GoalPathwayAssigner({
   const matchedGoals = eligibleGoals.filter((g) => g.pathwayId);
 
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<SuggestionsResponse | null>(null);
-  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  /** Shown only under the goal it names, so one goal's suggestions are never assigned to another. */
+  const [loaded, setLoaded] = useState<LoadedSuggestions | null>(null);
+  /** The number of the newest request. An older one that ends late changes nothing. */
+  const newestRequest = useRef(0);
   const [assigning, setAssigning] = useState(false);
 
   const loadSuggestions = useCallback(async (goalId: string) => {
-    setLoadingSuggestions(true);
+    const mine = ++newestRequest.current;
+    let suggestions: SuggestionsResponse | null = null;
     try {
       const res = await fetch(
         `/api/teacher/students/${studentId}/goals/${goalId}/pathway-suggestions`,
       );
-      if (res.ok) {
-        const data = await res.json();
-        setSuggestions(data);
-      }
-    } catch {
-      // Silently fail
-    } finally {
-      setLoadingSuggestions(false);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      suggestions = await res.json();
+    } catch (err) {
+      console.error("Failed to load pathway suggestions:", err instanceof Error ? err.message : "Unknown error");
     }
+    if (mine === newestRequest.current) setLoaded({ goalId, suggestions });
   }, [studentId]);
 
   const [prevExpandedGoalId, setPrevExpandedGoalId] = useState(expandedGoalId);
   if (prevExpandedGoalId !== expandedGoalId) {
     setPrevExpandedGoalId(expandedGoalId);
     if (!expandedGoalId) {
-      setSuggestions(null);
+      setLoaded(null);
     }
   }
 
@@ -141,8 +148,9 @@ export default function GoalPathwayAssigner({
 
             {expandedGoalId === goal.id && (
               <PathwaySuggestionPanel
-                suggestions={suggestions}
-                loading={loadingSuggestions}
+                loading={loaded?.goalId !== goal.id}
+                suggestions={loaded?.suggestions ?? null}
+                onRetry={() => loadSuggestions(goal.id)}
                 assigning={assigning}
                 onAssign={(pathwayId) => assignPathway(goal.id, pathwayId)}
               />
@@ -178,8 +186,9 @@ export default function GoalPathwayAssigner({
 
             {expandedGoalId === goal.id && (
               <PathwaySuggestionPanel
-                suggestions={suggestions}
-                loading={loadingSuggestions}
+                loading={loaded?.goalId !== goal.id}
+                suggestions={loaded?.suggestions ?? null}
+                onRetry={() => loadSuggestions(goal.id)}
                 assigning={assigning}
                 onAssign={(pathwayId) => assignPathway(goal.id, pathwayId)}
                 onClear={() => assignPathway(goal.id, null)}
@@ -194,15 +203,18 @@ export default function GoalPathwayAssigner({
 }
 
 function PathwaySuggestionPanel({
-  suggestions,
   loading,
+  suggestions,
+  onRetry,
   assigning,
   onAssign,
   onClear,
   currentPathwayId,
 }: {
-  suggestions: SuggestionsResponse | null;
   loading: boolean;
+  /** Null when they did not load. */
+  suggestions: SuggestionsResponse | null;
+  onRetry: () => Promise<void>;
   assigning: boolean;
   onAssign: (pathwayId: string) => void;
   onClear?: () => void;
@@ -215,7 +227,11 @@ function PathwaySuggestionPanel({
   }
 
   if (!suggestions) {
-    return <p className="mt-3 text-sm font-medium text-[var(--urgency-critical-text)]">Could not load pathway suggestions.</p>;
+    return (
+      <div className="mt-3">
+        <LoadFailed message="We could not load the pathway suggestions." onRetry={onRetry} />
+      </div>
+    );
   }
 
   return (

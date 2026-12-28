@@ -417,6 +417,27 @@ describe("loadBenchmarkDashboard", () => {
     assert.equal(data.summary.gateNotRun, 1);
   });
 
+  it("says a suite that could not reach its AI model did not run, not that it broke", () => {
+    const failed = (error: string, extra: Record<string, unknown> = {}) =>
+      findSuite(
+        loadBenchmarkDashboard({
+          repoRoot: makeRepo({
+            configs: { "crisis-en": gateConfig() },
+            latest: { "crisis-en": gateResult(0.99, { status: "error", metrics: [], error, ...extra }) },
+          }),
+        }),
+        "crisis-en",
+      );
+
+    const notRun = failed("The AI account is out of credit.\nError: 402\n    at call (x.mjs:1:1)", { notRun: "credits" });
+    assert.equal(notRun?.state, "skipped");
+    assert.equal(notRun?.note, "The AI account is out of credit.");
+
+    const broke = failed("scorer exploded\nError: scorer exploded\n    at run (x.mjs:1:1)");
+    assert.equal(broke?.state, "error");
+    assert.equal(broke?.note, "scorer exploded", "the reason, not the stack");
+  });
+
   it("shows a config metric the run never reported", () => {
     const root = makeRepo({
       configs: {

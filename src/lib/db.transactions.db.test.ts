@@ -35,6 +35,11 @@
  * --experimental-test-module-mocks. The alert-sync lock cases live in
  * src/lib/alert-sync-lock.db.test.ts.
  *
+ * The Program Setup cases (2026-12-22) run the real deletes in
+ * src/lib/program-setup.ts. Row security lets an instructor remove their own
+ * students' records of a step or requirement but not the step itself, so a
+ * delete that commits in two parts erases the records and keeps the step.
+ *
  * Prerequisites (auto-skipped when missing):
  *   - DATABASE_URL points at a migrated, NON-PRODUCTION Postgres on this
  *     machine, as a role that may create roles (the CI service's postgres).
@@ -160,6 +165,9 @@ if (!SHOULD_RUN) {
     let withSubjectLock: typeof import("./sage/memory/store").withSubjectLock;
     let recordCampaignStep: typeof import("./sage/campaign/record-campaign-step").recordCampaignStep;
     let withStudentRlsContext: typeof import("./rls-context").withStudentRlsContext;
+    let programSetup: typeof import("./program-setup");
+    /** An instructor who manages the first student, and what that student has on two shared lists. */
+    const shared = { teacherId: "", classId: "", itemId: "", templateId: "" };
 
     const outside = (): PrismaClient => {
       if (!setup) throw new Error("The setup client is not connected.");
@@ -169,6 +177,15 @@ if (!SHOULD_RUN) {
       withRlsContext({ userId: studentRowId, role: "student", studentId: studentRowId }, fn);
     const asOther = <T>(fn: () => Promise<T>): Promise<T> =>
       withRlsContext({ userId: otherRowId, role: "student", studentId: otherRowId }, fn);
+    const asStaff = <T>(role: "teacher" | "admin", fn: () => Promise<T>): Promise<T> =>
+      withRlsContext({ userId: shared.teacherId, role, studentId: "" }, fn);
+    /** The shared step and requirement, and the student's records of them, as committed. */
+    const sharedRows = async () => ({
+      items: await outside().orientationItem.count({ where: { id: shared.itemId } }),
+      progress: await outside().orientationProgress.count({ where: { itemId: shared.itemId } }),
+      templates: await outside().certTemplate.count({ where: { id: shared.templateId } }),
+      signOffs: await outside().certRequirement.count({ where: { templateId: shared.templateId, verifiedBy: shared.teacherId } }),
+    });
     /** The current user setting as `db` sees it. */
     const userSettingOn = async (db: { $queryRaw: PrismaClient["$queryRaw"] }): Promise<string | null> => {
       const [row] = await db.$queryRaw<Array<{ userId: string | null }>>`
@@ -206,6 +223,7 @@ if (!SHOULD_RUN) {
       });
       studentRowId = student.id;
       await seedDb2Rows(setup);
+      await seedSharedLists(setup);
 
       const appUrl = new URL(setupUrl);
       appUrl.username = LOGIN_ROLE;
@@ -222,7 +240,40 @@ if (!SHOULD_RUN) {
       ({ withSubjectLock } = await import("./sage/memory/store"));
       ({ recordCampaignStep } = await import("./sage/campaign/record-campaign-step"));
       ({ withStudentRlsContext } = await import("./rls-context"));
+      programSetup = await import("./program-setup");
     });
+
+    /** One orientation step and one certification requirement, both signed off for the first student. */
+    async function seedSharedLists(db: PrismaClient): Promise<void> {
+      const teacher = await db.student.create({
+        data: { studentId: `setup-teacher-${run}`, displayName: "Setup Teacher", role: "teacher", passwordHash: "x" },
+        select: { id: true },
+      });
+      shared.teacherId = teacher.id;
+      const signedOff = { completed: true, verifiedBy: teacher.id, verifiedAt: new Date() };
+      const spokesClass = await db.spokesClass.create({
+        data: {
+          name: `Program Setup ${run}`,
+          code: `SETUP-${run}`,
+          status: "active",
+          instructors: { create: { instructorId: teacher.id } },
+          enrollments: { create: { studentId: studentRowId, status: "active" } },
+        },
+        select: { id: true },
+      });
+      shared.classId = spokesClass.id;
+      const item = await db.orientationItem.create({
+        data: { label: `Setup step ${run}`, progress: { create: { studentId: studentRowId, ...signedOff } } },
+        select: { id: true },
+      });
+      shared.itemId = item.id;
+      const certification = await db.certification.create({ data: { studentId: studentRowId }, select: { id: true } });
+      const template = await db.certTemplate.create({
+        data: { label: `Setup requirement ${run}`, requirements: { create: { certificationId: certification.id, ...signedOff } } },
+        select: { id: true },
+      });
+      shared.templateId = template.id;
+    }
 
     /** A second student with one notification, twenty tasks, and a campaign whose update the trigger refuses. */
     async function seedDb2Rows(db: PrismaClient): Promise<void> {
@@ -292,7 +343,11 @@ if (!SHOULD_RUN) {
           await attempt(() => db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS db2_refuse_campaign_update ON visionquest."CareerCampaign"`));
           await attempt(() => db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS visionquest.db2_refuse_campaign_update()`));
         }
+        if (shared.classId) await attempt(() => db.spokesClass.deleteMany({ where: { id: shared.classId } }));
         if (studentRowId) await attempt(() => db.student.delete({ where: { id: studentRowId } }));
+        if (shared.teacherId) await attempt(() => db.student.delete({ where: { id: shared.teacherId } }));
+        if (shared.itemId) await attempt(() => db.orientationItem.deleteMany({ where: { id: shared.itemId } }));
+        if (shared.templateId) await attempt(() => db.certTemplate.deleteMany({ where: { id: shared.templateId } }));
         if (otherRowId) await attempt(() => db.student.delete({ where: { id: otherRowId } }));
       }
       if (appClientLoaded) {
@@ -632,6 +687,38 @@ if (!SHOULD_RUN) {
       } finally {
         requestHeaders = new Headers();
       }
+    });
+
+    it("control: row security lets an instructor remove their student's records of a shared step and requirement", async () => {
+      const removed = { progress: 0, signOffs: 0 };
+      await assert.rejects(
+        () =>
+          asStaff("teacher", () =>
+            prisma.$transaction(async (tx) => {
+              removed.progress = (await tx.orientationProgress.deleteMany({ where: { itemId: shared.itemId } })).count;
+              removed.signOffs = (await tx.certRequirement.deleteMany({ where: { templateId: shared.templateId } })).count;
+              throw new IntendedRollback();
+            }),
+          ),
+        IntendedRollback,
+      );
+      assert.deepEqual(removed, { progress: 1, signOffs: 1 }, "so only the transaction protects them");
+      assert.deepEqual(await sharedRows(), { items: 1, progress: 1, templates: 1, signOffs: 1 });
+    });
+
+    it("an instructor's delete of a shared step or requirement is refused and removes nothing", async () => {
+      await assert.rejects(() => asStaff("teacher", () => programSetup.deleteOrientationItem(shared.itemId)));
+      await assert.rejects(() => asStaff("teacher", () => programSetup.deleteCertTemplate(shared.templateId)));
+      assert.deepEqual(await sharedRows(), { items: 1, progress: 1, templates: 1, signOffs: 1 });
+    });
+
+    it("an admin's delete removes the step and the requirement with every student's record of them", async () => {
+      const item = await asStaff("admin", () => programSetup.deleteOrientationItem(shared.itemId));
+      assert.equal(item?.label, `Setup step ${run}`);
+      const template = await asStaff("admin", () => programSetup.deleteCertTemplate(shared.templateId));
+      assert.equal(template?.label, `Setup requirement ${run}`);
+      assert.deepEqual(await sharedRows(), { items: 0, progress: 0, templates: 0, signOffs: 0 });
+      assert.equal(await asStaff("admin", () => programSetup.deleteOrientationItem(shared.itemId)), null, "already gone");
     });
   });
 }

@@ -2,7 +2,7 @@
 
 Status: **Consolidated planning baseline, 2026-11-09.** This replaces the active task lists in the 18 documents below. It does not approve proposed features or authorize application changes, external configuration, spending, deployment, branch deletion, or data cleanup.
 
-**Scope: the 18 plan documents only.** Open Items in [`.claude/MEMORY.md`](../../.claude/MEMORY.md) remain the list for everything else (for example the `IntakeClient.tsx` split, the scrape-retry bug, staff Sage alert ranking and HIG Phase 3). That list points here for plan work, and this plan does not repeat it.
+**Scope: the 18 plan documents only.** [`docs/open-items.md`](../open-items.md) is the list for everything else (for example the `IntakeClient.tsx` split, the scrape-retry bug, staff Sage alert ranking and HIG Phase 3). That list points here for plan work, and this plan does not repeat it.
 
 Reviewed against local commit `a6157fc7` with three independent subagent reviews (design/delivered features, product/jobs, AI/operations), followed by primary-agent reconciliation. No live accounts, database, hosted configuration, workflow runs or deployed behavior were inspected. “Delivered” below means merged repository implementation; production acceptance is separate.
 

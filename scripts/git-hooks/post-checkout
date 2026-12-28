@@ -25,7 +25,7 @@ top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 if [ -d "$top/node_modules/.prisma" ]; then
   (cd "$top" && npx prisma generate) || echo "post-checkout: prisma generate failed; run it by hand"
 else
-  echo "post-checkout: schema changed but this checkout has no own node_modules; run npm ci here before prisma generate"
+  echo "post-checkout: schema changed but this checkout has no own node_modules; run bash scripts/worktree-setup.sh"
 fi
 
 exit 0

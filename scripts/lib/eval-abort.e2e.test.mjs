@@ -17,8 +17,8 @@ const LOOPBACK_DB = "postgresql://none@127.0.0.1:1/none";
 
 function runEval(script, extraArgs, status) {
   const result = spawnSync(
-    "npx",
-    ["tsx", "--import", PRELOAD, script, "--provider=openrouter", ...extraArgs],
+    process.execPath,
+    ["--import", "tsx", "--import", PRELOAD, script, "--provider=openrouter", ...extraArgs],
     {
       cwd: REPO_ROOT,
       encoding: "utf8",
@@ -72,11 +72,18 @@ describe("eval runs that cannot evaluate exit with 'not run' codes", () => {
   }
 
   it("sage-quality-eval.mjs exits 1 when no scenario produced a reply", () => {
-    // Every call fails with a 500, which is not a not-run error. Before
-    // 2026-10-15 the eval printed "Replies generated: 0/8" and exited 0.
-    const { code, output } = runEval("scripts/sage-quality-eval.mjs", [], 500);
+    // Every call is refused with a 403 that names no key limit, which is not a
+    // not-run error. Before 2026-10-15 the eval printed "Replies generated:
+    // 0/8" and exited 0.
+    const { code, output } = runEval("scripts/sage-quality-eval.mjs", [], 403);
     assert.equal(code, 1, output.slice(-1500));
     assert.match(output, /No scenario produced a reply/);
+  });
+
+  it("sage-quality-eval.mjs exits 4 when OpenRouter answers every call with a server error", () => {
+    const { code, output } = runEval("scripts/sage-quality-eval.mjs", [], 503);
+    assert.equal(code, 4, output.slice(-1500));
+    assert.match(output, /OpenRouter answered with a server error \(HTTP 503\) before any call succeeded/);
   });
 
   it("sage-agent-eval.mjs exits 4 when the model is unavailable", () => {
@@ -105,7 +112,7 @@ describe("eval runs that cannot evaluate exit with 'not run' codes", () => {
 describe("sage-memory-eval checks the provider before touching the database", () => {
   it("refuses a non-local database before any delete runs", () => {
     const remote = "postgresql://app:pw@db.unreachable.invalid:5432/postgres";
-    const result = spawnSync("npx", ["tsx", "scripts/sage-memory-eval.mjs", "--provider=openrouter"], {
+    const result = spawnSync(process.execPath, ["--import", "tsx", "scripts/sage-memory-eval.mjs", "--provider=openrouter"], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       timeout: 120_000,
@@ -188,7 +195,7 @@ describe("sage-embedding-preflight says whether OpenRouter embeddings work", () 
 /** Runs sage:models:compare on the harness eval with every OpenRouter call billed at costUsd. */
 function runCompare(costUsd) {
   return new Promise((resolve, reject) => {
-    const child = spawn("npx", ["tsx", "scripts/sage-models-compare.mjs", "--models=stub/model", "--evals=harness"], {
+    const child = spawn(process.execPath, ["--import", "tsx", "scripts/sage-models-compare.mjs", "--models=stub/model", "--evals=harness"], {
       cwd: REPO_ROOT,
       env: {
         ...process.env,

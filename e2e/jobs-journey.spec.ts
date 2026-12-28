@@ -55,6 +55,9 @@ test.describe("Student job-search journey", () => {
     await listing.getByLabel("Application notes").fill("Follow up with the employer on Monday.");
     await listing.getByRole("button", { name: "Update", exact: true }).click();
     await expect(listing.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+    // Pressing the status goes to the menu. It used to set the job back to "Saved".
+    await listing.getByRole("button", { name: "Applied", exact: true }).click();
+    await expect(listing.getByLabel("Application status")).toBeFocused();
     await page.reload();
     await page.getByLabel("Search jobs by title, company, or keyword").fill("E2E");
     await expect(listing.getByLabel("Application status")).toHaveValue("applied");

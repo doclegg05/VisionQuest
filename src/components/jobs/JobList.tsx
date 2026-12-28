@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { JobCard } from "./JobCard";
 import type { JobTrackingUpdate } from "./JobCard";
+import type { JobDrafts } from "./job-drafts";
 import type { JobMatchReason, JobWorkMode, SavedJobStatus } from "@/lib/job-board/types";
 
 /**
@@ -47,23 +48,16 @@ export interface ListJob {
 
 interface JobListProps {
   jobs: ListJob[];
+  drafts: JobDrafts;
   onSave: (jobId: string, updates?: JobTrackingUpdate) => void | Promise<void>;
   /** W4: "Not interested". Omitted while hiding is off. */
   onHide?: (jobId: string) => Promise<void>;
 }
 
-export function JobList({ jobs, onSave, onHide }: JobListProps) {
-  // Adjust-during-render (same pattern as JobCard's draft-state reset):
-  // a new `jobs` array means new data — from a filter change, a refetch
-  // after a save, etc. — so pagination re-collapses to the first page
-  // without an effect. Re-renders that pass the SAME array (e.g. an
-  // unrelated parent state update) leave revealedAll untouched.
-  const [prevJobs, setPrevJobs] = useState(jobs);
+export function JobList({ jobs, drafts, onSave, onHide }: JobListProps) {
+  // Stays open once opened. Every save and every search loads the jobs again,
+  // and closing the list then took away the card the student was working on.
   const [revealedAll, setRevealedAll] = useState(false);
-  if (prevJobs !== jobs) {
-    setPrevJobs(jobs);
-    setRevealedAll(false);
-  }
 
   // UX review CRITICAL (2026-09-07): "Show more jobs" used to unmount the
   // instant it was pressed (remaining drops to 0), dropping keyboard focus
@@ -103,7 +97,7 @@ export function JobList({ jobs, onSave, onHide }: JobListProps) {
             tabIndex={isFirstRevealed ? -1 : undefined}
             data-first-revealed={isFirstRevealed ? "true" : undefined}
           >
-            <JobCard {...job} onSave={onSave} onHide={onHide} />
+            <JobCard {...job} drafts={drafts} onSave={onSave} onHide={onHide} />
           </div>
         );
       })}

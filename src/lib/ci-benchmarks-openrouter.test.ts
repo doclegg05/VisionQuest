@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -118,6 +121,133 @@ describe("Benchmark suite configs: which model each scheduled suite needs", () =
     // and a round trip through OpenRouter is a different measurement. With no
     // Gemini key mapped it reports skipped until a key is restored.
     assert.deepEqual(suitesRequiring("gemini", scheduled), ["sage-latency"]);
+  });
+});
+
+/** A step's block scalar (`run: |` or `script: |`) with its indentation removed, as the runner sees it. */
+function blockOf(step: string, key: "run" | "script"): string {
+  const lines = step.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `${key}: |`);
+  assert.notEqual(start, -1, `"${stepName(step)}" has a ${key} block`);
+  const indent = lines[start].search(/\S/) + 2;
+  const body = lines.slice(start + 1);
+  const end = body.findIndex((line) => line.trim() !== "" && line.search(/\S/) < indent);
+  return (end === -1 ? body : body.slice(0, end)).map((line) => line.slice(indent)).join("\n");
+}
+
+/**
+ * Issue #339: OpenRouter ran out of credit and the nightly filed it as a
+ * regression, six nights running. These run the workflow's own shell and
+ * script blocks, because the fix is only real if the exit code gets from the
+ * suite step to the report and the report's words get to the red run.
+ */
+describe("Benchmarks workflow: a night that could not reach the AI model is not called a regression", () => {
+  function inTempDir(check: (dir: string) => void): void {
+    const dir = mkdtempSync(path.join(tmpdir(), "vq-nightly-"));
+    try {
+      check(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const bash = (script: string, env: Record<string, string>) =>
+    spawnSync("bash", ["-e", "-c", script], { encoding: "utf8", env: { ...process.env, ...env } });
+
+  it("records each nightly step's exit code, and still fails the step", () => {
+    for (const name of ["Nightly-tier benchmarks", "Nightly-tier model benchmarks"]) {
+      for (const code of [0, 1, 3]) {
+        inTempDir((dir) => {
+          const npm = path.join(dir, "npm");
+          writeFileSync(npm, `#!/bin/sh\nexit ${code}\n`);
+          chmodSync(npm, 0o755);
+          const output = path.join(dir, "output");
+          const run = bash(blockOf(findStep(name), "run"), { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: output });
+          assert.equal(run.status, code, `${name} exits ${code}`);
+          assert.equal(readFileSync(output, "utf8"), `exit_code=${code}\n`, name);
+        });
+      }
+    }
+  });
+
+  it("ends the red run with the report's own words, and says so when there are none", () => {
+    const script = blockOf(findStep("Fail the run when a nightly benchmark regressed"), "run");
+    const told = bash(script, { VERDICT: "The AI tests did not run." });
+    assert.deepEqual([told.status, told.stdout], [1, "::error::The AI tests did not run.\n"]);
+    const untold = bash(script, { VERDICT: "" });
+    assert.equal(untold.status, 1);
+    assert.match(untold.stdout, /^::error::.*Check the run log/);
+    assert.match(findStep("Fail the run when a nightly benchmark regressed"), /VERDICT: \$\{\{ steps\.report\.outputs\.verdict \}\}/);
+  });
+
+  /** Runs the issue step's script with a fake GitHub, over these result files. */
+  async function runReport(results: Record<string, unknown>[], exits: [string, string], openIssues: { number: number; title: string }[] = []) {
+    const step = findStep("Open or update the regression issue");
+    assert.match(step, /^ {8}id: report$/m);
+    assert.match(step, /NIGHTLY_EXIT: \$\{\{ steps\.nightly\.outputs\.exit_code \}\}/);
+    assert.match(step, /MODELS_EXIT: \$\{\{ steps\.nightly_models\.outputs\.exit_code \}\}/);
+
+    const calls: string[] = [];
+    const outputs: Record<string, string> = {};
+    const record = (name: string) => async (args: { title?: string; issue_number?: number; body?: string }) => {
+      calls.push(`${name} ${args.title ?? `#${args.issue_number}`}`);
+    };
+    const github = {
+      rest: {
+        issues: {
+          listForRepo: async () => ({ data: openIssues }),
+          create: record("create"),
+          update: record("update"),
+          createComment: record("comment"),
+        },
+      },
+    };
+    const context = { serverUrl: "https://github.test", repo: { owner: "o", repo: "r" }, runId: 7, sha: "abc1234" };
+    const core = { setOutput: (name: string, value: string) => void (outputs[name] = value), warning: () => undefined };
+
+    const root = mkdtempSync(path.join(tmpdir(), "vq-nightly-"));
+    const cwd = process.cwd();
+    const savedEnv = { NIGHTLY_EXIT: process.env.NIGHTLY_EXIT, MODELS_EXIT: process.env.MODELS_EXIT };
+    try {
+      symlinkSync(path.join(cwd, "scripts"), path.join(root, "scripts"));
+      const latest = path.join(root, "reports/benchmarks/latest");
+      mkdirSync(latest, { recursive: true });
+      for (const result of results) writeFileSync(path.join(latest, `${result.suite}.json`), JSON.stringify(result));
+      process.chdir(root);
+      [process.env.NIGHTLY_EXIT, process.env.MODELS_EXIT] = exits;
+      // The same way actions/github-script runs it: an async function body.
+      const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor;
+      await new AsyncFunction("github", "context", "core", "require", blockOf(step, "script"))(
+        github, context, core, createRequire(import.meta.url),
+      );
+    } finally {
+      process.chdir(cwd);
+      for (const [name, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+    return { calls, verdict: outputs.verdict };
+  }
+
+  const outOfCredit = { suite: "sage-grounding", tier: "nightly", status: "error", notRun: "credits", error: "Did not run.", metrics: [] };
+  const breached = { suite: "rls", tier: "nightly", status: "fail", metrics: [{ id: "covered", value: 0, floor: 1, status: "fail" }] };
+  const openRegression = [{ number: 339, title: "Benchmark regression" }];
+
+  it("leaves the issues alone when the only failures did not run", async () => {
+    const { calls, verdict } = await runReport([outOfCredit], ["0", "3"], openRegression);
+    assert.deepEqual(calls, []);
+    assert.match(verdict, /did not run.*out of credit.*sage-grounding/);
+  });
+
+  it("opens the issue for a real breach, or updates the open one", async () => {
+    assert.deepEqual((await runReport([breached], ["1", "0"])).calls, ["create Benchmark regression"]);
+    assert.deepEqual((await runReport([breached, outOfCredit], ["1", "3"], openRegression)).calls, ["update #339", "comment #339"]);
+  });
+
+  it("opens the issue when a step died before it could record a result", async () => {
+    assert.deepEqual((await runReport([], ["", "0"])).calls, ["create Benchmark regression"]);
   });
 });
 

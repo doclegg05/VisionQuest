@@ -58,6 +58,10 @@
       "type": "string",
       "description": "The scorer's failure — present only when status is error."
     },
+    "notRun": {
+      "enum": ["credits", "unavailable"],
+      "description": "Present only when status is error because the suite could not reach its AI model: the account had no credit, or the provider was down or refused the key or model. Not a regression. Reasons: scripts/bench/lib/not-run.mjs."
+    },
     "metrics": {
       "type": "array",
       "items": {

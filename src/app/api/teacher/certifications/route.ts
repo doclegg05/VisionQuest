@@ -2,13 +2,15 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { syncStudentAlerts } from "@/lib/advising";
-import { withTeacherAuth, badRequest } from "@/lib/api-error";
+import { badRequest, forbidden, notFound, withAdminAuth, withTeacherAuth } from "@/lib/api-error";
 import { assertStaffCanManageStudent, listManagedStudentIds } from "@/lib/classroom";
 import { prisma } from "@/lib/db";
 import { isValidUrl, MAX_LENGTHS } from "@/lib/validation";
 import { getCertificationProgress } from "@/lib/certifications";
 import { logAuditEvent } from "@/lib/audit";
-import { recomputeCertificationStatus, recomputeCertificationStatusesForType } from "@/lib/certification-service";
+import { verifyRequirement } from "@/lib/certification-progress";
+import { recomputeCertificationStatusesForType } from "@/lib/certification-service";
+import { deleteCertTemplate, nullWhenGone } from "@/lib/program-setup";
 import { CERTIFICATIONS } from "@/lib/spokes/certifications";
 import { recordCertVerificationMemory } from "@/lib/sage/memory/operation-memory";
 import { parseBody } from "@/lib/schemas";
@@ -104,8 +106,11 @@ export const GET = withTeacherAuth(async (session, req: Request) => {
   return NextResponse.json({ templates });
 });
 
+// Every class shares the templates, so only an admin changes them. Row security
+// says the same.
+
 // POST — create a cert template
-export const POST = withTeacherAuth(async (session, req: Request) => {
+export const POST = withAdminAuth(async (session, req: Request) => {
   const { label, description, url, required, needsFile, needsVerify } = await parseBody(
     req,
     certTemplateCreateSchema,
@@ -157,7 +162,7 @@ export const POST = withTeacherAuth(async (session, req: Request) => {
   return NextResponse.json({ template });
 });
 
-// PUT — update a template or verify a student requirement
+// PUT — update a template (admin) or verify a student requirement (any staff)
 export const PUT = withTeacherAuth(async (session, req: Request) => {
   // PUT serves two shapes; peek at the raw body to dispatch, then validate
   // each branch with its own schema so the wrong fields cannot leak through.
@@ -207,14 +212,7 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
     if (!requirement.completed) {
       return NextResponse.json({ error: "Only completed requirements can be verified." }, { status: 400 });
     }
-    await prisma.certRequirement.update({
-      where: { id: requirementId },
-      data: {
-        verifiedBy: verified ? session.id : null,
-        verifiedAt: verified ? new Date() : null,
-      },
-    });
-    await recomputeCertificationStatus(requirement.certificationId, requirement.certification.certType);
+    await verifyRequirement({ requirement, verified: verified === true, verifierId: session.id });
 
     // Operation-sourced memory: verification is the step that makes a
     // student's cert progress real, and Sage could not see it. Only the
@@ -253,6 +251,7 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
   }
 
   // Update a template
+  if (session.role !== "admin") throw forbidden();
   const updateParsed = certTemplateUpdateSchema.safeParse(raw);
   if (!updateParsed.success) {
     return NextResponse.json(
@@ -274,7 +273,8 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
   if (needsVerify !== undefined) data.needsVerify = needsVerify;
   if (sortOrder !== undefined) data.sortOrder = sortOrder;
 
-  const template = await prisma.certTemplate.update({ where: { id }, data });
+  const template = await nullWhenGone(prisma.certTemplate.update({ where: { id }, data }));
+  if (!template) throw notFound("Certification requirement not found.");
   await recomputeCertificationStatusesForType(template.certType);
 
   await logAuditEvent({
@@ -290,20 +290,12 @@ export const PUT = withTeacherAuth(async (session, req: Request) => {
 });
 
 // DELETE — remove a cert template
-export const DELETE = withTeacherAuth(async (session, req: Request) => {
+export const DELETE = withAdminAuth(async (session, req: Request) => {
   const { id } = await parseBody(req, certTemplateDeleteSchema);
 
-  const template = await prisma.certTemplate.findUnique({
-    where: { id },
-    select: { id: true, label: true, certType: true },
-  });
-
-  // Remove linked requirements first
-  await prisma.certRequirement.deleteMany({ where: { templateId: id } });
-  await prisma.certTemplate.delete({ where: { id } });
-  if (template?.certType) {
-    await recomputeCertificationStatusesForType(template.certType);
-  }
+  const template = await deleteCertTemplate(id);
+  if (!template) throw notFound("Certification requirement not found.");
+  await recomputeCertificationStatusesForType(template.certType);
 
   await logAuditEvent({
     actorId: session.id,
@@ -311,9 +303,7 @@ export const DELETE = withTeacherAuth(async (session, req: Request) => {
     action: "teacher.cert_template.delete",
     targetType: "cert_template",
     targetId: id,
-    summary: template
-      ? `Deleted certification requirement template "${template.label}".`
-      : "Deleted a certification requirement template.",
+    summary: `Deleted certification requirement template "${template.label}".`,
   });
 
   return NextResponse.json({ ok: true });

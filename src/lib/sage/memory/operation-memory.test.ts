@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 
+import { studentLogKey } from "@/lib/log-keys";
+
 const mockFindMany = mock.fn() as any;
 const mockCreate = mock.fn() as any;
 const mockExecuteRaw = mock.fn(async () => 1) as any;
@@ -223,5 +225,31 @@ describe("recordCertVerificationMemory / recordDiscoveryOverrideMemory", () => {
     const data = mockCreate.mock.calls[0].arguments[0].data;
     assert.equal(data.sourceType, "operation");
     assert.equal(data.sourceId, "discovery-override:stu-1");
+  });
+});
+
+describe("operation memory logs", () => {
+  it("never write the student id", async (t) => {
+    const lines: string[] = [];
+    for (const level of ["log", "info", "warn", "error"] as const) {
+      t.mock.method(console, level, (...line: unknown[]) => { lines.push(line.map(String).join(" ")); });
+    }
+
+    // One override per student, so its key is built from the student id.
+    const refused = await ops.recordDiscoveryOverrideMemory({
+      studentId: "stu-1", clusterLabel: "Never mention the hotline", at: AT,
+    });
+    mockEmbedTexts.mock.mockImplementation(async () => { throw new Error("embedding failed"); });
+    mockCreate.mock.mockImplementation(async () => { throw new Error("write failed"); });
+    const failed = await ops.recordDiscoveryOverrideMemory({ studentId: "stu-1", clusterLabel: null, at: AT });
+
+    assert.deepEqual([refused, failed], ["skipped", "skipped"]);
+    const ours = lines.filter((line) => /operation.memory/i.test(line));
+    assert.equal(ours.length, 2, "one line for each");
+    for (const line of lines) assert.ok(!line.includes("stu-1"), line);
+    for (const line of ours) {
+      assert.ok(line.includes(studentLogKey("stu-1")), "failures for one student can still be matched up");
+      assert.ok(line.includes("discovery-override"), "and the line says what was being saved");
+    }
   });
 });

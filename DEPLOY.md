@@ -60,6 +60,10 @@ CREATE SCHEMA IF NOT EXISTS visionquest;
 
 5. Use `us-east-1` for `STORAGE_REGION` unless your storage configuration requires otherwise.
 
+In **Storage → Uploads → Edit bucket → Bucket settings**, keep **Public bucket** off. The hosted bucket allows `application/pdf`, `image/jpeg`, `image/png`, `image/gif` and `application/zip`. The server needs ZIP support for student archives. Student uploads remain limited to PDF, JPEG, PNG and GIF.
+
+The bucket limits each stored object to 10 MB (10,485,760 bytes), including each finished ZIP. VisionQuest separately limits archive inputs to 50 MB of uploaded files. A ZIP over 10 MB can still fail even when the input check passes.
+
 ## 2. Create Secrets
 
 Run locally:
@@ -305,6 +309,8 @@ The script sets the role to `admin`, signs out the account's open sessions, and 
 - Intervention queue loads
 - Student detail page loads
 - Teacher can review student goals or certifications
+- With a disposable test student, upload a small PNG as a chat attachment. As the instructor, open the student's **Admin** tab, select **Archive Student Records**, then **Download ZIP archive**. Check that `files/` contains one matching copy of the PNG and that `manifest.json` lists no missing files.
+- Deactivate that test account. Verify that the account is inactive and a second ZIP appears in private storage. Deactivation can succeed even when the archive fails. If Render logs `InvalidMimeType`, check the [bucket settings](#storage).
 
 ### Optional integrations
 

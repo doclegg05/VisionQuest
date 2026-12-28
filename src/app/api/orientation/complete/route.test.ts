@@ -146,4 +146,17 @@ describe("POST /api/orientation/complete (required-items guard)", () => {
     assert.equal(award.eventType, "orientation_complete");
     assert.equal(award.xp, 75);
   });
+
+  it("fails when the milestone could not be recorded, so the screen can offer a retry", async () => {
+    mockProgressFindMany.mock.mockImplementation(async () => [
+      { itemId: "seed-orient-1" },
+      { itemId: "seed-orient-2" },
+    ]);
+    // awardEvent's own rule: a real failure is thrown only when the caller asks for it.
+    mockAwardEvent.mock.mockImplementation(async (args) => {
+      if ((args as { rethrowOnFailure: boolean }).rethrowOnFailure) throw new Error("connection lost");
+    });
+
+    await assert.rejects(route.POST(completeRequest()), /connection lost/);
+  });
 });

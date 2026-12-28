@@ -151,6 +151,7 @@ export function validateResult(result, schema = loadResultSchema()) {
  *   status?: string,
  *   skipped?: string,
  *   error?: string,
+ *   notRun?: string,
  * }} input
  */
 export function buildResult(input) {
@@ -185,6 +186,7 @@ export function buildResult(input) {
 
   if (input.skipped !== undefined) result.skipped = input.skipped;
   if (input.error !== undefined) result.error = input.error;
+  if (input.notRun !== undefined) result.notRun = input.notRun;
 
   return result;
 }

@@ -12,7 +12,7 @@ import styles from "./dashboard.module.css";
 
 interface TaskDialogProps {
   task?: TaskDto; open: boolean; onOpenChange: (open: boolean) => void; disabled: boolean;
-  save: (values: TaskDetails, task?: TaskDto, version?: string) => Promise<void>;
+  save: (values: TaskDetails, task?: TaskDto) => Promise<void>;
   remove?: (task: TaskDto) => Promise<void>;
 }
 
@@ -28,23 +28,24 @@ const valuesFor = (task?: TaskDto): FormValues => ({ title: task?.title ?? "", d
 const isStatus = (error: unknown, status: number) => error instanceof DashboardFetchError && error.status === status;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Save failed. Try again.");
 
-function TaskDialogBody({ task, onOpenChange, disabled, save, remove }: Omit<TaskDialogProps, "open">) {
+function TaskDialogBody({ task: initialTask, onOpenChange, disabled, save, remove }: Omit<TaskDialogProps, "open">) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const id = useId();
-  // The task prop is a fixed snapshot, so the version this draft is based on lives here.
-  const [version, setVersion] = useState(task?.updatedAt);
+  // Advance the draft's base only on an explicit choice, never on a background refresh.
+  const [task, setTask] = useState(initialTask);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const form = useForm<FormValues, unknown, TaskDetails>({ resolver: zodResolver(createTaskSchema), defaultValues: valuesFor(task) });
-  const attempt = async (values: TaskDetails, base: string | undefined) => {
-    try { await save(values, task, base); onOpenChange(false); }
+  const attempt = async (values: TaskDetails, base: TaskDto | undefined) => {
+    try { await save(values, base); onOpenChange(false); }
     catch (error) {
       // PATCH reports a task deleted elsewhere as 404; loadConflict's GET then confirms and shows the deleted state.
-      if (task && (isStatus(error, 409) || isStatus(error, 404))) { await loadConflict(task.id); return; }
+      if (base && (isStatus(error, 409) || isStatus(error, 404))) { await loadConflict(base.id); return; }
       form.setError("root", { message: messageOf(error) });
     }
   };
   const loadConflict = async (taskId: string) => {
+    setConfirmDelete(false);
     try {
       const { task: latest } = await dashboardFetch<{ task: TaskDto }>(`/api/tasks/${taskId}`);
       form.clearErrors("root"); setConflict({ kind: "changed", latest });
@@ -53,8 +54,17 @@ function TaskDialogBody({ task, onOpenChange, disabled, save, remove }: Omit<Tas
       form.setError("root", { message: messageOf(error) });
     }
   };
-  const keepMine = (latest: TaskDto) => { setVersion(latest.updatedAt); setConflict(null); void form.handleSubmit((values) => attempt(values, latest.updatedAt))(); };
-  const adoptLatest = (latest: TaskDto) => { form.reset(valuesFor(latest)); setVersion(latest.updatedAt); setConflict(null); };
+  const keepMine = (latest: TaskDto) => {
+    // This submit needs the new revision immediately. A retry after a transient failure needs it too.
+    setTask(latest);
+    setConflict(null);
+    void form.handleSubmit((values) => attempt(values, latest))();
+  };
+  const adoptLatest = (latest: TaskDto) => {
+    form.reset(valuesFor(latest));
+    setTask(latest);
+    setConflict(null);
+  };
   const pending = form.formState.isSubmitting || deleting;
   return <>
     <Dialog.Portal>
@@ -62,7 +72,7 @@ function TaskDialogBody({ task, onOpenChange, disabled, save, remove }: Omit<Tas
       <Dialog.Content className={`${styles.dialog} fixed left-1/2 top-1/2 z-[101] max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-[var(--surface-raised)] p-6 text-[var(--ink-strong)] shadow-xl`} onEscapeKeyDown={(event) => { if (pending) event.preventDefault(); }} onPointerDownOutside={(event) => { if (pending) event.preventDefault(); }}>
         <Dialog.Title className="font-display text-xl">{task ? "Edit personal task" : "Add a personal task"}</Dialog.Title>
         <Dialog.Description className="mt-2 text-sm text-[var(--ink-muted)]">Plan your next action. Completing a task does not sign off program requirements.</Dialog.Description>
-        <form className="mt-5 space-y-4" onSubmit={form.handleSubmit((values) => attempt(values, version))}>
+        <form className="mt-5 space-y-4" onSubmit={form.handleSubmit((values) => attempt(values, task))}>
           <fieldset disabled={pending} className="space-y-4">
             <div><label htmlFor={`${id}-title`}>Task title</label><input id={`${id}-title`} className="field mt-1 w-full p-3" maxLength={160} aria-invalid={!!form.formState.errors.title} aria-describedby={`${id}-title-error`} {...form.register("title")} /><p id={`${id}-title-error`} className="text-sm text-danger">{form.formState.errors.title?.message}</p></div>
             <div><label htmlFor={`${id}-description`}>Details (optional)</label><textarea id={`${id}-description`} className="field mt-1 w-full p-3" rows={3} maxLength={2000} aria-invalid={!!form.formState.errors.description} aria-describedby={`${id}-description-error`} {...form.register("description")} /><p id={`${id}-description-error`} className="text-sm text-danger">{form.formState.errors.description?.message}</p></div>
@@ -76,7 +86,7 @@ function TaskDialogBody({ task, onOpenChange, disabled, save, remove }: Omit<Tas
           {form.formState.errors.root && <p role="alert" className="text-sm text-danger">{form.formState.errors.root.message}</p>}
           <div className="flex flex-wrap justify-end gap-3"><Dialog.Close asChild><button type="button" disabled={pending} className="secondary-button min-h-11 px-4 py-2">Cancel</button></Dialog.Close><button disabled={pending || !!conflict} className="primary-button min-h-11 px-4 py-2">{pending ? "Saving…" : "Save task"}</button></div>
         </form>
-        {task && remove && <div className="mt-5 border-t border-[var(--border)] pt-4">
+        {task && remove && !conflict && <div className="mt-5 border-t border-[var(--border)] pt-4">
           {!confirmDelete ? <button disabled={pending} className="min-h-11 text-sm text-danger" onClick={() => setConfirmDelete(true)}>Delete personal task</button> : <><p className="text-sm">Delete this task permanently? This cannot be undone.</p><div className="mt-2 flex gap-4"><button disabled={pending || disabled} className="secondary-button min-h-11 px-3 py-2" onClick={async () => { setDeleting(true); try { await remove(task); onOpenChange(false); } catch (error) { form.setError("root", { message: error instanceof Error ? error.message : "Delete failed." }); } finally { setDeleting(false); } }}>Confirm delete</button><button className="secondary-button min-h-11 px-3 py-2" onClick={() => setConfirmDelete(false)}>Keep task</button></div></>}
         </div>}
       </Dialog.Content>

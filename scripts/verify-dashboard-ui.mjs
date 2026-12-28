@@ -31,9 +31,9 @@ const overview = () => ({ fetchedAt: new Date().toISOString(), outcomes: [
   { label: "Education", value: "No education plan on file", detail: "Record your education goals in the existing planning workflow.", href: "/goals" },
 ] });
 const entry = `import React from 'react'; import {createRoot} from 'react-dom/client';
-import Dashboard from '${root}/src/app/(student)/dashboard/DashboardClient.tsx';
-import NavBar from '${root}/src/components/ui/NavBar.tsx';
-import {ThemeProvider} from '${root}/src/components/ui/ThemeProvider.tsx';
+import Dashboard from './src/app/(student)/dashboard/DashboardClient.tsx';
+import NavBar from './src/components/ui/NavBar.tsx';
+import {ThemeProvider} from './src/components/ui/ThemeProvider.tsx';
 const params=new URLSearchParams(location.search); const role=params.get('role')||'student';
 createRoot(document.getElementById('root')).render(<ThemeProvider initialTheme={params.get('theme')||'light'}><div className="app-frame min-h-screen"><NavBar role={role} studentName="Synthetic Student" navPhase={3} orientationComplete={true}/><main id="main-content" className="app-main min-h-screen overflow-y-auto pb-28 pt-20 md:ml-[19rem] md:pb-10 md:pr-5 md:pt-5"><div className="page-shell page-shell-wide min-w-0 space-y-6"><header><h1 className="font-display text-2xl font-semibold">Your dashboard</h1><p className="mt-1">Isolated synthetic browser check — no real student records.</p><a className="inline-flex min-h-11 items-center underline" href="/chat">Talk to Sage</a></header>{role==='student'?<Dashboard sessionId="synthetic-student"/>:<p>Staff navigation regression fixture</p>}</div></main></div></ThemeProvider>);`;
 await build({ stdin: { contents: entry, loader: "tsx", resolveDir: root }, outfile: path.join(temp, "app.js"), bundle: true, format: "esm", jsx: "automatic", define: { "process.env.NODE_ENV": '"development"' }, plugins: [{ name: "isolated-next", setup(b) {
@@ -121,16 +121,31 @@ try {
     // production API is involved. These checks intentionally outlive table rows.
     await page.clock.install();
     const task = tasks.find((t) => t.personal && t.status === "open");
-    const openEditor = async () => {
+    const openEditor = async (target = task) => {
       await page.goto(`${url}/dashboard`);
       await page.locator("label").filter({ hasText: /^Status/ }).locator("select").selectOption("open");
-      await page.getByRole("searchbox", { name: "Search tasks" }).fill(task.title);
-      await page.getByText("1 matching tasks").waitFor();
-      await page.getByRole("button", { name: `Edit ${task.title}`, exact: true }).click();
+      await page.getByRole("searchbox", { name: "Search tasks" }).fill(target.title);
+      await page.getByText("1 matching tasks", { exact: true }).waitFor();
+      await page.getByRole("button", { name: `Edit ${target.title}`, exact: true }).click();
     };
     const save = page.getByRole("button", { name: "Save task", exact: true });
     const title = page.getByLabel("Task title", { exact: true });
     const details = page.getByLabel("Details (optional)");
+    const changed = page.getByText("This task changed somewhere else.", { exact: true });
+    const keepMine = page.getByRole("button", { name: "Save my version", exact: true });
+    const adoptLatest = page.getByRole("button", { name: "Use the latest version", exact: true });
+    const deleteTask = page.getByRole("button", { name: "Delete personal task", exact: true });
+    const failReconciledSave = async () => {
+      // Let the original PATCH and conflict lookup finish before failing the next write.
+      await changed.waitFor();
+      failures.save = true;
+      try {
+        await keepMine.click();
+        await page.getByRole("alert").filter({ hasText: "Synthetic save failure" }).waitFor();
+      } finally {
+        failures.save = false;
+      }
+    };
     const draft = { title: "Draft preserved during remote changes", description: "Unsaved instructions and notes." };
     await openEditor();
     await title.fill(draft.title);
@@ -149,15 +164,12 @@ try {
     await details.fill(draft.description);
     Object.assign(task, { description: "Changed remotely", updatedAt: "2026-12-16T12:00:02.000Z" });
     await save.click();
-    await page.getByText("This task changed somewhere else.", { exact: true }).waitFor();
+    await changed.waitFor();
     assert.equal(await title.inputValue(), draft.title);
     assert.equal(await details.inputValue(), draft.description);
-    failures.save = true;
-    await page.getByRole("button", { name: "Save my version", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "Synthetic save failure" }).waitFor();
+    await failReconciledSave();
     assert.equal(await title.inputValue(), draft.title);
     assert.equal(await details.inputValue(), draft.description);
-    failures.save = false;
     const retry = page.waitForResponse((r) => r.url().endsWith(`/api/tasks/${task.id}`) && r.request().method() === "PATCH");
     await save.click();
     assert.equal((await retry).status(), 200, "retry after Save my version must retain the reconciled revision");
@@ -170,7 +182,15 @@ try {
     await title.fill("Another unsaved draft");
     Object.assign(task, { title: "Latest remote title", description: "Latest remote instructions", updatedAt: "2026-12-16T12:00:03.000Z" });
     await save.click();
-    await page.getByRole("button", { name: "Use the latest version", exact: true }).click();
+    await failReconciledSave();
+    Object.assign(task, { title: "Second remote edit", updatedAt: "2026-12-16T12:00:04.000Z" });
+    await save.click();
+    await changed.waitFor();
+    assert.equal(task.title, "Second remote edit");
+    assert.equal(await title.inputValue(), "Another unsaved draft");
+    assert.equal(await deleteTask.count(), 0);
+    report.checks.push("a second remote edit still blocks a retry and preserves both versions");
+    await adoptLatest.click();
     assert.equal(await title.inputValue(), task.title);
     assert.equal(await details.inputValue(), task.description);
     await details.fill("Reviewed the latest instructions");
@@ -179,6 +199,18 @@ try {
     assert.equal(task.description, "Reviewed the latest instructions");
     report.checks.push("Use the latest version explicitly adopts current values and can save");
 
+    const other = tasks.find((t) => t.personal && t.status === "open" && t.id !== task.id);
+    await openEditor(other);
+    Object.assign(other, { description: "Review this before deleting", updatedAt: "2026-12-16T12:00:05.000Z" });
+    await save.click();
+    await adoptLatest.click();
+    assert.equal(await details.inputValue(), other.description);
+    await deleteTask.click();
+    await page.getByRole("button", { name: "Confirm delete", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(tasks.includes(other), false);
+    report.checks.push("a confirmed delete uses the revision just reviewed");
+
     await openEditor();
     await title.fill("Keep my draft after deletion");
     tasks = tasks.filter((t) => t.id !== task.id);
@@ -186,6 +218,7 @@ try {
     await page.getByText("This task was deleted. Your draft is still here.", { exact: true }).waitFor();
     assert.equal(await title.inputValue(), "Keep my draft after deletion");
     assert.equal(await save.isDisabled(), true);
+    assert.equal(await deleteTask.count(), 0);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     report.checks.push("remote deletion keeps the draft and prevents a misleading save");
 

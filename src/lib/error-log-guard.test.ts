@@ -78,6 +78,11 @@ const REJECTED: Record<string, string> = {
   "a subjectId shorthand": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subjectId });\n}\n`,
   "a subjectId key": `${PRELUDE}export function probe(id: string) {\n  logger.error("x", { subjectId: id });\n}\n`,
   "a subjectId value under another key": `${PRELUDE}export function probe(subjectId: string) {\n  logger.error("x", { subject: subjectId });\n}\n`,
+  // A storage key starts with the student's id: `<studentId>/<uuid>.pdf`.
+  "a storageKey shorthand": `${PRELUDE}export function probe(storageKey: string) {\n  logger.info("x", { storageKey });\n}\n`,
+  "a storageKey read off a file": `${PRELUDE}export function probe(file: { storageKey: string }) {\n  logger.info("x", { storageKey: file.storageKey });\n}\n`,
+  "a storageKey value under another key": `${PRELUDE}export function probe(storageKey: string) {\n  logger.info("x", { object: storageKey });\n}\n`,
+  "a file's storageKey under another key": `${PRELUDE}export function probe(file: { storageKey: string }) {\n  logger.info("x", { object: file.storageKey });\n}\n`,
 };
 
 const ALLOWED: Record<string, string> = {
@@ -93,6 +98,7 @@ const ALLOWED: Record<string, string> = {
   "a reason enum, shorthand": `${PRELUDE}export function probe(reason: "low_mood" | "chat") {\n  logger.error("x", { reason });\n}\n`,
   "a reason field read off a result": `${PRELUDE}export function probe() {\n  logger.info("x", { reason: result.reason });\n}\n`,
   "a count in a template literal": `${PRELUDE}export function probe() {\n  logger.info(\`sent \${sent}\`);\n}\n`,
+  "the last part of a storage key": `${PRELUDE}declare const path: { basename: (key: string) => string };\nexport function probe(file: { storageKey: string }) {\n  logger.info("x", { object: path.basename(file.storageKey) });\n}\n`,
   "shorthand counts": `${PRELUDE}export function probe(scanned: number) {\n  logger.info("done", { scanned, sent });\n}\n`,
 };
 
@@ -133,11 +139,13 @@ const GROUP_PROBES = {
   rawPalette: 'export const probe = "rounded bg-red-500 p-2";\n',
   awaitedAlertSync: `${SYNC_PRELUDE}export async function probe() {\n  await syncStudentAlerts("stu");\n}\n`,
   appArrayTransaction: `${TX_PRELUDE}export async function probe() {\n  return prisma.$transaction([prisma.goal.count()]);\n}\n`,
+  certEarnedAward: 'declare function awardEvent(event: object): Promise<boolean>;\nexport const probe = () => awardEvent({ eventType: "cert_earned" });\n',
 } as const;
 
 type Group = keyof typeof GROUP_PROBES;
 
-const EVERY_SRC_FILE: Group[] = ["rawErrorText", "studentIdInLogs", "appArrayTransaction"];
+const SHARED: Group[] = ["rawErrorText", "studentIdInLogs", "appArrayTransaction"];
+const EVERY_SRC_FILE: Group[] = [...SHARED, "certEarnedAward"];
 const APP_CODE: Group[] = [...EVERY_SRC_FILE, "openRouterDynamicImport"];
 
 const EXPECTED_GROUPS: Record<string, Group[]> = {
@@ -152,6 +160,8 @@ const EXPECTED_GROUPS: Record<string, Group[]> = {
   "src/components/certifications/CertTracker.tsx": [...APP_CODE, "studentAlertDirectRead", "rawPalette"],
   // Exempt from the OpenRouter import rules, not from the rest.
   "src/lib/ai/openrouter-embedding-provider.ts": EVERY_SRC_FILE,
+  // The one module that may award cert_earned keeps everything else.
+  "src/lib/certification-progress.ts": [...SHARED, "openRouterDynamicImport"],
 };
 
 describe("error-log guard: every no-restricted-syntax block keeps every group", () => {
@@ -165,6 +175,26 @@ describe("error-log guard: every no-restricted-syntax block keeps every group", 
       });
     }
   }
+});
+
+// A completed certification is worth 100 XP however it was completed, so one
+// module awards it. When three writers each did it themselves, one forgot.
+describe("cert_earned award guard", () => {
+  const PROGRESS_MODULE = "src/lib/certification-progress.ts";
+
+  it("allows the award in the module that owns it", async () => {
+    assert.equal(await restrictedSyntaxCount(GROUP_PROBES.certEarnedAward, PROGRESS_MODULE), 0);
+  });
+
+  it("rejects a member call to awardEvent", async () => {
+    const code = 'declare const events: { awardEvent: (event: object) => Promise<boolean> };\nexport const probe = () => events.awardEvent({ eventType: "cert_earned" });\n';
+    assert.ok((await restrictedSyntaxCount(code, "src/lib/probe.ts")) > 0);
+  });
+
+  it("allows other awards, and reading the event type", async () => {
+    const code = 'declare function awardEvent(event: object): Promise<boolean>;\nexport const labels = { cert_earned: "Earned" };\nexport const probe = () => awardEvent({ eventType: "cert_started" });\n';
+    assert.equal(await restrictedSyntaxCount(code, "src/lib/probe.ts"), 0);
+  });
 });
 
 // A student-facing write route must not await the alert sync: one student

@@ -9,7 +9,8 @@
  * reports/benchmarks/baseline.json, re-derives each metric's status from the
  * baseline on disk (so bumping a baseline changes the verdict without
  * re-running a suite), prints one table, and exits 1 when a gate- or
- * nightly-tier metric failed.
+ * nightly-tier metric failed, or 3 when the only failures are suites that
+ * could not reach their AI model.
  *
  * Tier decides the consequence, status decides the meaning: a `watch`-tier
  * suite can print FAIL — that is the point of the tier — without failing the
@@ -21,6 +22,7 @@ import { join, resolve } from "node:path";
 
 import { BENCH_LATEST_DIR, loadBaseline, baselineValue } from "./lib/discover.mjs";
 import { isMainModule } from "./lib/entry.mjs";
+import { EXIT_NOT_RUN, notRunReason } from "./lib/not-run.mjs";
 import { metricStatus } from "./lib/status.mjs";
 
 /** Tiers whose failures stop a run. */
@@ -65,6 +67,7 @@ export function compareResults({ results, baseline }) {
 
   for (const result of results) {
     if (result.status === "error" || result.status === "skipped") {
+      const notRun = result.status === "error" ? notRunReason(result) : null;
       rows.push({
         suite: result.suite,
         tier: result.tier,
@@ -74,7 +77,8 @@ export function compareResults({ results, baseline }) {
         baseline: null,
         floor: null,
         status: result.status,
-        note: result.error ?? result.skipped ?? "",
+        note: notRun ? result.error.split("\n")[0] : (result.error ?? result.skipped ?? ""),
+        notRun,
       });
       if (result.metrics?.length === 0) continue;
     }
@@ -114,6 +118,22 @@ export function compareResults({ results, baseline }) {
   return { rows, failures };
 }
 
+/** 0 with no failures, EXIT_NOT_RUN when every one is a suite that could not reach its model, else 1. */
+export function compareExitCode(failures) {
+  if (failures.length === 0) return 0;
+  return failures.every((failure) => failure.notRun) ? EXIT_NOT_RUN : 1;
+}
+
+/** One failure as a line of log. */
+export function failureLine(failure) {
+  if (failure.notRun) return `NOT RUN ${failure.suite} (${failure.tier}): ${failure.note}`;
+  return (
+    `FAIL ${failure.suite}.${failure.metric} (${failure.tier}) — ` +
+    `${formatValue(failure.value, failure.unit)} against floor ${formatValue(failure.floor, failure.unit)}` +
+    (failure.note ? ` — ${failure.note}` : "")
+  );
+}
+
 /** Format a measured value for the table, by unit. */
 export function formatValue(value, unit) {
   if (value === null || value === undefined) return "—";
@@ -146,7 +166,7 @@ export function formatTable(rows) {
     formatValue(row.value, row.unit),
     formatValue(row.baseline, row.unit),
     formatValue(row.floor, row.unit),
-    row.status.toUpperCase() + (row.note ? ` — ${row.note}` : ""),
+    (row.notRun ? "NOT RUN" : row.status.toUpperCase()) + (row.note ? ` — ${row.note}` : ""),
   ]);
   const widths = HEADERS.map((header, index) =>
     Math.max(header.length, ...body.map((cells) => cells[index].length))
@@ -172,16 +192,9 @@ async function main() {
 
   if (failures.length > 0) {
     console.log("");
-    for (const failure of failures) {
-      console.log(
-        `FAIL ${failure.suite}.${failure.metric} (${failure.tier}) — ` +
-          `${formatValue(failure.value, failure.unit)} against floor ${formatValue(failure.floor, failure.unit)}` +
-          (failure.note ? ` — ${failure.note}` : "")
-      );
-    }
-    process.exit(1);
+    for (const failure of failures) console.log(failureLine(failure));
   }
-  process.exit(0);
+  process.exit(compareExitCode(failures));
 }
 
 if (isMainModule(import.meta.url)) {

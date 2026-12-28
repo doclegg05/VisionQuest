@@ -18,6 +18,7 @@ export async function ensureGoalLevelProgression(
       sourceId: `${studentId}:${level}`,
       xp: 50,
       mutate: (state) => recordGoalSet(state, level),
+      rethrowOnFailure: false,
     });
     if (ok) awarded++;
   }

@@ -5,6 +5,7 @@
 //   0  pass / watch / skipped, and any failure outside --compare
 //   1  a gate- or nightly-tier fail or error, with --compare
 //   2  a config or usage error
+//   3  with --compare, the only failures are suites that could not reach a model
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -188,6 +189,61 @@ test("a scorer that throws records status error and fails the run with --compare
     const result = readResult(root, "demo");
     assert.equal(result.status, "error");
     assert.match(result.error, /scorer exploded/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Issue #339: the model account ran out of credit and the nightly called it a
+// regression. A suite that could not reach its model has its own exit code.
+const notRunScorer = `
+export async function run() {
+  throw Object.assign(new Error("402 from the provider"), { notRun: "credits" });
+}
+`;
+
+test("a suite that could not reach its model exits 3 with --compare, and says it did not run", () => {
+  const root = makeRepo();
+  try {
+    addSuite(root, "demo", { tier: "nightly", metrics, scorer: notRunScorer });
+    const out = bench(root, ["--suite=demo", "--compare"]);
+    assert.equal(out.status, 3, out.stdout + out.stderr);
+    assert.match(out.stdout, /^NOT RUN demo \(nightly\): .*out of credit/m);
+    assert.doesNotMatch(out.stdout, /^FAIL|against floor/m);
+
+    const result = readResult(root, "demo");
+    assert.equal(result.status, "error", "never skipped: a skip would turn the night green");
+    assert.equal(result.notRun, "credits");
+    assert.match(result.error, /402 from the provider/);
+
+    const compared = spawnSync(process.execPath, [COMPARE], { encoding: "utf8", env: { ...process.env, BENCH_REPO_ROOT: root } });
+    assert.equal(compared.status, 3, "bench:compare agrees");
+    assert.equal(bench(root, ["--suite=demo"]).status, 0, "without --compare the runner only measures");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a floor breach beside a suite that did not run still exits 1", () => {
+  const root = makeRepo();
+  try {
+    addSuite(root, "demo", { tier: "nightly", metrics, scorer: notRunScorer });
+    addSuite(root, "slipped", { tier: "nightly", metrics, scorer: failingScorer });
+    const out = bench(root, ["--tier=nightly", "--compare"]);
+    assert.equal(out.status, 1, out.stdout + out.stderr);
+    assert.match(out.stdout, /^NOT RUN demo/m);
+    assert.match(out.stdout, /^FAIL slipped\.accuracy/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a reason the runner does not know is an ordinary broken scorer", () => {
+  const root = makeRepo();
+  try {
+    addSuite(root, "demo", { metrics, scorer: notRunScorer.replace("credits", "tired") });
+    assert.equal(bench(root, ["--suite=demo", "--compare"]).status, 1);
+    assert.equal("notRun" in readResult(root, "demo"), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

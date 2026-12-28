@@ -56,6 +56,14 @@ const restrictedSyntaxEverywhere = [
     message:
       "No student identifier in server logs, even under a different key. Use studentLogKey(studentId) from @/lib/log-keys.",
   },
+  // Every storage key starts with the student's id (generateStorageKey), and an
+  // archive's holds it too.
+  {
+    selector:
+      "CallExpression[callee.object.name='logger'] Property:matches([key.name='storageKey'], [value.name='storageKey'], [value.property.name='storageKey'])",
+    message:
+      "No storage key in server logs: it holds the student's id. Log the file's own id, or path.basename(storageKey) when no row is left to look up.",
+  },
   // An Error message or an `error:` field interpolating a student id reaches
   // BackgroundJob.error and the job runner's log line, outside the logger
   // selectors above (review F59, 2026-09-01). Both the bare identifier and
@@ -203,6 +211,16 @@ const appArrayTransaction = [
   },
 ];
 
+// A completed certification is worth 100 XP however it was completed. Three
+// writers each awarded it themselves and one forgot, so a sign-off paid nothing
+// (PR #346). src/lib/certification-progress.ts is the one module that awards it.
+const certEarnedAward = {
+  selector:
+    "CallExpression:matches([callee.name='awardEvent'], [callee.property.name='awardEvent']) Property[key.name='eventType'][value.value='cert_earned']",
+  message:
+    "Only src/lib/certification-progress.ts awards cert_earned. Complete a certification through that module, so every path pays the same XP once.",
+};
+
 const SRC_FILES = ["src/**/*.{ts,tsx,js,jsx,mjs,mts,cts,cjs}"];
 
 // Every block under src/ that sets no-restricted-syntax builds its list here.
@@ -212,6 +230,11 @@ const SRC_FILES = ["src/**/*.{ts,tsx,js,jsx,mjs,mts,cts,cjs}"];
 // way). src/lib/error-log-guard.test.ts lints a probe of each group at a path
 // owned by each block.
 function srcRestrictedSyntax(...extras) {
+  return [...certProgressSyntax(...extras), certEarnedAward];
+}
+
+// The same list without the cert_earned rule, for the module that owns the award.
+function certProgressSyntax(...extras) {
   return ["error", ...restrictedSyntaxEverywhere, ...rawErrorTextInLogs, ...hiddenLogCalls, ...appArrayTransaction, ...extras];
 }
 
@@ -382,6 +405,13 @@ const eslintConfig = defineConfig([
     },
   },
   openRouterEvalOnly,
+  // The one module that awards cert_earned.
+  {
+    files: ["src/lib/certification-progress.ts"],
+    rules: {
+      "no-restricted-syntax": certProgressSyntax(...openRouterSyntax),
+    },
+  },
   // Staff surfaces: no raw palette colors. Comes after openRouterEvalOnly,
   // which matches these files too and would otherwise replace this entry.
   {

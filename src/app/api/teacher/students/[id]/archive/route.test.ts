@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it, mock } from "node:test";
 import { mockTeacherSession, mockRequest } from "@/lib/test-helpers";
 import type { Session } from "@/lib/api-error";
+import { ArchiveTooLargeError } from "@/lib/student-archive-error";
+import { isWrittenForPeople } from "@/lib/teacher/student-action";
 
 // AuditLog is admin-only under RLS (audit_log_admin_only). A teacher session
 // writing it through the app client is rejected, and this route used to turn
@@ -99,6 +101,7 @@ beforeEach(() => {
   generateStudentArchiveMock.mock.mockImplementation(async () => ({
     storageKey: "archives/stu-1/2026-09-02.zip",
     fileCount: 3,
+    missingFileCount: 0,
   }));
   currentSession = mockTeacherSession();
 });
@@ -115,6 +118,7 @@ describe("POST /api/teacher/students/:id/archive", () => {
     assert.deepEqual(await res.json(), {
       storageKey: "archives/stu-1/2026-09-02.zip",
       fileCount: 3,
+      missingFileCount: 0,
       audited: true,
     });
 
@@ -126,10 +130,27 @@ describe("POST /api/teacher/students/:id/archive", () => {
     assert.equal(data.actorRole, "teacher");
     assert.equal(data.targetType, "student");
     assert.equal(data.targetId, "stu-1");
+    assert.equal(data.summary, "Archived 3 files.");
     assert.deepEqual(JSON.parse(data.metadata), {
       storageKey: "archives/stu-1/2026-09-02.zip",
       fileCount: 3,
+      missingFileCount: 0,
     });
+  });
+
+  it("says how many files are missing, in the answer and in the audit row", async () => {
+    generateStudentArchiveMock.mock.mockImplementation(async () => ({
+      storageKey: "archives/stu-1/2026-09-02.zip",
+      fileCount: 3,
+      missingFileCount: 2,
+    }));
+
+    const res = await callRoute();
+    assert.equal(res.status, 200, "an archive with a file missing is still worth having");
+    assert.equal(((await res.json()) as { missingFileCount: number }).missingFileCount, 2);
+    const data = adminAuditCreateMock.mock.calls[0].arguments[0].data;
+    assert.equal(data.summary, "Archived 3 files. Missing: 2.");
+    assert.equal(JSON.parse(data.metadata).missingFileCount, 2);
   });
 
   it("still returns the archive when the audit write is rejected, says so, and alerts without a student id", async () => {
@@ -161,6 +182,22 @@ describe("POST /api/teacher/students/:id/archive", () => {
     assert.equal(res.status, 500);
     assert.equal(adminAuditCreateMock.mock.callCount(), 0);
     assert.equal(appAuditCreateMock.mock.callCount(), 0);
+  });
+
+  it("says why, not to try again, when the student has too many files for one archive", async () => {
+    generateStudentArchiveMock.mock.mockImplementation(async () => {
+      throw new ArchiveTooLargeError();
+    });
+
+    const res = await callRoute();
+    assert.equal(res.status, 413);
+    const { error } = (await res.json()) as { error: string };
+    assert.equal(
+      error,
+      "This student has more than 50 MB of files, which is too much for one archive. Tell your program admin.",
+    );
+    assert.ok(isWrittenForPeople(error), "the student page would swap this sentence for a general one");
+    assert.equal(adminAuditCreateMock.mock.callCount(), 0);
   });
 });
 
