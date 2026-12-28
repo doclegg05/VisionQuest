@@ -26,7 +26,7 @@
 //     not answered or the posting carries no distance/transit information.
 // =============================================================================
 
-import { z } from "zod";
+import { z } from "@/lib/zod-csp";
 
 export const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"] as const;
 export const WEEKEND_DAYS = ["saturday", "sunday"] as const;

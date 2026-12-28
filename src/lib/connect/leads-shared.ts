@@ -10,7 +10,7 @@
 // these enums, so nothing here may import @/lib/db.
 // =============================================================================
 
-import { z } from "zod";
+import { z } from "@/lib/zod-csp";
 
 import { LEAD_SHIFTS } from "./work-profile-shared";
 import { hourlyFromAmount } from "@/lib/job-board/salary-parser";

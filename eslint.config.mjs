@@ -299,7 +299,10 @@ const browserZodImports = {
   files: [
     "src/components/**",
     "src/app/**/*Client.tsx",
+    "src/app/teacher-register/**",
+    "src/lib/connect/*-shared.ts",
     "src/lib/dashboard/**",
+    "src/lib/forms/schema.ts",
     "src/lib/resume.ts",
   ],
   ignores: ["src/lib/zod-csp.ts"],
