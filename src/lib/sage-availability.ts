@@ -28,19 +28,12 @@ export function createAvailabilityMonitor(now = Date.now, alarm = () => logger.e
 /** Connection/model discovery only: never generates a reply or sends student data. */
 async function probeConnection(): Promise<boolean> {
   const options = { signal: AbortSignal.timeout(2500), redirect: "error" as const, cache: "no-store" as const };
-  if (process.env.VQ_MAC_RELAY_ENABLED === "true") {
-    // The relay refuses any request without the app token, /health included.
-    // Take the token from the same config the chat path uses.
-    const config = await readLocalAiProviderConfig();
-    if (!config.url || !config.apiKey) return false;
-    const response = await fetch(`${config.url}/health`, {
-      ...options, headers: buildLocalAiHeaders(toLocalAiAuthConfig(config)),
-    });
-    return response.ok && (await response.json()).connected === true;
-  }
   if (isDemoLocalOnlyRequired() || await getPlainConfigValue("ai_provider") === "local") {
     const config = await readLocalAiProviderConfig();
     if (!config.url || !isSafeAiProviderUrl(config.url)) return false;
+    // The Mac relay's /health sees only the socket. Use authenticated model
+    // discovery through it so a stopped Ollama service is visible to staff.
+    if (process.env.VQ_MAC_RELAY_ENABLED === "true" && !config.apiKey) return false;
     const model = pinnedLocalModel();
     assertLocalDemoTarget(config.url, model);
     const openai = config.apiStyle === "openai";

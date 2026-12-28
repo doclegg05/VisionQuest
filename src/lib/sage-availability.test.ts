@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { invalidate } from "./cache";
-import { pinnedLocalModel } from "./ai/local-model";
+import { DEFAULT_OLLAMA_MODEL, MAC_MLX_MODEL, pinnedLocalModel } from "./ai/local-model";
 import type { LocalAiProviderConfig } from "./ai/local-config";
 
 let createAvailabilityMonitor: typeof import("./sage-availability").createAvailabilityMonitor;
@@ -15,7 +15,7 @@ before(async () => {
     getConfigValue: async () => key,
   } });
   const realLocal = await import("./ai/local-config");
-    // Relay mode reads its token from the environment through the real function,
+  // Relay mode reads its token from the environment through the real function,
   // so the probe is tested against the same source the chat path uses.
   mock.module("./ai/local-config", { namedExports: { ...realLocal,
     readLocalAiProviderConfig: async () => process.env.VQ_MAC_RELAY_ENABLED === "true" ? realLocal.readLocalAiProviderConfig() : config } });
@@ -94,12 +94,18 @@ describe("configured Sage connection", () => {
 });
 
 describe("Sage public connection flag", () => {
-  const names = ["VQ_MAC_RELAY_ENABLED", "VQ_MAC_RELAY_APP_TOKEN"];
+  const names = [
+    "VQ_MAC_RELAY_ENABLED", "VQ_MAC_RELAY_APP_TOKEN", "VQ_MAC_RELAY_MODEL",
+    "AI_LOCAL_APPROVED_ORIGIN", "COHORT_DEMO_LOCAL_AI_ORIGIN",
+  ];
   const original = new Map(names.map((name) => [name, process.env[name]]));
   const appToken = "a".repeat(64);
   beforeEach(() => {
     process.env.VQ_MAC_RELAY_ENABLED = "true";
     process.env.VQ_MAC_RELAY_APP_TOKEN = appToken;
+    process.env.AI_LOCAL_APPROVED_ORIGIN = "http://127.0.0.1:11437";
+    delete process.env.COHORT_DEMO_LOCAL_AI_ORIGIN;
+    delete process.env.VQ_MAC_RELAY_MODEL;
     invalidate("sage:availability");
   });
   afterEach(() => {
@@ -108,27 +114,51 @@ describe("Sage public connection flag", () => {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
   });
-  for (const connected of [true, false]) {
-    it(`reports the relay connection as ${connected} without generating text`, async () => {
-      const request = mock.method(globalThis, "fetch", async (url: string | URL | Request, options?: RequestInit) => {
-        assert.equal(url, "http://127.0.0.1:11437/health");
-        assert.equal(options?.redirect, "error");
-        assert.equal(options?.body, undefined);
-        assert.equal(new Headers(options?.headers).get("authorization"), `Bearer ${appToken}`);
-        return Response.json({ connected, privateValue: "must not leave server" }, { status: connected ? 200 : 503 });
-      });
+  for (const model of [DEFAULT_OLLAMA_MODEL, MAC_MLX_MODEL]) {
+    it(`checks for ${model} through the authenticated relay without generating text`, async () => {
+      process.env.VQ_MAC_RELAY_MODEL = model;
+      const request = mock.method(globalThis, "fetch", async () =>
+        Response.json({ models: [{ name: model }], privateValue: "must not leave server" })
+      );
       const result = await getSageAvailability();
-      assert.equal(result.connected, connected);
+      assert.equal(result.connected, true);
       assert.deepEqual(Object.keys(result).sort(), ["checkedAt", "connected"]);
-      await getSageAvailability(); assert.equal(request.mock.callCount(), 1);
+      await getSageAvailability();
+      assert.equal(request.mock.callCount(), 1);
+      const [url, options] = request.mock.calls[0].arguments;
+      assert.equal(url, "http://127.0.0.1:11437/api/tags");
+      assert.equal(options?.method ?? "GET", "GET");
+      assert.equal(options?.redirect, "error");
+      assert.equal(options?.body, undefined);
+      assert.equal(new Headers(options?.headers).get("authorization"), `Bearer ${appToken}`);
     });
   }
+  it("reports offline when the socket is connected but Ollama is unavailable", async () => {
+    const request = mock.method(globalThis, "fetch", async (url: string | URL | Request) =>
+      String(url).endsWith("/health")
+        ? Response.json({ connected: true })
+        : Response.json({ error: "offline" }, { status: 502 })
+    );
+    assert.equal((await getSageAvailability()).connected, false);
+    assert.equal(request.mock.callCount(), 1);
+  });
+  it("requires the configured variant even when the other approved model is installed", async () => {
+    process.env.VQ_MAC_RELAY_MODEL = MAC_MLX_MODEL;
+    mock.method(globalThis, "fetch", async () => Response.json({ models: [{ name: DEFAULT_OLLAMA_MODEL }] }));
+    assert.equal((await getSageAvailability()).connected, false);
+  });
+  it("requires the same approved relay origin as chat before sending the app token", async () => {
+    process.env.AI_LOCAL_APPROVED_ORIGIN = "http://127.0.0.1:9999";
+    const request = mock.method(globalThis, "fetch", async () => Response.json({ models: [] }));
+    assert.equal((await getSageAvailability()).connected, false);
+    assert.equal(request.mock.callCount(), 0);
+  });
   it("reports false when the relay refuses the app token", async () => {
     mock.method(globalThis, "fetch", async () => Response.json({ error: "Unauthorized" }, { status: 401 }));
     assert.equal((await getSageAvailability()).connected, false);
   });
-  it("reports false on a 200 that does not say connected", async () => {
-    mock.method(globalThis, "fetch", async () => Response.json({ connected: "yes" }));
+  it("does not accept a socket-only health response in place of model discovery", async () => {
+    mock.method(globalThis, "fetch", async () => Response.json({ connected: true }));
     assert.equal((await getSageAvailability()).connected, false);
   });
   for (const [label, token] of [["missing", undefined], ["empty", ""], ["only spaces", "   "]] as const) {
