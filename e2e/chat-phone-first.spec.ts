@@ -317,6 +317,50 @@ for (const { width, height } of PHONES) {
   }
 }
 
+for (const readingHistory of [false, true]) {
+  test(`late read-aloud controls keep the reader at the ${readingHistory ? "top" : "end"} of the conversation`, async ({ page }) => {
+    // Chrome can discover on-device voices after the conversation has opened.
+    await page.addInitScript(() => {
+      const synth = Object.assign(new EventTarget(), { getVoices: () => [], cancel() {} });
+      Object.defineProperty(window, "speechSynthesis", { value: synth });
+    });
+    await open(page, { width: 320, height: 568, textScale: 150, messages: 6 });
+    const log = page.getByRole("log");
+    const endGap = () => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+    expect(await endGap()).toBeLessThanOrEqual(1);
+    if (readingHistory) {
+      await log.evaluate((el) => new Promise<void>((resolve) => {
+        el.addEventListener("scroll", () => resolve(), { once: true });
+        el.scrollTop = 0;
+      }));
+    }
+    await page.evaluate(() => {
+      Object.assign(window.speechSynthesis, {
+        getVoices: () => [{ name: "Local", lang: "en-US", localService: true }],
+      });
+      window.speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+    });
+    await expect(log.getByRole("button", { name: "Read out loud" })).toHaveCount(3);
+    if (readingHistory) {
+      expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+    } else {
+      await expect.poll(endGap).toBeLessThanOrEqual(1);
+      const m = await measurePhone(page);
+      const lastLine = await log.getByText("Start with the resume draft.").last().evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rect = Array.from(range.getClientRects()).at(-1)!;
+        return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+      });
+      expectInside(lastLine, m.log, "the newest line is in the conversation");
+      expectOnScreen(lastLine, m, "the newest line");
+      const button = (await log.getByRole("button", { name: "Read out loud" }).last().boundingBox())!;
+      expect(button.height).toBeGreaterThanOrEqual(44);
+      expect(button.y + button.height).toBeLessThanOrEqual(m.log.bottom + 0.5);
+    }
+  });
+}
+
 test("seeded conversation at 375x667, text 150%: New chat opens on the starter chips", async ({ page }) => {
   await open(page, { width: 375, height: 667, textScale: 150, messages: 6 });
   await page.getByRole("button", { name: "Show conversations" }).click();
@@ -422,6 +466,38 @@ test("375x667: a starter chip fills the message box, focuses it, and sends nothi
   const requests = await page.evaluate(() => window.__requests);
   expect(requests.filter((url) => url.startsWith("/api/chat/send")), "no message was sent").toEqual([]);
 });
+
+for (const [width, height] of [[375, 667], [1280, 800]]) {
+  test(`${width}x${height}: removing an attachment by keyboard returns focus to the draft`, async ({ page }) => {
+    await open(page, { width, height });
+    const box = page.getByRole("combobox", { name: "Message to Sage" });
+    await box.fill("Please check this draft");
+    const input = page.locator('input[type="file"][aria-label="Upload file"]');
+    for (const name of ["first.pdf", "second.pdf"]) {
+      await page.getByRole("button", { name: "Upload file" }).focus();
+      await input.setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("fixture") });
+      await expect(page.getByRole("button", { name: `Remove attachment ${name}` })).toBeVisible();
+      // Wait for the upload's own focus restoration before testing removal.
+      await expect(box).toBeFocused();
+    }
+    for (const [name, key] of [["second.pdf", "Enter"], ["first.pdf", "Space"]]) {
+      await box.press("Shift+Tab");
+      const remove = page.getByRole("button", { name: `Remove attachment ${name}` });
+      await expect(remove).toBeFocused();
+      await remove.press(key);
+      await expect(remove).toHaveCount(0);
+      await expect(box).toBeFocused();
+      await expect(box).toHaveValue("Please check this draft");
+      await expect(page.getByRole("status").filter({ hasText: `${name} was removed.` })).toBeVisible();
+    }
+    // An error clears the removal status. The desktop keyboard hint is not another announcement.
+    await input.setInputFiles({ name: "empty.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) });
+    await expect(page.getByRole("alert").filter({ hasText: "This file is empty." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Enter to send|was removed/ })).toHaveCount(0);
+    if (width >= 768) await expect(page.getByText("Enter to send · Shift+Enter for a new line")).toBeVisible();
+    expect(await page.evaluate(() => window.__requests.includes("/api/chat/send"))).toBe(false);
+  });
+}
 
 test("375x667: the closed conversation list is out of the tab order and the reading order", async ({ page }) => {
   await open(page, { width: 375, height: 667 });

@@ -36,6 +36,8 @@ export function scrollWithFallback(scroll: (behavior: ScrollBehavior) => void, b
 export interface LogScroller {
   /** Content changed: follow it if chat just opened, the reader sent, or the reader is at the end. */
   follow(): void;
+  /** Existing messages changed size. Keep the end in view only if the reader was following it. */
+  syncLayout(): void;
   /** The next follow is an opening (a conversation was opened): it jumps. */
   jumpNext(): void;
   /** The next follow is the reader's own send: it always goes to the end. */
@@ -105,6 +107,12 @@ export function createLogScroller({ getLog, hasMessages, reducedMotion }: LogScr
       following = true;
       lastTop = log.scrollTop;
     },
+    syncLayout() {
+      const log = getLog();
+      if (!log || next || !following || !hasMessages()) return;
+      toEnd(log, "instant");
+      lastTop = log.scrollTop;
+    },
     jumpNext() {
       next = "open";
     },
@@ -131,6 +139,7 @@ function prefersReducedMotion(): boolean {
 export function useLogScroll(
   logRef: RefObject<HTMLElement | null>,
   hasMessages: boolean,
+  readAloudAvailable: boolean,
 ): { scrollToBottom: () => void; jumpNext: () => void; sendNext: () => void } {
   const hasMessagesRef = useRef(hasMessages);
   useEffect(() => {
@@ -153,6 +162,10 @@ export function useLogScroll(
     log.addEventListener("scroll", note, { passive: true });
     return () => log.removeEventListener("scroll", note);
   }, [logRef, scroller]);
+  useEffect(() => {
+    // When voices load late, every finished Sage reply gains a button in the same render.
+    if (readAloudAvailable) scroller().syncLayout();
+  }, [readAloudAvailable, scroller]);
   const scrollToBottom = useCallback(() => scroller().follow(), [scroller]);
   const jumpNext = useCallback(() => scroller().jumpNext(), [scroller]);
   const sendNext = useCallback(() => scroller().sendNext(), [scroller]);

@@ -13,6 +13,7 @@ import MessageBubble from "./MessageBubble";
 import TypingIndicator from "./TypingIndicator";
 import BrandLockup from "@/components/ui/BrandLockup";
 import { LoadFailed } from "@/components/ui/LoadFailed";
+import { useLocalVoiceAvailable } from "@/components/ui/ReadAloudButton";
 import { StarterChips } from "./StarterChips";
 import {
   GoalReceipt, createReceiptReadGuard, loadGoalsForReceipts, receiptForMessage, showsGoalReceipts,
@@ -192,7 +193,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
    * the user sends a second message before SSE completes.
    */
   const [optimisticGreeting, setOptimisticGreeting] = useState<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const cancelGoalPollRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(false);
@@ -237,7 +237,8 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
   }, [waitingForWord, sendCount]);
 
   // Follows the newest content: jumps on open, goes to the end on a send, else follows a reader at the end (log-scroll.ts).
-  const { scrollToBottom, jumpNext, sendNext } = useLogScroll(logRef, messages.length > 0);
+  const readAloudAvailable = useLocalVoiceAvailable();
+  const { scrollToBottom, jumpNext, sendNext } = useLogScroll(logRef, messages.length > 0, readAloudAvailable);
 
   const refreshConversationList = useCallback(() => {
     setConversationRefreshKey((prev) => prev + 1);
@@ -654,8 +655,6 @@ function ChatWindowInner({ role, defaultStage, localProvider }: ChatWindowInnerP
             )}
 
             {isLoading && !streamingContent && !optimisticGreeting && <TypingIndicator slow={slowReply} stalled={stalledReply} />}
-
-            <div ref={messagesEndRef} />
           </div>
         </div>
 

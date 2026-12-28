@@ -25,7 +25,7 @@ const CHAT_PAGE_FOLDERS = ["src/components/chat", "src/components/progression", 
 function sourceFilesUnder(folder: string): string[] {
   return readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
     .filter((name) => /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name))
-    .map((name) => join(folder, name))
+    .map((name) => join(folder, name).replaceAll("\\", "/"))
     .sort();
 }
 
@@ -62,7 +62,7 @@ function filesReachedFrom(entries: readonly string[]): string[] {
       if (target) pending.push(target);
     }
   }
-  return [...seen].map((file) => relative(ROOT, file)).sort();
+  return [...seen].map((file) => relative(ROOT, file).replaceAll("\\", "/")).sort();
 }
 
 describe('the chat page never says "Big Hairy Audacious Goal"', () => {

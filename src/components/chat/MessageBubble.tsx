@@ -68,10 +68,11 @@ export default function MessageBubble({ role, content, isStreaming, failed, text
             explanation reaches the student as Sage's own text, because
             ChatWindow renders a tool_result as a status chip (its summary) and
             does not render the tool's `data`. Renders nothing where the
-            browser has no on-device voice. */}
+            browser has no on-device voice. On phones the button can use the
+            avatar's 8 units and the 3-unit gap so its label fits at 150% text. */}
         {!isUser && !isStreaming && (
-          <div className="mt-2">
-            <ReadAloudButton text={content} />
+          <div className="mt-1 flex empty:hidden max-md:-ml-11 md:mt-2">
+            <ReadAloudButton text={content} className="max-md:min-h-[44px] max-md:px-2 max-md:py-1" />
           </div>
         )}
       </div>

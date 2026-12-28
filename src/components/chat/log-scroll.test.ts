@@ -71,6 +71,40 @@ describe("createLogScroller: chat opening", () => {
   });
 });
 
+describe("createLogScroller: existing replies grow", () => {
+  it("keeps the end in view without moving the page, and respects a subsequent small scroll up", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.follow();
+    log.calls.length = 0;
+    log.scrollHeight += 88;
+    s.syncLayout();
+    assert.deepEqual(log.calls, ["log 988 instant"]);
+    log.scrollTop -= 12;
+    s.noteScroll();
+    log.scrollHeight += 44;
+    s.syncLayout();
+    assert.deepEqual(log.calls, ["log 988 instant"]);
+  });
+
+  it("leaves an opening, pending send and empty conversation alone", () => {
+    const log = fakeLog();
+    const s = scroller(log);
+    s.syncLayout();
+    assert.deepEqual(log.calls, []);
+    s.follow();
+    s.sendNext();
+    s.syncLayout();
+    s.follow();
+    assert.deepEqual(log.calls.slice(2), ["log 900 smooth", "box nearest smooth"]);
+    const empty = scroller(log, { messages: false });
+    empty.follow();
+    log.calls.length = 0;
+    empty.syncLayout();
+    assert.deepEqual(log.calls, []);
+  });
+});
+
 describe("createLogScroller: a reply arriving", () => {
   it("moves only the log, never the page", () => {
     const log = fakeLog();

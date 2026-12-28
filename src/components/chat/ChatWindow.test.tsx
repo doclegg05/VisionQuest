@@ -164,7 +164,7 @@ describe("ChatWindow wires the wait and Stop pieces (E2)", () => {
   it("keeps handleSend under 50 lines and the file under 700 (E2b 7)", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("src/components/chat/ChatWindow.tsx", "utf8");
-    const lines = source.split("\n");
+    const lines = source.split(/\r?\n/);
     assert.ok(lines.length < 700, String(lines.length));
     const start = lines.findIndex((line) => /const handleSend = useCallback\(/.test(line));
     const end = lines.findIndex((line, i) => i > start && /^  \);$/.test(line));

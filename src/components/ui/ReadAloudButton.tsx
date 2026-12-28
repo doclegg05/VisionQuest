@@ -62,6 +62,11 @@ function localVoiceName(): string | null {
  */
 const noLocalVoiceOnServer = localVoiceName;
 
+/** Chat also uses this signal to keep the newest reply in view when the controls appear. */
+export function useLocalVoiceAvailable(): boolean {
+  return Boolean(useSyncExternalStore(subscribeToVoices, localVoiceName, noLocalVoiceOnServer));
+}
+
 /**
  * Read-aloud for one block of text, using the browser's own speech synthesis
  * (Match & Connect Task 2.3). No library: `window.speechSynthesis` is in every
@@ -80,7 +85,7 @@ export function ReadAloudButton({
   // Feature detection via useSyncExternalStore rather than a mount effect: no
   // setState-in-effect, and `voiceschanged` re-runs the check when the browser
   // fills its voice list in late.
-  const voiceKey = useSyncExternalStore(subscribeToVoices, localVoiceName, noLocalVoiceOnServer);
+  const available = useLocalVoiceAvailable();
   const [speaking, setSpeaking] = useState(false);
 
   useEffect(
@@ -118,7 +123,7 @@ export function ReadAloudButton({
     synth.speak(utterance);
   }, [speaking, text]);
 
-  if (!voiceKey || !text.trim()) return null;
+  if (!available || !text.trim()) return null;
 
   return (
     <button
