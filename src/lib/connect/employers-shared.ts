@@ -12,7 +12,7 @@
 // This module must never import @/lib/db.
 // =============================================================================
 
-import { z } from "zod";
+import { z } from "@/lib/zod-csp";
 
 /** active | paused | do_not_contact (design spec §4). */
 export const EMPLOYER_STATUSES = ["active", "paused", "do_not_contact"] as const;

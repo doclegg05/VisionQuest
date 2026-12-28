@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod-csp";
 
 export const FIELD_TYPES = [
   "text",
