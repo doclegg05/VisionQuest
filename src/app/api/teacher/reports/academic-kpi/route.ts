@@ -33,6 +33,7 @@ export const GET = withTeacherAuth(async (session, req: Request) => {
             id: true,
             level: true,
             status: true,
+            confirmedAt: true,
             createdAt: true,
             resourceLinks: {
               select: {

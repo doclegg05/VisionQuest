@@ -63,6 +63,17 @@ describe("GET /api/teacher/reports/academic-kpi", () => {
     }]);
   });
 
+  it("selects confirmation dates for managed students without returning individual goals", async () => {
+    const req = mockRequest("/api/teacher/reports/academic-kpi", { method: "GET" });
+    const res = await route.GET(req as never);
+    const query = mockStudentFindMany.mock.calls[0]?.arguments[0];
+    assert.deepEqual(query.where, { id: { in: ["student-1"] } });
+    assert.equal(query.select.goals.select.confirmedAt, true);
+    const body = await res.json();
+    assert.deepEqual(body.academicFunnel[2], { label: "Confirmed BHAG", value: 0, pct: 0 });
+    assert.ok(!("goals" in body));
+  });
+
   it("counts all orientation items in the readiness denominator and returns the activity field contract", async () => {
     const req = mockRequest("/api/teacher/reports/academic-kpi", { method: "GET" });
 
