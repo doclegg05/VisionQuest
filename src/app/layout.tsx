@@ -55,8 +55,8 @@ export default async function RootLayout({
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100]
-                     focus:rounded-full focus:bg-[var(--ink-strong)] focus:px-4 focus:py-2
-                     focus:text-sm focus:text-white"
+                     focus:rounded-full focus:bg-ink-strong focus:px-4 focus:py-3
+                     focus:text-sm focus:text-surface-raised"
         >
           Skip to main content
         </a>

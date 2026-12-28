@@ -25,4 +25,8 @@ describe("GoalRowActions (F45: touch-reachable edit/remove)", () => {
       assert.ok(tag.includes("min-w-11"), `missing min-w-11: ${tag}`);
     }
   });
+
+  it("reserves the full button height even for a single line of text", () => {
+    assert.doesNotMatch(html, /-m(?:y|t|b)?-/);
+  });
 });

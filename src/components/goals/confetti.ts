@@ -80,6 +80,8 @@ function draw(ctx: CanvasRenderingContext2D, p: Particle) {
 }
 
 export function createConfettiEngine(options: ConfettiEngineOptions): ConfettiEngine {
+  // MediaQueryList.matches stays current even if the preference changes mid-burst.
+  const reducedMotion = typeof window === "undefined" ? undefined : window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const requestFrame = options.requestFrame ?? ((callback) => window.requestAnimationFrame(callback));
   const cancelFrame = options.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
   const random = options.random ?? Math.random;
@@ -103,6 +105,10 @@ export function createConfettiEngine(options: ConfettiEngineOptions): ConfettiEn
     }
     const { canvas, ctx } = current;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (reducedMotion?.matches) {
+      particles = [];
+      return;
+    }
     particles = particles.map(step).filter((p) => onScreen(p, canvas.width, canvas.height));
     for (const p of particles) draw(ctx, p);
     if (particles.length > 0) {
@@ -114,6 +120,7 @@ export function createConfettiEngine(options: ConfettiEngineOptions): ConfettiEn
 
   return {
     burst(x, y) {
+      if (reducedMotion?.matches) return;
       const current = target();
       if (!current) return;
       const { width, height } = getViewport();

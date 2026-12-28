@@ -363,7 +363,7 @@ export function JobConfigSection() {
               <button
                 onClick={() => void handleRefresh()}
                 disabled={refreshing || scrapeInProgress}
-                className="flex items-center gap-1 text-sm px-3 py-2 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity disabled:opacity-50 pointer-coarse:min-h-11"
+                className="flex min-h-11 items-center gap-1 text-sm px-3 py-2 rounded-lg bg-info text-on-info hover:brightness-95 transition-[filter] disabled:opacity-50"
               >
                 <ArrowClockwise size={16} className={refreshing || scrapeInProgress ? "animate-spin" : ""} />
                 {scrapeInProgress ? "Refreshing..." : refreshing ? "Queueing..." : "Refresh Now"}
@@ -645,7 +645,7 @@ export function JobConfigSection() {
             <button
               onClick={handleSave}
               disabled={saving || !region.trim()}
-              className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 pointer-coarse:min-h-11"
+              className="inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-lg bg-info text-on-info text-sm font-medium hover:brightness-95 transition-[filter] disabled:opacity-50"
             >
               {saving ? "Saving..." : config ? "Update Config" : "Enable Job Board"}
             </button>

@@ -6,7 +6,6 @@ import {
   alertsIn,
   buttonIn,
   createHookTable,
-  elementsIn,
   fire,
   retryIn,
   stubServer,
@@ -126,11 +125,10 @@ describe("JobConfigSection failures", () => {
   it("a refresh with no answer says so and lets the button be used again", async () => {
     await open({ classes: CLASSES_OK, config: CONFIG_OK });
     mock.method(globalThis, "fetch", stubServer(() => "down").fetch);
-    const refresh = () =>
-      elementsIn(table.render(JobConfigSection)).find((el) => el.type === "button" && String(el.props.className).includes("flex items-center gap-1 text-sm"));
+    const refresh = () => buttonIn(table.render(JobConfigSection), "Refresh Now");
     await fire(refresh(), "onClick");
     assert.match(alertsIn(table.html(JobConfigSection)).join(), /^The job refresh did not start\./);
-    assert.notEqual(refresh()?.props.disabled, true);
+    assert.equal(refresh()?.props.disabled, false);
   });
 
   it("shows the saved settings when they load", async () => {
@@ -139,4 +137,18 @@ describe("JobConfigSection failures", () => {
     assert.deepEqual(alertsIn(html), []);
     assert.match(html, /value="Parkersburg"/);
   });
+});
+
+describe("JobConfigSection actions", () => {
+  for (const label of ["Refresh Now", SAVE]) {
+    it(`pairs the ${label} fill with its theme's foreground`, async () => {
+      await open({ classes: CLASSES_OK, config: CONFIG_OK });
+      const button = buttonIn(table.render(JobConfigSection), label);
+      assert.ok(button);
+      const classes = String(button.props.className).split(/\s+/);
+      for (const token of ["bg-info", "text-on-info", "min-h-11"]) {
+        assert.ok(classes.includes(token), `${label} is missing ${token}`);
+      }
+    });
+  }
 });
