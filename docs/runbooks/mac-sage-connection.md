@@ -87,6 +87,19 @@ makes Sage unavailable. Cloud fallback stays blocked.
 - Stop the Mac agent and verify a new model request fails without a cloud call,
   then restart it and verify reconnect/recovery.
 
+## Checking availability
+
+The public `/api/health` response reports `sage.connected` and `sage.checkedAt`.
+The app caches this check for 60 seconds. It requests `/api/tags` through the
+authenticated relay and looks for the configured model. This sends no prompt.
+An open relay socket alone can coexist with a stopped Ollama service.
+
+If the flag is false, check the Mac relay connection, then verify that native
+Ollama on the Mac lists the configured tag at `http://127.0.0.1:11434/api/tags`.
+Check the approved origin and app token configuration without printing secrets.
+After a change, wait for a fresh `checkedAt`. A true flag confirms model
+discovery. Follow the [incident guide](./incident-basics.md) to verify replies.
+
 ## Stop and rollback
 
 Stop only this connection with:
