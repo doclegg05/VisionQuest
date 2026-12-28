@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { startRelay } from "./server.mjs";
 import { connectMacAgent } from "./agent.mjs";
@@ -106,6 +107,32 @@ test("connection loss fails pending work and never replays it", async (t) => {
   assert.equal(x.received.length, 1);
 });
 
+test("the same agent reconnects after a dropped socket and restores relay health", async (t) => {
+  const x = await setup(t);
+  const checkHealth = async (connected) => {
+    const response = await fetch(x.url + "/health", { headers });
+    assert.equal(response.status, connected ? 200 : 503);
+    assert.deepEqual(await response.json(), { connected });
+  };
+  await checkHealth(false);
+  const first = once(x.relay.front, "upgrade", { signal: AbortSignal.timeout(3000) });
+  x.connect();
+  const [, socket] = await first;
+  await checkHealth(true);
+
+  // Drop the transport without stopping the agent or asking it to reconnect.
+  const next = once(x.relay.front, "upgrade", { signal: AbortSignal.timeout(5000) });
+  socket.destroy();
+  await next;
+  await checkHealth(true);
+  assert.equal(x.received.length, 0, "health checks must not invoke the model");
+
+  const response = await fetch(x.url + "/api/chat", { method: "POST", body, headers });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /local .*reply/s);
+  assert.equal(x.received.length, 1);
+});
+
 test("request timeout cancels slow local inference", async (t) => {
   const x = await setup(t, () => {}, { requestTimeout: 80 }); x.connect(); await until(x.relay.connected);
   const slow = await fetch(x.url + "/api/chat", { method: "POST", body, headers });
@@ -136,7 +163,7 @@ test("malformed private agent configuration never appears in startup logs", (t) 
   const path = join(dir, "config.json");
   for (const config of ["SECRET-MARKER-invalid-json", JSON.stringify({ relayUrl: "SECRET-MARKER-invalid-url", agentToken })]) {
     writeFileSync(path, config, { mode: 0o600 });
-    const result = spawnSync(process.execPath, [new URL("./agent.mjs", import.meta.url).pathname, path], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL("./agent.mjs", import.meta.url)), path], { encoding: "utf8" });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /could not start/);
     assert.doesNotMatch(result.stdout + result.stderr, /SECRET-MARKER/);
