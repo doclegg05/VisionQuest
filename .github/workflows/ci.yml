@@ -626,6 +626,9 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
+      - name: Dashboard task conflicts and retries
+        run: node scripts/verify-dashboard-ui.mjs --task-regressions
+
       - name: E2E gate — public a11y + journeys + hermetic suites
         run: >-
           npx playwright test

@@ -1,6 +1,7 @@
 // Isolated browser checks of actual dashboard/nav components. No database,
 // authentication bypass, production request, or claim of API integration.
 // Run: node scripts/verify-dashboard-ui.mjs
+// Focused task checks: PLAYWRIGHT_CHANNEL=chrome node scripts/verify-dashboard-ui.mjs --task-regressions
 import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,8 +16,9 @@ import { checkDashboardContrast } from "./dashboard-contrast-checks.mjs";
 
 const root = process.cwd();
 const contrastOnly = process.argv.includes("--contrast-only");
+const taskRegressions = process.argv.includes("--task-regressions");
 const temp = await mkdtemp(path.join(tmpdir(), "vq-dashboard-ui-"));
-const evidence = path.join(root, "docs/audits/evidence/dashboard-ui");
+const evidence = taskRegressions ? path.join(temp, "evidence") : path.join(root, "docs/audits/evidence/dashboard-ui");
 await mkdir(evidence, { recursive: true });
 const nextStep = { currentStepKey: "learn", title: "Complete your next learning milestone", description: "Work on the learning steps tied to your plan.", whyItMatters: "Build skills for the work you want to do.", actionLabel: "View My Learning", actionLink: "/learning", steps: [{ key: "orientation", label: "Orientation", status: "complete", description: "Program basics" }, { key: "discover", label: "Discover", status: "complete", description: "Explore careers" }, { key: "goal", label: "Goal", status: "complete", description: "Choose a direction" }, { key: "learn", label: "Learn", status: "active", description: "Build skills" }] };
 const now = new Date().toISOString();
@@ -29,9 +31,9 @@ const overview = () => ({ fetchedAt: new Date().toISOString(), outcomes: [
   { label: "Education", value: "No education plan on file", detail: "Record your education goals in the existing planning workflow.", href: "/goals" },
 ] });
 const entry = `import React from 'react'; import {createRoot} from 'react-dom/client';
-import Dashboard from '${root}/src/app/(student)/dashboard/DashboardClient.tsx';
-import NavBar from '${root}/src/components/ui/NavBar.tsx';
-import {ThemeProvider} from '${root}/src/components/ui/ThemeProvider.tsx';
+import Dashboard from './src/app/(student)/dashboard/DashboardClient.tsx';
+import NavBar from './src/components/ui/NavBar.tsx';
+import {ThemeProvider} from './src/components/ui/ThemeProvider.tsx';
 const params=new URLSearchParams(location.search); const role=params.get('role')||'student';
 createRoot(document.getElementById('root')).render(<ThemeProvider initialTheme={params.get('theme')||'light'}><div className="app-frame min-h-screen"><NavBar role={role} studentName="Synthetic Student" navPhase={3} orientationComplete={true}/><main id="main-content" className="app-main min-h-screen overflow-y-auto pb-28 pt-20 md:ml-[19rem] md:pb-10 md:pr-5 md:pt-5"><div className="page-shell page-shell-wide min-w-0 space-y-6"><header><h1 className="font-display text-2xl font-semibold">Your dashboard</h1><p className="mt-1">Isolated synthetic browser check — no real student records.</p><a className="inline-flex min-h-11 items-center underline" href="/chat">Talk to Sage</a></header>{role==='student'?<Dashboard sessionId="synthetic-student"/>:<p>Staff navigation regression fixture</p>}</div></main></div></ThemeProvider>);`;
 await build({ stdin: { contents: entry, loader: "tsx", resolveDir: root }, outfile: path.join(temp, "app.js"), bundle: true, format: "esm", jsx: "automatic", define: { "process.env.NODE_ENV": '"development"' }, plugins: [{ name: "isolated-next", setup(b) {
@@ -55,6 +57,10 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/dashboard/activity") return json({ statuses: ["open", "in_progress", "completed"].map((status) => ({ status, count: tasks.filter((t) => t.status === status).length })), completions: Array.from({ length: 30 }, (_, i) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - 29 + i); return { date: d.toISOString().slice(0, 10), count: i === 29 ? tasks.filter((t) => t.status === "completed").length : 0 }; }), unknownCompletionDates: 0, fetchedAt: new Date().toISOString() });
       if (url.pathname.startsWith("/api/tasks")) {
         if (req.method === "GET") {
+          if (url.pathname !== "/api/tasks") {
+            const task = tasks.find((t) => t.id === url.pathname.split("/").at(-1));
+            return task ? json({ task }) : json({ error: "Task not found" }, 404);
+          }
           const q = url.searchParams; let filtered = tasks.filter((t) => (!q.get("search") || t.title.toLowerCase().includes(q.get("search").toLowerCase())) && (!q.get("status") || q.get("status") === "all" || t.status === q.get("status")) && (!q.get("priority") || q.get("priority") === "all" || t.priority === q.get("priority")));
           const sort = q.get("sort") || "dueAt"; filtered = filtered.sort((a, b) => String(a[sort]).localeCompare(String(b[sort])) * (q.get("direction") === "desc" ? -1 : 1));
           const page = Number(q.get("page") || 1), pageSize = Number(q.get("pageSize") || 10);
@@ -71,6 +77,7 @@ const server = http.createServer(async (req, res) => {
           return json({ tasks, audited: true });
         }
         const task = tasks.find((t) => t.id === url.pathname.split("/").at(-1));
+        if (!task) return json({ error: "Task not found" }, 404);
         if (task.updatedAt !== body.updatedAt) return json({ error: "Task changed" }, 409);
         if (req.method === "DELETE") { tasks = tasks.filter((t) => t.id !== task.id); return json({ deleted: true }); }
         Object.assign(task, body, { updatedAt: new Date().toISOString() }); return json({ task, audited: true });
@@ -78,25 +85,154 @@ const server = http.createServer(async (req, res) => {
       return json({ notifications: [], unreadCount: 0 });
     }
     const assets = { "/app.css": [path.join(temp, "app.css"), "text/css"], "/app.js": [path.join(temp, "app.js"), "text/javascript"], "/style.css": [path.join(temp, "style.css"), "text/css"], "/body.woff2": [path.join(root, "prototypes/visionquest-redesign/assets/manrope-latin.woff2"), "font/woff2"], "/display.woff2": [path.join(root, "prototypes/visionquest-redesign/assets/sora-latin.woff2"), "font/woff2"] };
-    if (assets[url.pathname]) { const [file, mime] = assets[url.pathname]; res.writeHead(200, { "Content-Type": mime }); return res.end(await readFile(file)); }
+    if (assets[url.pathname]) {
+      const [file, mime] = assets[url.pathname];
+      const bytes = await readFile(file).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      });
+      if (bytes === null) {
+        res.writeHead(404);
+        return res.end();
+      }
+      res.writeHead(200, { "Content-Type": mime });
+      return res.end(bytes);
+    }
     if (/\.(svg|png|webp)$/.test(url.pathname)) { try { res.writeHead(200); return res.end(await readFile(path.join(root, "public", url.pathname))); } catch { res.end(); return; } }
     res.writeHead(200, { "Content-Type": "text/html" }); res.end('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>VisionQuest synthetic dashboard check</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>');
   } catch (error) { res.writeHead(500); res.end(String(error)); }
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const url = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
 const report = { scope: "Actual UI components with isolated synthetic HTTP fixtures; NOT authentication, RLS, or database verification", checks: [], violations: [], errors: [] };
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
   const page = await context.newPage();
+  if (taskRegressions) page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => report.errors.push(error.message));
   // Fail closed on accidental external requests.
   await page.route("**/*", (route) => route.request().url().startsWith(url) ? route.continue() : route.abort());
   await page.goto(`${url}/dashboard`);
   await page.getByRole("heading", { name: "My tasks" }).waitFor();
   await page.getByText("14 matching tasks").waitFor();
-  if (contrastOnly) {
+  if (taskRegressions) {
+    // Use actual components and polling with a synthetic remote writer. No DB or
+    // production API is involved. These checks intentionally outlive table rows.
+    await page.clock.install();
+    const task = tasks.find((t) => t.personal && t.status === "open");
+    const openEditor = async (target = task) => {
+      await page.goto(`${url}/dashboard`);
+      await page.locator("label").filter({ hasText: /^Status/ }).locator("select").selectOption("open");
+      await page.getByRole("searchbox", { name: "Search tasks" }).fill(target.title);
+      await page.getByText("1 matching tasks", { exact: true }).waitFor();
+      await page.getByRole("button", { name: `Edit ${target.title}`, exact: true }).click();
+    };
+    const save = page.getByRole("button", { name: "Save task", exact: true });
+    const title = page.getByLabel("Task title", { exact: true });
+    const details = page.getByLabel("Details (optional)");
+    const changed = page.getByText("This task changed somewhere else.", { exact: true });
+    const keepMine = page.getByRole("button", { name: "Save my version", exact: true });
+    const adoptLatest = page.getByRole("button", { name: "Use the latest version", exact: true });
+    const deleteTask = page.getByRole("button", { name: "Delete personal task", exact: true });
+    const failReconciledSave = async () => {
+      // Let the original PATCH and conflict lookup finish before failing the next write.
+      await changed.waitFor();
+      failures.save = true;
+      try {
+        await keepMine.click();
+        await page.getByRole("alert").filter({ hasText: "Synthetic save failure" }).waitFor();
+      } finally {
+        failures.save = false;
+      }
+    };
+    const draft = { title: "Draft preserved during remote changes", description: "Unsaved instructions and notes." };
+    await openEditor();
+    await title.fill(draft.title);
+    await details.fill(draft.description);
+    Object.assign(task, { status: "completed", updatedAt: "2026-12-16T12:00:01.000Z" });
+    await page.clock.fastForward(121_000);
+    await page.getByText("0 matching tasks").waitFor();
+    assert.equal(await title.inputValue(), draft.title);
+    assert.equal(await details.inputValue(), draft.description);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    report.checks.push("filtered polling removes the row while retaining the open draft");
+
+    task.status = "open";
+    await openEditor();
+    await title.fill(draft.title);
+    await details.fill(draft.description);
+    Object.assign(task, { description: "Changed remotely", updatedAt: "2026-12-16T12:00:02.000Z" });
+    await save.click();
+    await changed.waitFor();
+    assert.equal(await title.inputValue(), draft.title);
+    assert.equal(await details.inputValue(), draft.description);
+    await failReconciledSave();
+    assert.equal(await title.inputValue(), draft.title);
+    assert.equal(await details.inputValue(), draft.description);
+    const retry = page.waitForResponse((r) => r.url().endsWith(`/api/tasks/${task.id}`) && r.request().method() === "PATCH");
+    await save.click();
+    assert.equal((await retry).status(), 200, "retry after Save my version must retain the reconciled revision");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(task.title, draft.title);
+    assert.equal(task.description, draft.description);
+    report.checks.push("conflict keeps draft; Save my version survives a failed request and retry");
+
+    await openEditor();
+    await title.fill("Another unsaved draft");
+    Object.assign(task, { title: "Latest remote title", description: "Latest remote instructions", updatedAt: "2026-12-16T12:00:03.000Z" });
+    await save.click();
+    await failReconciledSave();
+    Object.assign(task, { title: "Second remote edit", updatedAt: "2026-12-16T12:00:04.000Z" });
+    await save.click();
+    await changed.waitFor();
+    assert.equal(task.title, "Second remote edit");
+    assert.equal(await title.inputValue(), "Another unsaved draft");
+    assert.equal(await deleteTask.count(), 0);
+    report.checks.push("a second remote edit still blocks a retry and preserves both versions");
+    await adoptLatest.click();
+    assert.equal(await title.inputValue(), task.title);
+    assert.equal(await details.inputValue(), task.description);
+    await details.fill("Reviewed the latest instructions");
+    await save.click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(task.description, "Reviewed the latest instructions");
+    report.checks.push("Use the latest version explicitly adopts current values and can save");
+
+    const other = tasks.find((t) => t.personal && t.status === "open" && t.id !== task.id);
+    await openEditor(other);
+    Object.assign(other, { description: "Review this before deleting", updatedAt: "2026-12-16T12:00:05.000Z" });
+    await save.click();
+    await adoptLatest.click();
+    assert.equal(await details.inputValue(), other.description);
+    await deleteTask.click();
+    await page.getByRole("button", { name: "Confirm delete", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(tasks.includes(other), false);
+    report.checks.push("a confirmed delete uses the revision just reviewed");
+
+    await openEditor();
+    await title.fill("Keep my draft after deletion");
+    tasks = tasks.filter((t) => t.id !== task.id);
+    await save.click();
+    await page.getByText("This task was deleted. Your draft is still here.", { exact: true }).waitFor();
+    assert.equal(await title.inputValue(), "Keep my draft after deletion");
+    assert.equal(await save.isDisabled(), true);
+    assert.equal(await deleteTask.count(), 0);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    report.checks.push("remote deletion keeps the draft and prevents a misleading save");
+
+    await page.goto(`${url}/dashboard`);
+    const assignment = tasks.find((t) => !t.personal);
+    await page.getByRole("button", { name: `View details ${assignment.title}`, exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText(assignment.description, { exact: true }).waitFor();
+    assert.equal(await dialog.locator("input, textarea, select").count(), 0);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    report.checks.push("staff assignment instructions open read-only and close normally");
+    console.log(`Task regression evidence: ${evidence}`);
+  } else if (contrastOnly) {
     await checkDashboardContrast({ page, url, evidence, report, failures });
   } else {
   // Capture both viewports/themes as one batch before interaction checks.
@@ -175,7 +311,8 @@ try {
 } catch (error) { report.errors.push(error.stack || String(error)); }
 finally {
   await writeFile(path.join(evidence, contrastOnly ? "button-contrast.json" : "report.json"), JSON.stringify(report, null, 2));
-  await browser.close(); await new Promise((resolve) => server.close(resolve));
+  await browser.close();
+  await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
 }
 console.log(JSON.stringify(report, null, 2));
 if (report.errors.length || report.violations.length || report.checks.some((c) => typeof c === "string" && c.endsWith("overflow true"))) process.exitCode = 1;
