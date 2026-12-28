@@ -1,10 +1,9 @@
 /**
  * Certification self-report actions for Sage tools.
  *
- * Mirrors the logic in /api/certifications so `lookup_cert_progress` and
- * `mark_certification_complete` behave like the Certifications page: same
- * validation, same idempotent XP award on completion. Kept in one module so
- * the two tools can't drift from each other or from the route.
+ * `mark_certification_complete` writes through certification-progress.ts, the
+ * same module the Certifications page uses, and `lookup_cert_progress` finds
+ * the same Ready to Work family row that page shows.
  *
  * The lookup is read-only. The Certification row (and its cert_started XP)
  * is created by GET /api/certifications when the student opens the
@@ -12,14 +11,10 @@
  */
 
 import { prisma } from "@/lib/db";
-import { OUTCOME_VERIFICATION } from "@/lib/outcome-verification";
 import { syncStudentAlerts } from "@/lib/advising";
-import { validateRequirementUpdate } from "@/lib/certifications";
+import { submitRequirement } from "@/lib/certification-progress";
+import { READY_TO_WORK_CERT_TYPE, READY_TO_WORK_FAMILY_CERT_TYPES } from "@/lib/certifications";
 import { recomputeCertificationStatus } from "@/lib/certification-service";
-import { recordCertificationEarned } from "@/lib/progression/engine";
-import { awardEvent } from "@/lib/progression/events";
-
-const CERT_TYPE = "ready-to-work";
 
 /** A checklist item as its template defines it — what the student will need to do. */
 export interface CertTemplateView {
@@ -58,15 +53,15 @@ export type CertProgress =
  */
 export async function lookupCertProgress(studentId: string): Promise<CertProgress | null> {
   const templates = await prisma.certTemplate.findMany({
-    where: { certType: CERT_TYPE },
+    where: { certType: READY_TO_WORK_CERT_TYPE },
     orderBy: { sortOrder: "asc" },
   });
   if (templates.length === 0) return null;
 
   const total = templates.filter((t) => t.required).length;
 
-  const existing = await prisma.certification.findUnique({
-    where: { studentId_certType: { studentId, certType: CERT_TYPE } },
+  const existing = await prisma.certification.findFirst({
+    where: { studentId, certType: { in: [...READY_TO_WORK_FAMILY_CERT_TYPES] } },
     select: { id: true, certType: true },
   });
   if (!existing) {
@@ -104,92 +99,26 @@ export type MarkRequirementResult =
   | { ok: false; reason: string }
   | { ok: true; label: string; certCompleted: boolean; awaitingVerification: boolean };
 
-/**
- * Self-report a single certification requirement as complete. Replicates the
- * POST /api/certifications path: validation, update, status recompute, and the
- * idempotent cert_earned award when the whole certification just completed.
- */
+/** Self-report one requirement as complete, for Sage: the shared write, with refusals in plain words. */
 export async function markRequirementComplete(params: {
   studentId: string;
   requirementId: string;
   fileId?: string | null;
 }): Promise<MarkRequirementResult> {
-  const { studentId, requirementId } = params;
-
-  const requirement = await prisma.certRequirement.findFirst({
-    where: { id: requirementId },
-    include: {
-      certification: { select: { studentId: true } },
-      template: {
-        select: { id: true, certType: true, required: true, needsFile: true, needsVerify: true, label: true },
-      },
-    },
-  });
-  if (!requirement || requirement.certification.studentId !== studentId) {
-    return { ok: false, reason: "That certification item wasn't found on your account." };
+  const result = await submitRequirement({ ...params, completed: true });
+  if (!result.ok) {
+    if (result.reason === "invalid") return { ok: false, reason: result.message };
+    return {
+      ok: false,
+      reason:
+        result.reason === "file_not_found"
+          ? "That attached file wasn't found on your account."
+          : "That certification item wasn't found on your account.",
+    };
   }
 
-  const fileId = params.fileId !== undefined ? params.fileId : requirement.fileId;
-  if (fileId) {
-    const file = await prisma.fileUpload.findFirst({
-      where: { id: fileId, studentId },
-      select: { id: true },
-    });
-    if (!file) return { ok: false, reason: "That attached file wasn't found on your account." };
-  }
+  await syncStudentAlerts(params.studentId);
 
-  const validationError = validateRequirementUpdate(requirement.template, {
-    templateId: requirement.templateId,
-    completed: true,
-    verifiedBy: requirement.verifiedBy ?? null,
-    fileId: fileId ?? null,
-  });
-  if (validationError) return { ok: false, reason: validationError };
-
-  await prisma.certRequirement.update({
-    where: { id: requirementId },
-    data: {
-      completed: true,
-      completedAt: new Date(),
-      ...(params.fileId !== undefined ? { fileId: params.fileId || null } : {}),
-    },
-  });
-
-  // P1-4: progress recorded through Sage is a student claim until an
-  // instructor verifies the certification. Stamp the parent row so grant
-  // reports can split verified vs self-reported outcomes; any prior
-  // cert-level verification is superseded by the new unverified claim.
-  await prisma.certification.update({
-    where: { id: requirement.certificationId },
-    data: {
-      verificationStatus: OUTCOME_VERIFICATION.SELF_REPORTED,
-      verifiedBy: null,
-      verifiedAt: null,
-    },
-  });
-
-  const updatedCert = await recomputeCertificationStatus(
-    requirement.certificationId,
-    requirement.template.certType,
-  );
-
-  if (updatedCert.status === "completed") {
-    await awardEvent({
-      studentId,
-      eventType: "cert_earned",
-      sourceType: "certification",
-      sourceId: requirement.certificationId,
-      xp: 100,
-      mutate: (state) => recordCertificationEarned(state),
-    });
-  }
-
-  await syncStudentAlerts(studentId);
-
-  return {
-    ok: true,
-    label: requirement.template.label,
-    certCompleted: updatedCert.status === "completed",
-    awaitingVerification: requirement.template.needsVerify && !requirement.verifiedBy,
-  };
+  const { label, certCompleted, awaitingVerification } = result;
+  return { ok: true, label, certCompleted, awaitingVerification };
 }

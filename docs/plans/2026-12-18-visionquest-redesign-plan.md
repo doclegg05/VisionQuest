@@ -1,7 +1,8 @@
 # VisionQuest redesign plan
 
 - **Date**: 2026-12-18
-- **Status**: Revision 2, for Britt's review. VisionQuest is **parked** as of 2026-12-18 (Britt). Nothing in this plan is scheduled or built until Britt unparks it.
+- **Status** — Revision 2 remains a proposal. Britt parked VisionQuest on December 18. [Maintenance resumed separately](../PRODUCT_DECISIONS.md#2026-12-28--existing-work-and-the-redesign) and the redesign remains on hold.
+- **Reading the evidence** — The reports describe the December 18 checkout. Reports 20–22 critique the first draft. Check the current code before acting on a finding. For example, [#348](https://github.com/doclegg05/VisionQuest/pull/348) already brought the memory file below its size limit.
 - **Evidence**: 19 research reports and 3 adversarial reviews in `docs/research/2026-12-18-redesign/` (01 to 10 read the repo, 11 to 19 read outside sources, 20 to 22 review the first draft). Each claim names its report. "Estimate" marks numbers nobody measured.
 - **Finish line for this document**: Britt's answers below are recorded in `docs/PRODUCT_DECISIONS.md` (and `docs/PRODUCT_GUIDE.md` updated for D1), and the remaining "decide before Stage 0" items are answered when VisionQuest is unparked.
 
@@ -124,7 +125,7 @@ Sizes: S is days, M is one to three weeks, L is longer, all estimates for agent-
 - Require staff TOTP MFA (it already exists) and retire admin-key promotion (09, 20).
 - Move named safety floors into plain tests, then archive benchmark suites for switched-off features (06).
 - CI: reject skip phrases in commit messages; check migration order (06).
-- Records: correct the funder cost analysis (Britt's wording), the chat-first rule, the per-classroom status, `DEPLOY.md`, and cut MEMORY.md to its cap.
+- Correct the funder cost analysis (Britt's wording), the chat-first rule, the per-classroom status and `DEPLOY.md`. Continue to check the memory limit with `npm run memory:validate`.
 - **Finish line**: CI green; at least 1,800 app lines deleted, not moved; each moved safety floor present by name in a plain test; RLS tests at 308 or more and permission-agreement tests at 295 or more; offboarding export test passes.
 
 ### Stage 2: Sage core and knowledge, size M to L

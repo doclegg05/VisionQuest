@@ -15,6 +15,10 @@ import { pathToFileURL } from "node:url";
  * minute behind, not as old as its first commit. The check keeps no state
  * between runs.
  *
+ * A commit whose message tells Render to skip it is never deployed, so it
+ * does not put production behind. The nightly benchmark results land that
+ * way every night, and counting them kept this check red (found 2026-12-22).
+ *
  * Production on a commit main does not have (ahead, or diverged) prints a
  * warning and does not fail. A chain commit dated more than a minute in the
  * future, or an answer too large to walk, fails as unreadable.
@@ -22,6 +26,8 @@ import { pathToFileURL } from "node:url";
 export const MAX_BEHIND_MS = 30 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 const COMMIT_PATTERN = /^[0-9a-f]{7,40}$/i;
+/** What Render reads in a commit message to leave that commit undeployed. */
+const SKIPS_DEPLOY = /\[skip render\]/i;
 const DEFAULT_REPOSITORY = "doclegg05/VisionQuest";
 /** GitHub pages the compare API's commits; 100 is its largest page. More than that fails as too far to walk. */
 const COMPARE_PAGE_SIZE = 100;
@@ -45,6 +51,16 @@ function commitTime(entry, now) {
   return time;
 }
 
+/**
+ * Whether a commit asks in its title to stay undeployed. Render reads the whole
+ * message, so a phrase quoted in the body skips a deploy by accident, and that
+ * is a stale production this check must still report.
+ */
+function skipsDeploy(entry) {
+  const [title] = String(entry?.commit?.message ?? "").split("\n", 1);
+  return SKIPS_DEPLOY.test(title);
+}
+
 /** main's first-parent chain from its head back to the commit after production. */
 function firstParentChain(commits) {
   const bySha = new Map(commits.map((entry) => [entry?.sha, entry]));
@@ -58,16 +74,27 @@ function firstParentChain(commits) {
   return chain;
 }
 
-/** When main first moved past production (ms), or null when it has not. */
-function mainMovedAt(body, now) {
-  if (body.status === "identical" || body.status === "behind") return null;
+/**
+ * The commits production still owes a deploy, and when the first of them
+ * reached main (ms; null when there are none).
+ */
+function undeployedOnMain(body, now) {
+  if (body.status === "identical" || body.status === "behind") return { behindBy: 0, movedAt: null };
   if ((body.status !== "ahead" && body.status !== "diverged") || !Array.isArray(body.commits)) {
     throw new Error("unexpected compare answer");
   }
   if (typeof body.total_commits !== "number" || body.total_commits > body.commits.length) {
     throw new Error(`production is too far behind main to walk (${body.total_commits} commits)`);
   }
-  return Math.min(...firstParentChain(body.commits).map((entry) => commitTime(entry, now)));
+  // Every date is read before any commit is dropped, so a skipped commit
+  // cannot hide an unreadable history.
+  const landings = firstParentChain(body.commits).map((entry) => ({ time: commitTime(entry, now), skipped: skipsDeploy(entry) }));
+  const owed = landings.filter((landing) => !landing.skipped);
+  if (owed.length === 0) return { behindBy: 0, movedAt: null };
+  return {
+    behindBy: body.commits.filter((entry) => !skipsDeploy(entry)).length,
+    movedAt: Math.min(...owed.map((landing) => landing.time)),
+  };
 }
 
 function divergenceWarning(body, commit) {
@@ -81,14 +108,14 @@ export async function checkDeployedCommit(commit, options = {}) {
     throw new Error("The deployed commit is unreadable: /api/health gave no commit. Check RENDER_GIT_COMMIT on Render.");
   }
   let body;
-  let movedAt;
+  let owed;
   try {
     body = await fetchCompare(commit, { fetchImpl, repository, token });
-    movedAt = mainMovedAt(body, now);
+    owed = undeployedOnMain(body, now);
   } catch (error) {
     throw new Error(`The check could not compare the deployed commit ${commit} with main: ${error.message}.`);
   }
-  const behindBy = movedAt === null ? 0 : body.commits.length;
+  const { behindBy, movedAt } = owed;
   if (movedAt !== null && now - movedAt > MAX_BEHIND_MS) {
     const minutes = Math.floor((now - movedAt) / 60_000);
     throw new Error(`Production (${commit}) is behind main by ${behindBy} commit(s); main moved past it ${minutes} minutes ago. Deploy main on Render.`);

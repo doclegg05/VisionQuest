@@ -484,6 +484,7 @@ async function main() {
         sourceType: "conversation",
         sourceId: CONVERSATION_ID,
         xp: 10,
+        rethrowOnFailure: false,
       });
       const { bundle } = await assembleContext({ flush: true });
       const hit = bundle.recentEvents.find((e) => e.eventType === "chat_session");
@@ -633,6 +634,7 @@ async function main() {
             sourceId: mk("b7-xp"),
             xp: 10,
             mutate: (state) => recordChatSession(state),
+            rethrowOnFailure: false,
           }),
         ({ snapshot }, warm) => {
           const before = xpOf(warm.snapshot);

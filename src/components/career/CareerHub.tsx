@@ -9,6 +9,7 @@ import { BandedJobList } from "@/components/jobs/BandedJobList";
 import { JobRecommendations } from "@/components/jobs/JobRecommendations";
 import { HiddenJobsPanel, useHiddenJobs } from "@/components/jobs/HiddenJobsPanel";
 import type { JobTrackingUpdate } from "@/components/jobs/JobCard";
+import { createJobDrafts } from "@/components/jobs/job-drafts";
 import { describeSaveError, SaveJobError } from "@/lib/job-board/save-error";
 import AskSageLink from "@/components/sage/AskSageLink";
 import type { JobMatchReason, JobWorkMode, SavedJobStatus } from "@/lib/job-board/types";
@@ -87,6 +88,11 @@ interface JobsResponse {
   totalSaved: number;
 }
 
+/** What POST /api/jobs/save stored. */
+interface SaveJobResponse {
+  savedJob: { status: SavedJobStatus; notes: string | null; appliedAt: string | null };
+}
+
 export default function CareerHub({
   opportunities,
   events,
@@ -106,6 +112,7 @@ export default function CareerHub({
   const [minPay, setMinPay] = useState("");
   const [jobType, setJobType] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [drafts] = useState(createJobDrafts);
 
   useEffect(() => {
     const handle = setTimeout(() => setDebouncedKeyword(keyword), 300);
@@ -166,6 +173,13 @@ export default function CareerHub({
       const body = await res.json().catch(() => ({}) as { code?: string });
       throw new SaveJobError(describeSaveError(body.code), body.code);
     }
+    // The list stays up during the reload below, so show what was saved now.
+    const { savedJob } = (await res.json()) as SaveJobResponse;
+    const saved = { savedStatus: savedJob.status, savedNotes: savedJob.notes, savedAppliedAt: savedJob.appliedAt };
+    setJobsData((data) => data && {
+      ...data,
+      jobs: data.jobs.map((job) => (job.id === jobId ? { ...job, ...saved } : job)),
+    });
     setRefreshKey((key) => key + 1);
   }, []);
 
@@ -228,7 +242,7 @@ export default function CareerHub({
           </div>
         </div>
 
-        {jobsLoading && (
+        {jobsLoading && !jobsData && (
           <div className="py-12 text-center text-[var(--ink-muted)]">
             Loading jobs...
           </div>
@@ -243,7 +257,8 @@ export default function CareerHub({
           </div>
         )}
 
-        {!jobsLoading && jobsData && (
+        {/* Stays up while the jobs load again, so the card a student is working on does not leave the screen. */}
+        {jobsData && (
           <div className="mt-6 space-y-6">
             {!hasPersonalizedMatches && (
               <div className="surface-section rounded-xl border-l-4 border-[var(--accent-gold)] p-4">
@@ -267,17 +282,22 @@ export default function CareerHub({
             )}
 
             {hasPersonalizedMatches && (
-              <JobRecommendations jobs={jobsData.jobs} onSave={handleSaveJob} onHide={onHide} />
+              <JobRecommendations jobs={jobsData.jobs} drafts={drafts} onSave={handleSaveJob} onHide={onHide} />
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h3 className="text-lg font-semibold text-[var(--ink-strong)]">
-                {proximity === "local"
-                  ? "Local Jobs"
-                  : proximity === "remote"
-                    ? "Remote Jobs"
-                    : "All Jobs"}
-              </h3>
+              <div>
+                <h3 className="text-lg font-semibold text-[var(--ink-strong)]">
+                  {proximity === "local"
+                    ? "Local Jobs"
+                    : proximity === "remote"
+                      ? "Remote Jobs"
+                      : "All Jobs"}
+                </h3>
+                <p role="status" className="min-h-5 text-sm text-[var(--ink-muted)]">
+                  {jobsLoading ? "Updating jobs..." : ""}
+                </p>
+              </div>
               <JobFilters
                 cluster={cluster}
                 proximity={proximity}
@@ -309,7 +329,7 @@ export default function CareerHub({
                     : "No jobs available right now. Check back after your teacher's next refresh."}
               </div>
             ) : (
-              <BandedJobList jobs={jobsData.jobs} onSave={handleSaveJob} onHide={onHide} />
+              <BandedJobList jobs={jobsData.jobs} drafts={drafts} onSave={handleSaveJob} onHide={onHide} />
             )}
           </div>
         )}

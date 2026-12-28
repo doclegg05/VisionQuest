@@ -17,6 +17,7 @@ import {
   nextNotice,
   orientationOutcome,
   releaseFlag,
+  archiveNotMade,
   runStudentAction,
   sendStudentAction,
   type Notice,
@@ -80,6 +81,17 @@ describe("sendStudentAction", () => {
     assert.equal(init?.method, "PUT");
     assert.equal(init?.body, JSON.stringify({ requirementId: "req-1", verified: true }));
     assert.deepEqual(init?.headers, { "Content-Type": "application/json" });
+  });
+
+  it("sends a DELETE with no body when the address names what to delete", async () => {
+    const fetchMock = mockFetch(async () => json(200, { ok: true }));
+
+    await sendStudentAction({ url: "/api/teacher/pathways/path-1", method: "DELETE", failed: FAILED });
+
+    const [url, init] = fetchMock.mock.calls[0].arguments;
+    assert.equal(url, "/api/teacher/pathways/path-1");
+    assert.equal(init?.method, "DELETE");
+    assert.equal(init?.body, undefined);
   });
 
   it("returns the parsed answer when the server says ok", async () => {
@@ -513,6 +525,72 @@ describe("runStudentAction", () => {
 
     assert.deepEqual(stub.events, ["clear", "reload", "success: Step verified."]);
     assert.equal(outcome.resetForm, true);
+  });
+
+  describe("turning an account off, which also makes an archive", () => {
+    const UNCONFIRMED =
+      "We could not confirm the account was turned off. Check its status on this page before you try again.";
+    const TURN_OFF: StudentActionRequest = {
+      url: "/api/teacher/students/s1/status",
+      method: "PATCH",
+      body: { isActive: false },
+      failed: "The account is still active.",
+      done: "Account turned off.",
+      partFailed: archiveNotMade,
+      unconfirmed: UNCONFIRMED,
+    };
+    const TOO_LARGE =
+      "This student has more than 50 MB of files, which is too much for one archive. Tell your program admin.";
+
+    it("reloads, because the account is off, and shows the archive problem as an error that stays", async () => {
+      mockFetch(async () => json(200, { ok: true, isActive: false, archiveError: TOO_LARGE }));
+      const stub = page();
+
+      await runStudentAction(TURN_OFF, stub);
+
+      assert.deepEqual(stub.events, [
+        "clear",
+        "reload",
+        `error: The account was turned off, but no records archive was made. ${TOO_LARGE}`,
+      ]);
+    });
+
+    it("shows the done line when the archive was made", async () => {
+      mockFetch(async () => json(200, { ok: true, isActive: false }));
+      const stub = page();
+
+      await runStudentAction(TURN_OFF, stub);
+
+      assert.deepEqual(stub.events, ["clear", "reload", "success: Account turned off."]);
+    });
+
+    it("says the account is still active when the server refused, and does not reload", async () => {
+      mockFetch(async () => json(403, { error: "Cannot change status of staff accounts" }));
+      const stub = page();
+
+      await runStudentAction(TURN_OFF, stub);
+
+      assert.deepEqual(stub.events, ["clear", `error: The account is still active. ${NO_ACCESS_ENDING}`]);
+    });
+
+    // The account is turned off before the archive is made, so a lost answer
+    // or a server failure does not show whether it is off.
+    const LOST: [string, () => Promise<Response>][] = [
+      ["no answer came back", async () => { throw new TypeError("fetch failed"); }],
+      ["the server failed", async () => json(500, { archiveError: TOO_LARGE })],
+      ["a proxy gave up waiting", async () => new Response("<html>504</html>", { status: 504 })],
+    ];
+    for (const [name, answer] of LOST) {
+      it(`does not say the account is still active when ${name}, and reloads to show what was saved`, async () => {
+        mockFetch(answer);
+        const stub = page();
+
+        const outcome = await runStudentAction(TURN_OFF, stub);
+
+        assert.deepEqual(stub.events, ["clear", "reload", `error: ${UNCONFIRMED}`]);
+        assert.deepEqual([outcome.reload, outcome.resetForm], [true, false]);
+      });
+    }
   });
 });
 

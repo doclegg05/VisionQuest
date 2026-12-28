@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
 
 import { JobCard } from "./JobCard";
+import { createJobDrafts } from "./job-drafts";
 import { WORKFORCE_WV_COMPANY_LABEL } from "@/lib/job-board/wv-employer";
 
 /**
@@ -28,6 +29,7 @@ function renderCard(overrides: Partial<Parameters<typeof JobCard>[0]>) {
       savedStatus="saved"
       url="https://example.org/job"
       source="careeronestop"
+      drafts={createJobDrafts()}
       onSave={() => {}}
       {...overrides}
     />,

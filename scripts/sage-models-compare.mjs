@@ -81,8 +81,8 @@ export function sumCostLog(text) {
 export function runEvalProcess(evalSpec, model, env = process.env) {
   return new Promise((resolve, reject) => {
     const child = spawn(
-      "npx",
-      ["tsx", evalSpec.script, "--provider=openrouter", `--model=${model}`, ...evalSpec.args],
+      process.execPath,
+      ["--import", "tsx", evalSpec.script, "--provider=openrouter", `--model=${model}`, ...evalSpec.args],
       { stdio: "inherit", env },
     );
     child.on("error", reject);

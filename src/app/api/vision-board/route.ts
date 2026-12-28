@@ -86,6 +86,7 @@ export const POST = withAuth(async (session, req: NextRequest) => {
       sourceId: item.id,
       xp: type === "goal" ? 15 : 10,
       mutate: (state) => recordVisionBoardItem(state, type === "goal" ? "goal_link" : "pin"),
+      rethrowOnFailure: false,
     });
   } catch (err) {
     logger.error("Failed to record vision board progression", { error: errorForLog(err) });

@@ -22,6 +22,7 @@ export const POST = withAuth(async (session, req: NextRequest) => {
     sourceId: platformId,
     xp: 5,
     mutate: (state) => recordPlatformVisit(state, platformId),
+    rethrowOnFailure: false,
   });
 
   return NextResponse.json({ ok: true });

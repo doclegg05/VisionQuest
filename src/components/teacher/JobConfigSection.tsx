@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useEffect, useId } from "react";
+import { useCallback, useState, useEffect, useId } from "react";
 import { Briefcase, ArrowClockwise } from "@phosphor-icons/react";
 import { DEFAULT_JOB_SOURCES, JOB_SOURCE_OPTIONS, getJobSourceMode } from "@/lib/job-board/source-options";
 import type { JobScrapeRunStatusResult, JobSourceHealthResult } from "@/lib/job-board/types";
+import { LoadFailed } from "@/components/ui/LoadFailed";
+import { NO_ANSWER_ENDING, sendStudentAction } from "@/lib/teacher/student-action";
 import { TeacherJobResultsPanel } from "./TeacherJobResultsPanel";
 
 interface ClassOption {
@@ -100,12 +102,20 @@ async function readErrorMessage(res: Response, fallback: string): Promise<string
   }
 }
 
+type LoadStatus = "loading" | "ready" | "failed";
+
+function logLoadFailure(what: string, error: unknown): void {
+  console.error(`Failed to load ${what}:`, error instanceof Error ? error.message : "Unknown error");
+}
+
 export function JobConfigSection() {
+  const [classLoad, setClassLoad] = useState<LoadStatus>("loading");
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [config, setConfig] = useState<JobConfig | null>(null);
   const [activeJobCount, setActiveJobCount] = useState(0);
-  const [loading, setLoading] = useState(false);
+  /** The form shows only when this is "ready": saved over settings that did not load, it would replace them. */
+  const [configLoad, setConfigLoad] = useState<LoadStatus>("loading");
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scrapeRun, setScrapeRun] = useState<JobScrapeRunStatusResult | null>(null);
@@ -134,22 +144,28 @@ export function JobConfigSection() {
     (source) => sources.includes(source.source) && !source.configured,
   );
 
-  // Fetch classes on mount
-  useEffect(() => {
-    (async () => {
+  const loadClasses = useCallback(async () => {
+    try {
       const res = await fetch("/api/teacher/classes");
-      if (res.ok) {
-        const data = await res.json();
-        const list: ClassOption[] = (data.classes ?? data ?? []).map((c: { id: string; name: string; code: string }) => ({
-          id: c.id,
-          name: c.name,
-          code: c.code,
-        }));
-        setClasses(list);
-        if (list.length > 0) setSelectedClassId(list[0].id);
-      }
-    })();
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      const list: ClassOption[] = (data.classes ?? data ?? []).map((c: { id: string; name: string; code: string }) => ({
+        id: c.id,
+        name: c.name,
+        code: c.code,
+      }));
+      setClasses(list);
+      if (list.length > 0) setSelectedClassId(list[0].id);
+      setClassLoad("ready");
+    } catch (error) {
+      logLoadFailure("classes", error);
+      setClassLoad("failed");
+    }
   }, []);
+
+  useEffect(() => {
+    void loadClasses();
+  }, [loadClasses]);
 
   const [configRefreshKey, setConfigRefreshKey] = useState(0);
 
@@ -157,10 +173,12 @@ export function JobConfigSection() {
     if (!selectedClassId) return;
     let cancelled = false;
     (async () => {
-      setLoading(true);
-      const res = await fetch(`/api/teacher/jobs/config?classId=${encodeURIComponent(selectedClassId)}`);
-      if (!cancelled && res.ok) {
+      setConfigLoad("loading");
+      try {
+        const res = await fetch(`/api/teacher/jobs/config?classId=${encodeURIComponent(selectedClassId)}`);
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
         const data = await res.json();
+        if (cancelled) return;
         setConfig(data.config);
         setActiveJobCount(data.activeJobCount);
         if (data.config) {
@@ -176,10 +194,12 @@ export function JobConfigSection() {
           setAutoRefresh(true);
           setLocalJobPriority("prefer_local");
         }
-      } else if (!cancelled) {
-        setJobBoardError(await readErrorMessage(res, "Could not load Job Scout configuration."));
+        setConfigLoad("ready");
+      } catch (error) {
+        if (cancelled) return;
+        logLoadFailure("job settings", error);
+        setConfigLoad("failed");
       }
-      if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
   }, [selectedClassId, configRefreshKey]);
@@ -216,27 +236,25 @@ export function JobConfigSection() {
   }, [scrapeInProgress]);
 
   const handleSave = async () => {
+    setJobBoardNotice(null);
+    if (sources.length === 0) {
+      setJobBoardError("The job settings were not saved. Pick at least one job source.");
+      return;
+    }
     setSaving(true);
     setJobBoardError(null);
-    setJobBoardNotice(null);
-    const res = await fetch("/api/teacher/jobs/config", {
+    const result = await sendStudentAction({
+      url: "/api/teacher/jobs/config",
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        classId: selectedClassId,
-        region,
-        radius,
-        sources,
-        autoRefresh,
-        localJobPriority,
-      }),
+      body: { classId: selectedClassId, region, radius, sources, autoRefresh, localJobPriority },
+      failed: "The job settings were not saved.",
     });
-    if (res.ok) {
+    if (result.ok) {
       setJobBoardNotice("Job board config saved.");
       setConfigRefreshKey((k) => k + 1);
       setStatusRefreshKey((key) => key + 1);
     } else {
-      setJobBoardError(await readErrorMessage(res, "Could not save Job Scout configuration."));
+      setJobBoardError(result.message);
     }
     setSaving(false);
   };
@@ -245,25 +263,32 @@ export function JobConfigSection() {
     setRefreshing(true);
     setJobBoardError(null);
     setJobBoardNotice(null);
-    const res = await fetch("/api/teacher/jobs/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        classId: selectedClassId,
-        sources: retrySources && retrySources.length > 0 ? retrySources : undefined,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setScrapeRun(data.run ?? null);
-      if (typeof data.message === "string") {
-        setJobBoardNotice(data.message);
+    try {
+      const res = await fetch("/api/teacher/jobs/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          classId: selectedClassId,
+          sources: retrySources && retrySources.length > 0 ? retrySources : undefined,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setScrapeRun(data.run ?? null);
+        if (typeof data.message === "string") {
+          setJobBoardNotice(data.message);
+        }
+        setStatusRefreshKey((key) => key + 1);
+      } else {
+        setJobBoardError(await readErrorMessage(res, "Could not queue Job Scout refresh."));
       }
-      setStatusRefreshKey((key) => key + 1);
-    } else {
-      setJobBoardError(await readErrorMessage(res, "Could not queue Job Scout refresh."));
+    } catch (error) {
+      // Without this a dropped connection left the button on "Queueing..." for good.
+      console.error("Job refresh got no answer:", error instanceof Error ? error.name : "unknown");
+      setJobBoardError(`The job refresh did not start. ${NO_ANSWER_ENDING}`);
+    } finally {
+      setRefreshing(false);
     }
-    setRefreshing(false);
   };
 
   const toggleSource = (source: string) => {
@@ -274,6 +299,8 @@ export function JobConfigSection() {
     );
   };
 
+  if (classLoad === "loading") return <p className="text-[var(--ink-muted)]">Loading classes...</p>;
+  if (classLoad === "failed") return <LoadFailed message="We could not load your classes." onRetry={loadClasses} />;
   if (classes.length === 0) {
     return <p className="text-[var(--ink-muted)]">No classes found.</p>;
   }
@@ -297,9 +324,27 @@ export function JobConfigSection() {
         </select>
       </div>
 
-      {loading ? (
-        <p className="text-[var(--ink-muted)]">Loading config...</p>
-      ) : (
+      {(jobBoardError || jobBoardNotice) && (
+        <div
+          role={jobBoardError ? "alert" : "status"}
+          className={`rounded-lg border px-3 py-2 text-sm ${
+            jobBoardError
+              ? "border-[var(--error)]/40 text-danger"
+              : "border-[var(--border)] text-[var(--ink-muted)]"
+          }`}
+        >
+          {jobBoardError ?? jobBoardNotice}
+        </div>
+      )}
+
+      {configLoad === "loading" && <p className="text-[var(--ink-muted)]">Loading config...</p>}
+      {configLoad === "failed" && (
+        <LoadFailed
+          message="We could not load the job settings for this class."
+          onRetry={() => setConfigRefreshKey((key) => key + 1)}
+        />
+      )}
+      {configLoad === "ready" && (
         <>
           {/* Status display */}
           {config && (
@@ -323,18 +368,6 @@ export function JobConfigSection() {
                 <ArrowClockwise size={16} className={refreshing || scrapeInProgress ? "animate-spin" : ""} />
                 {scrapeInProgress ? "Refreshing..." : refreshing ? "Queueing..." : "Refresh Now"}
               </button>
-            </div>
-          )}
-
-          {(jobBoardError || jobBoardNotice) && (
-            <div
-              className={`rounded-lg border px-3 py-2 text-sm ${
-                jobBoardError
-                  ? "border-[var(--error)]/40 text-danger"
-                  : "border-[var(--border)] text-[var(--ink-muted)]"
-              }`}
-            >
-              {jobBoardError ?? jobBoardNotice}
             </div>
           )}
 

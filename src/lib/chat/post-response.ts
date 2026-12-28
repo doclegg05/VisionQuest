@@ -524,6 +524,7 @@ async function runPostResponse(
             sourceId: conversationId,
             xp: 25,
             mutate: () => {},
+            rethrowOnFailure: false,
           }).catch((err) => logger.error("Failed to award discovery XP", { error: errorForLog(err) }));
         } else if (isEmptyDiscoveryResult(discoveryResult)) {
           // Writing an empty pass would erase what earlier turns found. The
@@ -707,6 +708,7 @@ async function runPostResponse(
               if (hasMonthly && hasWeekly) recordWeeklyReview(state);
               else if (hasMonthly) recordMonthlyReview(state);
             },
+            rethrowOnFailure: false,
           });
         }
       }

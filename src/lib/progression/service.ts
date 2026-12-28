@@ -24,11 +24,22 @@ export async function getProgression(studentId: string): Promise<{ state: Progre
 }
 
 /**
+ * Whether the server has this student's orientation marked finished. Every
+ * step being ticked is not proof: that write is separate and can fail. Reads
+ * only, so a GET can use it (`getProgression` creates a missing row).
+ */
+export async function isOrientationFinished(studentId: string): Promise<boolean> {
+  const saved = await prisma.progression.findUnique({ where: { studentId }, select: { state: true } });
+  return saved ? parseState(saved.state).orientationComplete : false;
+}
+
+/**
  * Apply a mutation to progression state with optimistic locking.
  *
  * The `mutate` callback receives the current state and can modify it in place.
  * The write only succeeds if the version hasn't changed since the read.
- * Retries up to 3 times on version conflicts.
+ * Retries up to 3 times on version conflicts, then throws: nothing was saved,
+ * and a caller that goes on would treat it as saved.
  *
  * Usage:
  *   await updateProgression(studentId, (state) => {
@@ -69,8 +80,6 @@ export async function updateProgression(
     });
   }
 
-  // All retries exhausted — log and return last state without saving
   logger.error("Progression update failed after retries", { student: studentLogKey(studentId) });
-  const { state } = await getProgression(studentId);
-  return state;
+  throw new Error("Progression was not saved: another write got in first on every try");
 }

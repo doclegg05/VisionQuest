@@ -922,6 +922,7 @@ async function sendTurn({ session, body, userMessage, crisisSignal, crisisBlock,
               sourceId: conversation.id,
               xp: 10,
               mutate: (state) => recordChatSession(state),
+              rethrowOnFailure: false,
             });
           } catch (err) {
             logger.error("Failed to award chat XP", { error: errorForLog(err) });

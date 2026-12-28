@@ -79,7 +79,7 @@ test('skips generate without own node_modules', () => {
     const r = run(first, second, '1');
     assert.equal(r.status, 0);
     assert.equal(npxLog(), '');
-    assert.match(r.stdout, /no own node_modules/);
+    assert.match(r.stdout, /no own node_modules.*scripts\/worktree-setup\.sh/);
   });
 });
 

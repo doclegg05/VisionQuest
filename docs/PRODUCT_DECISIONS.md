@@ -524,3 +524,9 @@ Britt's answers to the "decide before Stage 0" list in
 - **Sage's model:** open. A measured comparison of candidate models decides it.
 - **Status:** VisionQuest is parked as of 2026-12-18. Nothing in the redesign plan is
   scheduled or built until Britt unparks it.
+
+## 2026-12-28 — Existing work and the redesign
+
+The request to review, develop and merge open work covers maintenance of the
+current product. The December 18 research records proposed changes. The redesign
+stages remain unscheduled, with [six decisions still open before Stage 0](./plans/2026-12-18-visionquest-redesign-plan.md#decide-before-stage-0-when-unparked).

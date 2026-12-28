@@ -11,6 +11,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   events?: AgentEventItem[];
+  /** Files sent with the student's message. The server does not store them with it, so Try again sends them again. */
+  attachmentIds?: string[];
   /** Set on a failed or cut-off reply. */
   failure?: {
     /** Keep the bubble on Try again: it holds a partial reply. */

@@ -76,6 +76,9 @@ const TYPE_OPTIONS: Array<{ value: PortfolioItemType; icon: Icon; label: string;
   { value: "other", icon: FileText, label: "Document", desc: "Resume, letter, or reference" },
 ];
 
+const LOAD_FAILED = "Failed to load. Please try again.";
+const DELETE_FAILED = "We couldn't remove this item. Please try again.";
+
 const EMPTY_FORM: PortfolioFormState = {
   title: "",
   description: "",
@@ -90,7 +93,10 @@ export default function PortfolioGrid() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  /** The list did not load: takes over the page. Every other failure shows next to what failed. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleteFailedId, setDeleteFailedId] = useState<string | null>(null);
   const [certData, setCertData] = useState<CertData | null>(null);
   const [certLoadState, setCertLoadState] = useState<"idle" | "loading" | "loaded" | "error">("idle");
   const [certError, setCertError] = useState<string | null>(null);
@@ -114,11 +120,14 @@ export default function PortfolioGrid() {
       if (res.ok) {
         const data = await res.json();
         setItems(data.items || []);
-        setError(null);
+        setLoadError(null);
+      } else {
+        // Without this the page shows its empty state, as if the student's portfolio were gone.
+        setLoadError(LOAD_FAILED);
       }
     } catch (err) {
       console.error("Failed to load portfolio:", err instanceof Error ? err.message : "Unknown error");
-      setError("Failed to load. Please try again.");
+      setLoadError(LOAD_FAILED);
     } finally {
       setLoading(false);
     }
@@ -214,15 +223,19 @@ export default function PortfolioGrid() {
 
   async function handleDelete(id: string) {
     if (!(await confirm({ title: "Remove this portfolio item?", confirmLabel: "Remove" }))) return;
+    setDeleteFailedId(null);
     try {
-      await fetch("/api/portfolio", {
+      const res = await fetch("/api/portfolio", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
-      fetchItems();
+      // 404: it is already gone, removed in another tab, so the list only needs a refresh.
+      if (res.ok || res.status === 404) fetchItems();
+      else setDeleteFailedId(id);
     } catch (err) {
       console.error("Failed to delete:", err instanceof Error ? err.message : "Unknown error");
+      setDeleteFailedId(id);
     }
   }
 
@@ -236,6 +249,7 @@ export default function PortfolioGrid() {
       fileId: item.fileId || "",
     });
     setCertificationRequirementId("");
+    setError(null);
     setShowForm(true);
   }
 
@@ -264,9 +278,9 @@ export default function PortfolioGrid() {
 
   if (loading) return <p className="text-sm text-[var(--ink-faint)]">Loading portfolio...</p>;
 
-  if (error) return (
+  if (loadError) return (
     <div className="text-center py-12">
-      <p className="text-danger mb-4">{error}</p>
+      <p role="alert" className="text-danger mb-4">{loadError}</p>
       <button onClick={fetchItems} className="inline-flex min-h-11 items-center justify-center px-4 py-2 bg-info text-on-info rounded-lg hover:bg-brand-dark">
         Try Again
       </button>
@@ -346,6 +360,9 @@ export default function PortfolioGrid() {
                       <button onClick={() => handleDelete(item.id)} className="inline-flex min-h-11 items-center text-xs text-danger hover:underline px-1">Del</button>
                     </div>
                   </div>
+                  {deleteFailedId === item.id && (
+                    <p role="alert" className="mt-2 text-xs text-danger">{DELETE_FAILED}</p>
+                  )}
                 </div>
               ))}
             </div>

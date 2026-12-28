@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash } from "@phosphor-icons/react";
 import type { ConversationSummary } from "@/types";
 import { apiFetch } from "@/lib/api";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { useConfirm } from "@/components/ui/useConfirm";
 
 interface ConversationListProps {
@@ -95,26 +96,32 @@ export default function ConversationList({
 }: ConversationListProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** The number of the newest load. An older one that ends late changes nothing. */
+  const newestLoad = useRef(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const { confirm, alert, confirmDialog } = useConfirm();
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await apiFetch("/api/chat/conversations");
-        if (res.ok) {
-          const data = await res.json();
-          setConversations(data.conversations || []);
-        }
-      } catch (err) {
-        console.error("Failed to load conversations:", err instanceof Error ? err.message : "Unknown error");
-      } finally {
-        setLoading(false);
-      }
+  const load = useCallback(async () => {
+    const mine = ++newestLoad.current;
+    let loaded: ConversationSummary[] | null = null;
+    try {
+      const res = await apiFetch("/api/chat/conversations");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      loaded = data.conversations || [];
+    } catch (err) {
+      console.error("Failed to load conversations:", err instanceof Error ? err.message : "Unknown error");
     }
+    if (mine !== newestLoad.current) return;
+    if (loaded) setConversations(loaded);
+    setLoadFailed(loaded === null);
+    setLoading(false);
+  }, []);
 
+  useEffect(() => {
     void load();
-  }, [refreshKey]);
+  }, [load, refreshKey]);
 
   async function handleDelete(
     e: React.MouseEvent,
@@ -171,22 +178,26 @@ export default function ConversationList({
       </div>
 
       <div className="flex-1 overflow-y-auto p-2">
-        {conversations.length === 0 ? (
+        {loadFailed && (
+          <div className="mb-2">
+            <LoadFailed message="We could not load your chats." onRetry={load} />
+          </div>
+        )}
+        {conversations.length === 0 && !loadFailed && (
           <div className="rounded-xl border border-dashed border-[var(--chat-panel-border)] px-3 py-6 text-center text-sm text-[var(--ink-muted)]">
             No conversations yet. Start one!
           </div>
-        ) : (
-          conversations.map((conv) => (
-            <ConversationListItem
-              key={conv.id}
-              conv={conv}
-              isActive={activeId === conv.id}
-              isDeleting={deletingId === conv.id}
-              onSelect={() => onSelect(conv.id)}
-              onDelete={(e) => handleDelete(e, conv)}
-            />
-          ))
         )}
+        {conversations.map((conv) => (
+          <ConversationListItem
+            key={conv.id}
+            conv={conv}
+            isActive={activeId === conv.id}
+            isDeleting={deletingId === conv.id}
+            onSelect={() => onSelect(conv.id)}
+            onDelete={(e) => handleDelete(e, conv)}
+          />
+        ))}
       </div>
       {confirmDialog}
     </div>

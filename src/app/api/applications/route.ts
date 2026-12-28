@@ -1,3 +1,4 @@
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { syncStudentAlerts } from "@/lib/advising";
 import { deferPerStudent } from "@/lib/after-response";
@@ -56,7 +57,8 @@ async function cleanupDetachedGeneratedResumeFile(
     logger.warn("Failed to delete detached generated resume from storage", {
       student: studentLogKey(studentId),
       fileId: generatedFile.id,
-      storageKey: generatedFile.storageKey,
+      // The row is deleted below, so this name is what is left to find the file by.
+      object: path.basename(generatedFile.storageKey),
       error: errorForLog(error),
     });
   }

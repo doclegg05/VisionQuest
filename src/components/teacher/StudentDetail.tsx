@@ -21,6 +21,7 @@ import {
 import { useConfirm } from "@/components/ui/useConfirm";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import {
+  archiveNotMade,
   nextNotice,
   orientationOutcome,
   releaseFlag,
@@ -42,6 +43,7 @@ type GoalAction = { status?: string; content?: string; confirm?: boolean; review
 interface ArchiveResult {
   storageKey: string;
   fileCount: number;
+  missingFileCount?: number;
 }
 
 /**
@@ -407,6 +409,10 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
           body: { isActive: !active },
           failed: active ? "The account is still active." : "The account is still inactive.",
           done: active ? "Account turned off." : "Account turned back on.",
+          partFailed: archiveNotMade,
+          unconfirmed: active
+            ? "We could not confirm the account was turned off. Check its status on this page before you try again."
+            : "We could not confirm the account was turned back on. Check its status on this page before you try again.",
         },
         page,
       );

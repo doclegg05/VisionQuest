@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import { CERTIFICATIONS } from "@/lib/spokes/certifications";
 import { PLATFORMS } from "@/lib/spokes/platforms";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { ActionNotice } from "./student-detail/ActionNotice";
+import { sendStudentAction, type Notice, type StudentActionRequest } from "@/lib/teacher/student-action";
 
 interface PathwayView {
   id: string;
@@ -36,6 +38,7 @@ export default function PathwayManager() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const { confirm, confirmDialog } = useConfirm();
 
   const fetchPathways = useCallback(async () => {
@@ -117,6 +120,14 @@ export default function PathwayManager() {
     }
   }
 
+  /** Sends one change to a listed pathway, then reloads the list or says what did not happen. */
+  async function changePathway(request: StudentActionRequest) {
+    setNotice(null);
+    const result = await sendStudentAction(request);
+    if (result.ok) await fetchPathways();
+    else setNotice({ kind: "error", text: result.message });
+  }
+
   async function handleDelete(p: PathwayView) {
     // A linked pathway is only deactivated, which the Activate button undoes.
     const confirmed = p.goalCount > 0
@@ -129,25 +140,20 @@ export default function PathwayManager() {
       : await confirm({ title: "Delete this pathway?", message: "This cannot be undone.", confirmLabel: "Delete" });
     if (!confirmed) return;
 
-    try {
-      const res = await fetch(`/api/teacher/pathways/${p.id}`, { method: "DELETE" });
-      if (res.ok) fetchPathways();
-    } catch {
-      // Silently fail — user can retry
-    }
+    await changePathway({
+      url: `/api/teacher/pathways/${p.id}`,
+      method: "DELETE",
+      failed: p.goalCount > 0 ? "That pathway was not deactivated." : "That pathway was not deleted.",
+    });
   }
 
   async function handleToggleActive(p: PathwayView) {
-    try {
-      const res = await fetch(`/api/teacher/pathways/${p.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: !p.active }),
-      });
-      if (res.ok) fetchPathways();
-    } catch {
-      // Silently fail
-    }
+    await changePathway({
+      url: `/api/teacher/pathways/${p.id}`,
+      method: "PATCH",
+      body: { active: !p.active },
+      failed: p.active ? "That pathway was not deactivated." : "That pathway was not activated.",
+    });
   }
 
   function toggleItem(list: string[], id: string): string[] {
@@ -159,7 +165,7 @@ export default function PathwayManager() {
   if (error) {
     return (
       <div className="text-center py-12">
-        <p className="text-[var(--badge-error-text)] mb-4">{error}</p>
+        <p role="alert" className="text-[var(--badge-error-text)] mb-4">{error}</p>
         <button onClick={fetchPathways} className="primary-button px-4 py-2 rounded-lg pointer-coarse:min-h-11">
           Try Again
         </button>
@@ -340,6 +346,7 @@ export default function PathwayManager() {
           + Add Pathway
         </button>
       )}
+      <ActionNotice notice={notice} onDismiss={() => setNotice(null)} />
       {confirmDialog}
     </div>
   );

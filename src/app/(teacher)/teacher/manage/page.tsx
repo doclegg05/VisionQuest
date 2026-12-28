@@ -13,7 +13,7 @@ export default async function ManagePage() {
         title="Program Setup"
         description="Manage curriculum, advising, opportunities, events, certification requirements, and live outcome reporting from one place."
       />
-      <ManageDashboard canViewAudit={isAdmin} canViewAiConfig={isAdmin} />
+      <ManageDashboard canViewAudit={isAdmin} canViewAiConfig={isAdmin} canEditSharedLists={isAdmin} />
     </div>
   );
 }
