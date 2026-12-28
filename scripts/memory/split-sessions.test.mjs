@@ -57,8 +57,11 @@ test("findMissingLines is empty after split", () => {
 test("CLI runs when invoked through a symlinked script path", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "split-sessions-"));
   try {
-    const link = path.join(dir, "link.mjs");
-    fs.symlinkSync(path.resolve(import.meta.dirname, "split-sessions.mjs"), link);
+    // A directory junction exercises realpath on Windows without requiring
+    // administrator privileges to make a file symlink.
+    const linkDir = path.join(dir, "linked");
+    fs.symlinkSync(import.meta.dirname, linkDir, "junction");
+    const link = path.join(linkDir, "split-sessions.mjs");
     const input = path.join(dir, "in.md");
     fs.writeFileSync(input, fixture);
     const result = spawnSync(
