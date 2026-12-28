@@ -9,6 +9,7 @@ import { parseState } from "@/lib/progression/engine";
 import { fetchStudentReadinessData } from "@/lib/progression/fetch-readiness-data";
 import { FORMS } from "@/lib/spokes/forms";
 import { normalizeProgramType } from "@/lib/program-type";
+import { loadStaffAlerts } from "./staff-alerts";
 
 export interface StaffStudentCandidate {
   id: string;
@@ -238,7 +239,7 @@ function formatReadinessBreakdown(
 }
 
 async function buildVerifiedStudentRecordContext(studentId: string): Promise<string | null> {
-  const [student, readinessData, orientationItems] = await Promise.all([
+  const [student, readinessData, orientationItems, openAlerts] = await Promise.all([
     prisma.student.findUnique({
       where: { id: studentId },
       select: {
@@ -342,18 +343,6 @@ async function buildVerifiedStudentRecordContext(studentId: string): Promise<str
           orderBy: { createdAt: "desc" },
           take: 5,
         },
-        alerts: {
-          where: { status: "open" },
-          select: {
-            type: true,
-            severity: true,
-            title: true,
-            summary: true,
-            detectedAt: true,
-          },
-          orderBy: { detectedAt: "desc" },
-          take: 8,
-        },
         appointments: {
           select: {
             title: true,
@@ -389,6 +378,7 @@ async function buildVerifiedStudentRecordContext(studentId: string): Promise<str
     }),
     fetchStudentReadinessData(studentId),
     prisma.orientationItem.findMany({ select: { id: true, label: true, required: true } }),
+    loadStaffAlerts(studentId),
   ]);
 
   if (!student) return null;
@@ -441,7 +431,7 @@ async function buildVerifiedStudentRecordContext(studentId: string): Promise<str
     `- ${formById.get(submission.formId) || submission.formId}: ${submission.status}; updated ${formatDate(submission.updatedAt)}; reviewed ${formatDate(submission.reviewedAt)}${submission.notes ? `; notes: ${truncate(submission.notes, 120)}` : ""}`,
   );
 
-  const alerts = student.alerts.map((alert) =>
+  const alerts = openAlerts.map((alert) =>
     `- ${alert.severity} ${alert.type}: ${alert.title}. ${truncate(alert.summary, 160)} Detected ${formatDate(alert.detectedAt)}.`,
   );
 

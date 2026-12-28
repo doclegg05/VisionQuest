@@ -135,6 +135,11 @@ const prismaMock = new Proxy(
   {},
   {
     get(_target, model) {
+      // Only the staff alert lookup uses raw SQL. Keep other queries visible to this guard.
+      if (model === "$queryRaw") return async (sql: TemplateStringsArray) => {
+        assert.match(sql.join("?"), /FROM "visionquest"\."StudentAlert"/);
+        return [];
+      };
       if (typeof model !== "string" || model.startsWith("$")) return undefined;
       return modelProxy(model);
     },

@@ -101,6 +101,42 @@ if (!SHOULD_RUN) {
       await prismaAdmin.$disconnect();
     });
 
+    it("ranks one student's open alerts by severity before limiting staff Sage to eight", async () => {
+      const { loadStaffAlerts } = await import("../sage/staff-alerts");
+      const other = await prismaAdmin.student.create({
+        data: { studentId: `${PREFIX}-other`, displayName: "Other alert test" },
+        select: { id: true },
+      });
+      const fixture = (title: string, severity: string, day: number, status = "open", studentId = target.studentId) => ({
+        id: `${PREFIX}-${title}`, studentId, alertKey: `${PREFIX}:${title}`,
+        title, type: "test", severity, status, summary: "Test alert",
+        detectedAt: new Date(Date.UTC(2026, 0, day)),
+      });
+      await prismaAdmin.studentAlert.update({
+        where: { id: target.id }, data: { status: "resolved", severity: "critical" },
+      });
+      await prismaAdmin.studentAlert.createMany({
+        data: [
+          fixture("old-critical", "critical", 1),
+          fixture("high-b", "high", 2),
+          fixture("high-a", "high", 2),
+          fixture("recent-high", "high", 3),
+          fixture("medium", "medium", 4),
+          fixture("snoozed", "critical", 25, "snoozed"),
+          fixture("dismissed", "critical", 26, "dismissed"),
+          fixture("other-student", "critical", 27, "open", other.id),
+          fixture("unknown", "other", 19),
+          ...Array.from({ length: 10 }, (_, i) => fixture(`low-${i}`, "low", 8 + i)),
+        ],
+      });
+      const rows = await asAdmin(() => loadStaffAlerts(target.studentId));
+      assert.deepEqual(rows.map(({ title }) => title), [
+        "old-critical", "recent-high", "high-a", "high-b", "medium", "unknown", "low-9", "low-8",
+      ]);
+      assert.deepEqual(Object.keys(rows[0]).sort(), ["detectedAt", "severity", "summary", "title", "type"]);
+      assert.ok(rows[0].detectedAt instanceof Date);
+    });
+
     // A timestamp with sub-millisecond detail would not round trip; the app's Date never has any, and this pins it.
     it("reopens with the exact timestamp the resolve answered with", async () => {
       const resolved = await act(target, { action: "resolve" }, ACTOR, new Date());
