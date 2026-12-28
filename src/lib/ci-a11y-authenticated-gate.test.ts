@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -16,9 +16,9 @@ import { describe, it } from "node:test";
  */
 
 const REPO_ROOT = path.resolve(process.cwd());
-const CI_YML = readFileSync(path.join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8");
-const PACKAGE_JSON = readFileSync(path.join(REPO_ROOT, "package.json"), "utf8");
-const SPEC_HEADER = readFileSync(path.join(REPO_ROOT, "e2e/a11y-authenticated.spec.ts"), "utf8").slice(0, 1500);
+const CI_YML = readSourceText(path.join(REPO_ROOT, ".github/workflows/ci.yml"));
+const PACKAGE_JSON = readSourceText(path.join(REPO_ROOT, "package.json"));
+const SPEC_HEADER = readSourceText(path.join(REPO_ROOT, "e2e/a11y-authenticated.spec.ts")).slice(0, 1500);
 
 describe("CI: authenticated a11y spec runs in the gating E2E step, not a separate soak step", () => {
   it("a gating 'E2E gate' step runs e2e/a11y-authenticated.spec.ts in its own invocation, after re-seeding, and is not continue-on-error", () => {

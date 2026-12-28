@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { sourcePath } from "./source-file.test-support";
 import { before, beforeEach, describe, it, mock } from "node:test";
 
 // The per-account sign-in budget has one source.
@@ -75,7 +76,7 @@ describe("one source for the per-account key and numbers", () => {
   const SRC = join(process.cwd(), "src");
   const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/u.test(file) && !/\.test\.tsx?$/u.test(file))
-    .map((file) => ({ file, text: readFileSync(join(SRC, file), "utf8") }));
+    .map((file) => ({ file: sourcePath(file), text: readFileSync(join(SRC, file), "utf8") }));
 
   // `login:user:${id}` or "login:user:" + id. A comment that names the key
   // as `login:user:<id>` builds nothing and is left alone.

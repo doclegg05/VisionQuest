@@ -9,14 +9,14 @@
  * code's default.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { DEFAULT_TRUSTED_PROXY_HOPS } from "./client-ip";
 import { loginSchema } from "./schemas";
 
 const ROOT = path.resolve(__dirname, "../..");
-const read = (file: string): string => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string): string => readSourceText(path.join(ROOT, file));
 
 const HEADING = "### Check the sign-in limits' client address";
 

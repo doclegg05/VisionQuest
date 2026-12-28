@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -18,7 +18,7 @@ import { DEFAULT_GEMINI_MODEL } from "./gemini";
  */
 
 /** The workflow without its comment lines, so prose about a flag never counts as using it. */
-const WORKFLOW = readFileSync(path.resolve(".github/workflows/sage-evals.yml"), "utf8")
+const WORKFLOW = readSourceText(path.resolve(".github/workflows/sage-evals.yml"))
   .split("\n")
   .filter((line) => !line.trimStart().startsWith("#"))
   .join("\n");

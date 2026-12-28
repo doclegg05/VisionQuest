@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -265,10 +264,10 @@ describe("D3 axe-authenticated — color-contrast on accent fills (both themes; 
   });
 
   it("no component pairs an accent fill with literal text-white (the token carries the per-theme ink)", () => {
-    const files = execSync("grep -rl --include=*.tsx -E 'bg-\\[var\\(--accent(-strong|-green)?\\)\\]' src", { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .filter(Boolean);
+    const files = readdirSync(join(ROOT, "src"), { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".tsx"))
+      .map((name) => join("src", name));
+    assert.ok(files.length > 0, "expected to scan the TSX components");
     const offenders: string[] = [];
     for (const file of files) {
       const lines = read(file).split("\n");

@@ -1,1 +1,8 @@
 * text=auto
+
+# Bash reads these files directly, including the hook without a .sh suffix.
+*.sh text eol=lf
+/scripts/git-hooks/post-checkout text eol=lf
+
+# The benchmark fixture is pinned by its exact file bytes on every platform.
+/config/benchmarks/synthetic-cohort/*.json text eol=lf

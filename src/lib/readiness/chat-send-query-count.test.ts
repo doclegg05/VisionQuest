@@ -83,6 +83,7 @@ import {
 } from "@/lib/query-counter.test-support";
 import { unansweredLoadProblems, type UnansweredAllowances } from "./unanswered-loads";
 import { signToken } from "@/lib/session-token";
+import { sourcePath } from "@/lib/source-file.test-support";
 
 // Set to the measured value. A change to any of these is a change in what a
 // chat turn costs before its first byte, and belongs in the diff that caused it.
@@ -327,7 +328,7 @@ globalThis.ReadableStream = new Proxy(globalThis.ReadableStream, {
     // The first frame outside this file is whoever wrote `new ReadableStream`.
     const frames = (new Error("stream constructed here").stack ?? "").split("\n").slice(1);
     const constructedBy = frames.find((frame) => !frame.includes(THIS_FILE)) ?? "";
-    if (constructedBy.includes(ROUTE_FILE)) {
+    if (sourcePath(constructedBy).includes(ROUTE_FILE)) {
       queryCountsAtStreamCreation.push({ queries: counter.queries().length, transactions: counter.transactions().length });
     }
     return Reflect.construct(target, args, newTarget);

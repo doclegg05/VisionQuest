@@ -139,6 +139,7 @@ function runStep(step, answers, extraEnv = {}, seed = {}) {
   });
   return {
     root,
+    bin,
     outDir: out,
     status: r.status,
     output: r.stdout + r.stderr,
@@ -545,6 +546,7 @@ test('a finished step is remembered and the next run starts at the first open st
     assert.equal(first.status, 0, first.output);
     const second = spawnSync('bash', [script, '--out-dir', first.outDir], {
       cwd: repoRoot,
+      env: { ...process.env, PATH: `${first.bin}:${process.env.PATH}` },
       input: 'q\n',
       encoding: 'utf8',
       timeout: 20_000,

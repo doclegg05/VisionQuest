@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import { test } from "node:test";
 
-const workflow = readFileSync(new URL("../../.github/workflows/sage-evals.yml", import.meta.url), "utf8");
+const workflow = readSourceText(new URL("../../.github/workflows/sage-evals.yml", import.meta.url));
 
 /** Every quoted entry in the `paths:` lists of the workflow, in file order. */
 function pathFilterEntries(): string[] {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "../source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -20,7 +20,7 @@ const ROOT = process.cwd();
 const SPEC_PATH = "e2e/first-day-journey.spec.ts";
 
 function read(relative: string): string {
-  return readFileSync(path.join(ROOT, relative), "utf8");
+  return readSourceText(path.join(ROOT, relative));
 }
 
 /** Every `expect(page).toHaveURL(atPath("…"))` in the spec, in source order. */

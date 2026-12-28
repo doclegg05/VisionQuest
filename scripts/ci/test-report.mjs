@@ -62,6 +62,8 @@ export function judgeDbSuite(summary, { min }) {
 
 /** Expected files that produced no test result, sorted. */
 export function findUnreportedFiles(expected, reported) {
-  const seen = new Set(reported);
-  return [...new Set(expected)].filter((file) => !seen.has(file)).sort();
+  // Git uses forward slashes even when the Node reporter uses Windows paths.
+  const key = (file) => file.replaceAll("\\", "/");
+  const seen = new Set(reported.map(key));
+  return [...new Set(expected)].filter((file) => !seen.has(key(file))).sort();
 }

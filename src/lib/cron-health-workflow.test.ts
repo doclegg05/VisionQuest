@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import { test } from "node:test";
 
-const workflow = readFileSync(new URL("../../.github/workflows/cron-health.yml", import.meta.url), "utf8");
+const workflow = readSourceText(new URL("../../.github/workflows/cron-health.yml", import.meta.url));
 
 test("an unconfigured scheduled-layer monitor fails rather than reporting green", () => {
   const missingSecret = workflow.match(/if \[ -z "\$CRON_CHECK_DATABASE_URL" \]; then([\s\S]*?)\n\s*fi/);

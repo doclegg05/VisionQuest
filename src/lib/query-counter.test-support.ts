@@ -25,6 +25,7 @@
  * measured against Postgres.
  */
 import path from "node:path";
+import { sourcePath } from "./source-file.test-support";
 import { fileURLToPath } from "node:url";
 import { Prisma } from "@prisma/client";
 import { argumentShape, isCompactable } from "./readiness/admin-batching";
@@ -274,7 +275,7 @@ function captureCaller(): QueryCaller {
     const relative = path.relative(process.cwd(), frame.file);
     if (relative.startsWith("..") || relative.includes("node_modules")) continue;
     if (path.basename(relative) === SUPPORT_FILE) continue;
-    return { ...frame, file: relative };
+    return { ...frame, file: sourcePath(relative) };
   }
   return UNKNOWN_CALLER;
 }

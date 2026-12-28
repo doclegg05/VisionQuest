@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { readSourceText } from "./source-file.test-support";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -43,7 +44,7 @@ describe("route segment list", () => {
   it("matches the directories under src/app", () => {
     const expected = renderModule([...new Set(directoryNames(APP_DIR))].sort());
     if (process.env.UPDATE_ROUTE_SEGMENTS === "1") writeFileSync(GENERATED, expected);
-    const actual = existsSync(GENERATED) ? readFileSync(GENERATED, "utf8") : "";
+    const actual = existsSync(GENERATED) ? readSourceText(GENERATED) : "";
     assert.equal(actual, expected, `src/lib/route-segments.generated.ts is stale. Regenerate it: ${REGENERATE}`);
   });
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { sourcePath } from "../source-file.test-support";
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 
 /**
@@ -148,7 +149,7 @@ describe("only the eval harness can install the override", () => {
   it("is mentioned in app code only by its key module, the resolver that reads it, and the boot lock", () => {
     const mentions = appFiles()
       .filter((file) => keyText().test(readFileSync(file, "utf8")))
-      .map((file) => path.relative(ROOT, file))
+      .map((file) => sourcePath(path.relative(ROOT, file)))
       .sort();
     assert.deepEqual(mentions, [
       "src/instrumentation.ts",
