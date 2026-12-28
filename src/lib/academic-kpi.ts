@@ -19,6 +19,7 @@ export interface KpiStudentRow {
     id: string;
     level: string;
     status: string;
+    confirmedAt: Date | null;
     createdAt: Date;
     resourceLinks: {
       id: string;
@@ -168,7 +169,7 @@ export function computeAcademicKpis(
 
   // --- Funnel counters ---
   let funnelConversation = 0;
-  let funnelBhag = 0;
+  let funnelConfirmedBhag = 0;
   let funnelMonthly = 0;
   let funnelAssignedResource = 0;
   let funnelResourceActivity = 0;
@@ -257,7 +258,11 @@ export function computeAcademicKpis(
 
     // Funnel
     if (student.conversations.length > 0) funnelConversation++;
-    if (hasBhag) funnelBhag++;
+    // Confirmation survives a later status change. A goal can also be
+    // completed without ever being confirmed, so completion alone is insufficient.
+    if (activeGoals.some((g) => g.level === "bhag" && (g.status === "confirmed" || g.confirmedAt))) {
+      funnelConfirmedBhag++;
+    }
     if (hasMonthly) funnelMonthly++;
     if (studentHasAssignedLink) funnelAssignedResource++;
     if (studentHasActivity) funnelResourceActivity++;
@@ -333,7 +338,7 @@ export function computeAcademicKpis(
     academicFunnel: [
       { label: "Enrolled", value: total, pct: 100 },
       { label: "First Sage conversation", value: funnelConversation, pct: pct(funnelConversation, total) },
-      { label: "Confirmed BHAG", value: funnelBhag, pct: pct(funnelBhag, total) },
+      { label: "Confirmed BHAG", value: funnelConfirmedBhag, pct: pct(funnelConfirmedBhag, total) },
       { label: "Active monthly plan", value: funnelMonthly, pct: pct(funnelMonthly, total) },
       { label: "Assigned resource", value: funnelAssignedResource, pct: pct(funnelAssignedResource, total) },
       { label: "Resource activity", value: funnelResourceActivity, pct: pct(funnelResourceActivity, total) },

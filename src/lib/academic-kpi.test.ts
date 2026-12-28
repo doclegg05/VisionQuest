@@ -28,6 +28,7 @@ function makeGoal(
     id: overrides.id ?? "g1",
     level: overrides.level ?? "bhag",
     status: overrides.status ?? "active",
+    confirmedAt: overrides.confirmedAt ?? null,
     createdAt: overrides.createdAt ?? new Date("2026-01-10"),
     resourceLinks: overrides.resourceLinks ?? [],
   };
@@ -276,6 +277,39 @@ describe("computeAcademicKpis", () => {
     assert.notEqual(result.readinessDistribution.avgScore, null);
   });
 
+  it("requires a confirmation for the funnel without changing goal adoption or readiness", () => {
+    const confirmedAt = new Date("2026-01-11");
+    const goals = [
+      makeGoal({ status: "active" }),
+      makeGoal({ status: "in_progress" }),
+      makeGoal({ status: "completed" }),
+    ];
+    const report = (stamp: Date | null) => computeAcademicKpis([
+      makeStudent({ goals: goals.map((goal, i) => ({ ...goal, id: String(i), confirmedAt: stamp })) }),
+    ], NOW, ORIENTATION_TOTAL);
+    const unconfirmed = report(null);
+    const confirmed = report(confirmedAt);
+    assert.equal(unconfirmed.goalAdoption.withBhag, 1);
+    assert.deepEqual(confirmed.goalAdoption, unconfirmed.goalAdoption);
+    assert.deepEqual(confirmed.readinessDistribution, unconfirmed.readinessDistribution);
+    assert.deepEqual(unconfirmed.academicFunnel[2], { label: "Confirmed BHAG", value: 0, pct: 0 });
+    assert.deepEqual(confirmed.academicFunnel[2], { label: "Confirmed BHAG", value: 1, pct: 100 });
+  });
+
+  it("counts a confirmed status and later progress once per student, excluding proposals and abandoned goals", () => {
+    const confirmedAt = new Date("2026-01-11");
+    const result = computeAcademicKpis([
+      makeStudent({ id: "s1", goals: [makeGoal({ status: "confirmed" })] }),
+      makeStudent({ id: "s2", goals: [makeGoal({ status: "completed", confirmedAt })] }),
+      makeStudent({ id: "s3", goals: [makeGoal({ status: "abandoned", confirmedAt })] }),
+      makeStudent({ id: "s4", goals: [
+        makeGoal({ status: "proposed" }),
+        makeGoal({ id: "g2", level: "monthly", status: "confirmed", confirmedAt }),
+      ] }),
+    ], NOW, ORIENTATION_TOTAL);
+    assert.deepEqual(result.academicFunnel[2], { label: "Confirmed BHAG", value: 2, pct: 50 });
+  });
+
   it("builds academic conversion funnel with correct step order", () => {
     const students = [
       makeStudent({
@@ -284,7 +318,7 @@ describe("computeAcademicKpis", () => {
         goals: [
           makeGoal({
             level: "bhag",
-            status: "active",
+            status: "confirmed",
             resourceLinks: [makeLink({ status: "in_progress" })],
           }),
           makeGoal({ id: "g2", level: "monthly", status: "active" }),
@@ -309,7 +343,7 @@ describe("computeAcademicKpis", () => {
     assert.equal(result.academicFunnel[1].label, "First Sage conversation");
     assert.equal(result.academicFunnel[1].value, 2);
     assert.equal(result.academicFunnel[2].label, "Confirmed BHAG");
-    assert.equal(result.academicFunnel[2].value, 2);
+    assert.equal(result.academicFunnel[2].value, 1);
     assert.equal(result.academicFunnel[3].label, "Active monthly plan");
     assert.equal(result.academicFunnel[3].value, 1);
     assert.equal(result.academicFunnel[4].label, "Assigned resource");
