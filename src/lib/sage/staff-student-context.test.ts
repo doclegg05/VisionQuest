@@ -58,11 +58,17 @@ const auditRows: AuditRow[] = [];
 const state = {
   student: studentRow() as Record<string, unknown> | null,
   candidates: [] as Array<Record<string, unknown>>,
+  openAlerts: [] as Array<Record<string, unknown>>,
 };
 
+const alertLookups: string[] = [];
 mock.module("@/lib/db", {
   namedExports: {
     prisma: {
+      $queryRaw: async (_query: TemplateStringsArray, studentId: string) => {
+        alertLookups.push(studentId);
+        return state.openAlerts;
+      },
       student: {
         findUnique: async () => state.student,
         findMany: async () => state.candidates,
@@ -207,6 +213,33 @@ describe("shouldAttemptStaffStudentContext", () => {
       ),
       true,
     );
+  });
+});
+
+describe("staff alert context", () => {
+  it("uses the resolved student and preserves the priority order returned by Postgres", async () => {
+    state.student = studentRow();
+    alertLookups.length = 0;
+    state.openAlerts = [
+      { type: "wellbeing", title: "Older urgent alert", severity: "critical", summary: "Review first.", detectedAt: new Date("2026-01-01") },
+      { type: "task", title: "Newer reminder", severity: "low", summary: "Check later.", detectedAt: new Date("2026-12-01") },
+    ];
+    try {
+      const result = await buildStaffStudentContext(teacherSession, { userMessage: "Show alerts", targetStudentId: "stu1" });
+      assert.deepEqual(alertLookups, ["stu1"]);
+      assert.match(result.context ?? "", /critical wellbeing: Older urgent alert[\s\S]*low task: Newer reminder/);
+      assert.doesNotMatch(result.context ?? "", /No open alerts/);
+    } finally {
+      state.openAlerts = [];
+    }
+  });
+
+  it("does not read any alerts for an unresolved student", async () => {
+    state.candidates = [];
+    alertLookups.length = 0;
+    const result = await buildStaffStudentContext(teacherSession, { userMessage: "Show the student's alerts" });
+    assert.equal(result.context, null);
+    assert.deepEqual(alertLookups, []);
   });
 });
 

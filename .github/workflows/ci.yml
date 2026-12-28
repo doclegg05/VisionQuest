@@ -319,7 +319,8 @@ jobs:
         # answered with, and reopens only an alert that still holds it. Only a
         # real database can show that the stamp survives the column's precision
         # and still matches. Same hermetic Postgres as the steps above.
-        run: node scripts/ci/check-db-suite.mjs --min 5 -- npm run test:alertactions
+        # Also check that staff Sage ranks open alerts before its eight-row limit.
+        run: node scripts/ci/check-db-suite.mjs --min 6 -- npm run test:alertactions
         env:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
           DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/visionquest_ci"
