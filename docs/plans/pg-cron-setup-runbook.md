@@ -467,11 +467,18 @@ Do these in order.
    follow-up issue or bring them back to a session, and decide on a `REVOKE`
    before going on.
 
-5. In your own terminal, from the main checkout, first see what it will do,
-   then run it:
+5. In your own terminal, from the main checkout, preview the steps:
 
    ```bash
    node scripts/cron-monitor-key.mjs --dry-run
+   ```
+
+   The output must begin with `DRY RUN:` and name the `cron-health` environment.
+   Older copies could exit successfully with no output on Windows or in a
+   folder with spaces. If the preview is blank, update the checkout and retry.
+   Once the preview matches, run the setup:
+
+   ```bash
    node scripts/cron-monitor-key.mjs
    ```
 

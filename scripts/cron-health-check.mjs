@@ -34,6 +34,7 @@
  * src/lib/cron-health.test.ts and src/lib/cron-health-summary.test.ts). Background: docs/plans/pg-cron-setup-runbook.md.
  */
 
+import { pathToFileURL } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { loadEnvFile } from "./lib/sage-rag-utils.mjs";
 import { describeCheckError, fetchHealthSummary, formatCronHealthReport } from "./lib/cron-health.mjs";
@@ -100,7 +101,7 @@ async function main() {
 // Only auto-run when executed directly — importing this module for
 // runCronHealthCheck() (contract tests, the benchmark suite) must never
 // start a live CLI run or call process.exit.
-const isMain = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   main().then((code) => {
     process.exitCode = code;
