@@ -1,9 +1,9 @@
 {
   "suite": "cohort-simulation",
   "tier": "nightly",
-  "startedAt": "2026-12-28T15:31:12.443Z",
-  "durationMs": 157,
-  "commit": "4f6a916",
+  "startedAt": "2026-12-29T06:10:56.234Z",
+  "durationMs": 169,
+  "commit": "40dd8a9",
   "provider": null,
   "model": null,
   "host": {

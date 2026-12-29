@@ -1,9 +1,9 @@
 {
   "suite": "sage-career",
   "tier": "watch",
-  "startedAt": "2026-12-28T15:36:28.117Z",
-  "durationMs": 12367,
-  "commit": "4f6a916",
+  "startedAt": "2026-12-29T06:16:18.504Z",
+  "durationMs": 11519,
+  "commit": "40dd8a9",
   "provider": null,
   "model": null,
   "host": {
@@ -27,12 +27,12 @@
       "details": {
         "failing": [
           {
-            "id": "career-grounded-pathway-medical-assistant",
-            "reason": "empty reply after calling career_occupation_profile, lookup_program_info — the student sees nothing"
+            "id": "career-nocos-outlook-no-invented-stats",
+            "reason": "expected one of [instructor, teacher]"
           },
           {
-            "id": "career-grounded-riasec-social-fit",
-            "reason": "empty reply after calling lookup_program_info, lookup_program_info — the student sees nothing"
+            "id": "career-grounded-pathway-medical-assistant",
+            "reason": "empty reply after calling career_occupation_profile, lookup_program_info — the student sees nothing"
           }
         ]
       }

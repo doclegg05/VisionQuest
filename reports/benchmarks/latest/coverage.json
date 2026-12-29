@@ -1,9 +1,9 @@
 {
   "suite": "coverage",
   "tier": "nightly",
-  "startedAt": "2026-12-28T15:31:12.602Z",
-  "durationMs": 288509,
-  "commit": "4f6a916",
+  "startedAt": "2026-12-29T06:10:56.405Z",
+  "durationMs": 294722,
+  "commit": "40dd8a9",
   "provider": null,
   "model": null,
   "host": {
@@ -16,20 +16,20 @@
   "metrics": [
     {
       "id": "line_coverage",
-      "value": 0.7766793176624225,
+      "value": 0.7770978664382164,
       "unit": "ratio",
       "direction": "higher",
-      "n": 196032,
+      "n": 196104,
       "floor": 0.6,
       "tolerance": 0.01,
       "baseline": null,
       "status": "pass",
       "details": {
-        "eligibleFileCount": 1176,
-        "reportedFileCount": 1173,
-        "totalLinesFound": 196032,
-        "totalLinesHit": 152254,
-        "importFailureCount": 193
+        "eligibleFileCount": 1178,
+        "reportedFileCount": 1175,
+        "totalLinesFound": 196104,
+        "totalLinesHit": 152392,
+        "importFailureCount": 194
       }
     },
     {
@@ -38,7 +38,7 @@
       "unit": "count",
       "reason": "tracked, not gated; the list is the deliverable",
       "direction": "lower",
-      "n": 1176,
+      "n": 1178,
       "floor": null,
       "tolerance": null,
       "baseline": null,
@@ -280,8 +280,8 @@
           "src/lib/rtw-next-steps.ts",
           "src/lib/sage/ingest.ts"
         ],
-        "reachableCount": 942,
-        "testFileCount": 1004
+        "reachableCount": 944,
+        "testFileCount": 1006
       }
     }
   ],
