@@ -9,14 +9,14 @@ import "./globals.css";
 import "./mountain-pass.css";
 
 const outfit = localFont({
-  src: "./fonts/outfit-500.woff2",
+  src: "./_fonts/outfit-500.woff2",
   weight: "100 900",
   variable: "--font-body",
 });
 
 // One weight only: .font-display turns off synthetic bold (globals.css).
 const dmSerifDisplay = localFont({
-  src: "./fonts/dm-serif-display-400.woff2",
+  src: "./_fonts/dm-serif-display-400.woff2",
   weight: "400",
   variable: "--font-display",
 });
