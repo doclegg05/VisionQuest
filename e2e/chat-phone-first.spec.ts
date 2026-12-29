@@ -54,6 +54,7 @@ test.beforeAll(async () => {
   bundle = result.outputFiles[0].text;
   const cssPath = join(root, "src/app/globals.css");
   styles = (await postcss([tailwind({ base: root })]).process(readFileSync(cssPath, "utf8"), { from: cssPath })).css;
+  styles += readFileSync(join(root, "src/app/mountain-pass.css"), "utf8");
 });
 
 type Role = "student" | "teacher" | "admin" | "coordinator";
@@ -92,6 +93,9 @@ async function open(page: Page, opts: Options): Promise<void> {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith(".js")) return route.fulfill({ contentType: "text/javascript", body: bundle });
     if (url.pathname.endsWith(".css")) return route.fulfill({ contentType: "text/css", body: styles });
+    if (url.pathname === "/brand/Color.svg" || url.pathname === "/brand/Reverse.svg") {
+      return route.fulfill({ contentType: "image/svg+xml", body: readFileSync(join(process.cwd(), "public", url.pathname)) });
+    }
     if (url.pathname.endsWith(".png")) {
       return route.fulfill({ contentType: "image/png", body: readFileSync(join(process.cwd(), "public", url.pathname)) });
     }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { VisionQuestLogo } from "@/components/ui/BrandLockup";
 import Link from "next/link";
 import {
   SAGE_NOTICE_INTRO,
@@ -32,10 +33,10 @@ function NoticeSectionBlock({ section }: { section: NoticeSection }) {
 
 export default function AboutSagePage() {
   return (
-    <main id="main-content" className="min-h-screen bg-[var(--surface-muted)] px-4 py-10">
+    <main id="main-content" className="vq-page min-h-screen px-4 py-10">
       <div className="mx-auto max-w-2xl">
         <article className="surface-section p-6 sm:p-8">
-          <p className="page-eyebrow text-[var(--ink-muted)]">VisionQuest</p>
+          <div className="mb-6"><VisionQuestLogo /></div>
           <h1 className="mt-1 font-display text-3xl text-[var(--ink-strong)]">{SAGE_NOTICE_TITLE}</h1>
           <p className="mt-3 text-base leading-7 text-[var(--ink-muted)]">{SAGE_NOTICE_INTRO}</p>
           {SAGE_NOTICE_SECTIONS.map((section) => (

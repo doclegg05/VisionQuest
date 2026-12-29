@@ -748,45 +748,6 @@ select.theme-input::placeholder {
     linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
 }
 
-.auth-hero-panel {
-  isolation: isolate;
-  background:
-    linear-gradient(135deg, rgba(0, 19, 63, 0.98), rgba(0, 123, 175, 0.90) 45%, rgba(30, 122, 46, 0.74) 100%);
-  box-shadow:
-    0 32px 120px rgba(0, 19, 63, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-
-.auth-hero-panel::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.10) 0 1px, transparent 1px 20px),
-    linear-gradient(90deg, rgba(211, 178, 87, 0.18), transparent 34%, rgba(255, 255, 255, 0.10));
-  opacity: 0.72;
-}
-
-.auth-hero-panel::after {
-  content: "";
-  position: absolute;
-  right: -8%;
-  top: 21%;
-  z-index: 0;
-  width: min(36rem, 72%);
-  height: 2px;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(211, 178, 87, 0.78), transparent);
-  transform: rotate(-10deg);
-}
-
-.auth-hero-panel > * {
-  position: relative;
-  z-index: 1;
-}
-
 .page-shell {
   width: min(100%, 78rem);
   margin: 0 auto;

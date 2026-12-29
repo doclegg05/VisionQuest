@@ -98,7 +98,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <main id="main-content" className="relative min-h-screen px-4 py-6 md:px-6 md:py-8">
+    <main id="main-content" className="vq-page relative min-h-screen px-4 py-6 md:px-6 md:py-8">
       <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl items-center">
         <section className="panel panel-strong w-full rounded-3xl p-6 md:p-8">
           <BrandLockup size="sm" subtitle="SPOKES Program Portal" />
