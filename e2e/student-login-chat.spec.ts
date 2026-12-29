@@ -16,7 +16,7 @@ test.describe("Student login flow", () => {
   test("landing page loads with sign-in form", async ({ page }) => {
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { name: /see today.*next step/i }),
+      page.getByRole("heading", { name: "Take the next step toward a job.", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in to see what to do today." }).first()).toBeVisible();
     await expect(page.getByLabel(/username or email/i)).toBeVisible();
