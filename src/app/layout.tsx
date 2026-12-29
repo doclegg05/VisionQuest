@@ -1,20 +1,22 @@
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
-import { DM_Serif_Display, Outfit } from "next/font/google";
+import localFont from "next/font/local";
 import { MotionProvider } from "@/components/ui/MotionProvider";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
 import { getThemePreferenceFromCookie, THEME_BOOT_SCRIPT, THEME_COOKIE } from "@/lib/theme";
 import { spokesColor } from "@/lib/spokes-palette";
 import "./globals.css";
+import "./mountain-pass.css";
 
-const outfit = Outfit({
-  subsets: ["latin"],
+const outfit = localFont({
+  src: "./fonts/outfit-500.woff2",
+  weight: "100 900",
   variable: "--font-body",
 });
 
 // One weight only: .font-display turns off synthetic bold (globals.css).
-const dmSerifDisplay = DM_Serif_Display({
-  subsets: ["latin"],
+const dmSerifDisplay = localFont({
+  src: "./fonts/dm-serif-display-400.woff2",
   weight: "400",
   variable: "--font-display",
 });
@@ -22,11 +24,15 @@ const dmSerifDisplay = DM_Serif_Display({
 export const metadata: Metadata = {
   title: "VisionQuest — SPOKES Program Portal",
   description: "SPOKES Skills for Life student portal. Sign in to see today's next step toward a job.",
+  metadataBase: new URL(process.env.APP_BASE_URL || "https://visionquest.onrender.com"),
   applicationName: "VisionQuest",
   icons: {
-    icon: "/spokes-logo.png",
-    shortcut: "/spokes-logo.png",
-    apple: "/spokes-logo.png",
+    icon: "/brand/icon.png",
+    shortcut: "/brand/icon.png",
+    apple: "/brand/apple.png",
+  },
+  openGraph: {
+    images: [{ url: "/brand/share.png", width: 1200, height: 630, alt: "VisionQuest at sunrise over the mountains" }],
   },
 };
 

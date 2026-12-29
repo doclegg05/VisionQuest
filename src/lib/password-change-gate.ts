@@ -66,6 +66,12 @@ export const ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED: readonly string[] = [
  * whose last segment a caller chose.
  */
 export const PUBLIC_FILES: readonly string[] = [
+  "/brand/Color.svg",
+  "/brand/Reverse.svg",
+  "/brand/apple.png",
+  "/brand/cover.webp",
+  "/brand/icon.png",
+  "/brand/share.png",
   "/file.svg",
   "/globe.svg",
   "/images/sage-new-chat-symbol.png",

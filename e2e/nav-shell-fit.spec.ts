@@ -15,24 +15,13 @@ import { join } from "node:path";
  * overflow, so a logo or title that spills out of its column counts where it is drawn, and a
  * clipped one counts only for what shows.
  *
- * Fonts. The app's fonts (DM Serif Display, Outfit) come from next/font at build time and are
- * not in the repo or node_modules, and this spec does not fetch them. So the harness names two
- * stand-ins that Playwright's Linux dependencies install: Liberation Serif for the title (Times
- * metrics, "VisionQuest" is 5.00em) and DejaVu Sans for the rest (a wide sans, so "Log out" is
- * measured wider than Outfit draws it). Georgia, the app's first fallback, draws "VisionQuest"
- * at 5.40em, so every "whole title" check also requires 8% spare room. How DM Serif Display
- * itself fits is unproven here.
- *
- * Text size. A raised browser text size is stood in for by a larger root font size. Media
- * queries in px, including Tailwind's `md` (48rem, which media queries read against the
- * browser's initial font size, not the root's), do not move with it here, whereas a browser's
- * own text-size setting can move rem/em media queries. So these runs keep the phone bar on
- * screen at every width below 768px, which is the harder case for the bar.
+ * The logo is outlined SVG. Measure its actual rendered size, with the same 8% breathing
+ * room as the old text title. The rest of the harness uses wide fallback fonts to stress layout.
  */
 
 const ORIGIN = "https://nav-shell-harness.test";
 const LONG_NAME = "Maria-Guadalupe Hernandez-Castillo";
-const GEORGIA_HEADROOM = 5.4 / 5.0;
+const TITLE_HEADROOM = 1.08;
 let bundle = "";
 let styles = "";
 
@@ -59,6 +48,7 @@ test.beforeAll(async () => {
   bundle = result.outputFiles[0].text;
   const cssPath = join(root, "src/app/globals.css");
   styles = (await postcss([tailwind({ base: root })]).process(readFileSync(cssPath, "utf8"), { from: cssPath })).css;
+  styles += readFileSync(join(root, "src/app/mountain-pass.css"), "utf8");
 });
 
 type Theme = "light" | "dark";
@@ -94,6 +84,9 @@ async function open(page: Page, opts: ShellOptions): Promise<void> {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith(".js")) return route.fulfill({ contentType: "text/javascript", body: bundle });
     if (url.pathname.endsWith(".css")) return route.fulfill({ contentType: "text/css", body: styles });
+    if (url.pathname === "/brand/Color.svg" || url.pathname === "/brand/Reverse.svg") {
+      return route.fulfill({ contentType: "image/svg+xml", body: readFileSync(join(process.cwd(), "public", url.pathname)) });
+    }
     if (url.pathname.endsWith(".png")) {
       return route.fulfill({ contentType: "image/png", body: readFileSync(join(process.cwd(), "public", url.pathname)) });
     }
@@ -165,18 +158,10 @@ async function measureTopBar(page: Page): Promise<TopBarMeasure> {
       return box;
     };
 
-    const walker = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
-    let textNode: Text | null = null;
-    while (walker.nextNode()) {
-      if (walker.currentNode.textContent?.trim() === "VisionQuest") {
-        textNode = walker.currentNode as Text;
-        break;
-      }
-    }
-    if (!textNode?.parentElement) throw new Error("no VisionQuest wordmark in the top bar");
-    const title = textNode.parentElement;
-    const range = document.createRange();
-    range.selectNodeContents(textNode);
+    const title = bar.querySelector<HTMLImageElement>('img[alt="VisionQuest"]');
+    if (!title) throw new Error("no VisionQuest wordmark in the top bar");
+    const bounds = title.getBoundingClientRect();
+    const visibleTitle = painted(title, bounds);
 
     const plate = (file: string) => {
       const img = bar.querySelector(`img[src$='${file}']`);
@@ -198,9 +183,9 @@ async function measureTopBar(page: Page): Promise<TopBarMeasure> {
 
     return {
       bar: toBox(bar.getBoundingClientRect()),
-      wordmark: painted(title, range.getBoundingClientRect()),
-      wordmarkTruncated: title.scrollWidth > title.clientWidth + 0.5,
-      wordmarkWidth: title.scrollWidth,
+      wordmark: visibleTitle,
+      wordmarkTruncated: !visibleTitle || visibleTitle.right - visibleTitle.left < bounds.width - 0.5,
+      wordmarkWidth: bounds.width,
       brandWidth: brandLink.getBoundingClientRect().width,
       logos: { wvae: plate("wvae-logo.png"), spokes: plate("spokes-logo.png") },
       firstRightControl: toBox(rightControls[0].getBoundingClientRect()),
@@ -242,10 +227,10 @@ function expectBarSound(m: TopBarMeasure, where: string): void {
   }
 }
 
-/** The whole title shows, with room for one 8% wider (Georgia). */
+/** The whole title shows, with room for an 8% wider mark. */
 function expectWholeTitle(m: TopBarMeasure, where: string): void {
   expect(m.wordmarkTruncated, `${where}: title is cut`).toBe(false);
-  expect(m.brandWidth, `${where}: no room for a Georgia-width title`).toBeGreaterThanOrEqual(m.wordmarkWidth * GEORGIA_HEADROOM);
+  expect(m.brandWidth, `${where}: no room for 8% headroom`).toBeGreaterThanOrEqual(m.wordmarkWidth * TITLE_HEADROOM);
 }
 
 const PHONE_WIDTHS = [320, 360, 375, 390, 412, 430, 480, 640, 767];
@@ -274,11 +259,7 @@ for (const textScale of [125, 150]) {
   }
 }
 
-// The whole title, where the arithmetic leaves at least 8px to spare under the stand-in fonts
-// (390px at 125% is the tightest kept, at 14px). At 320px and 125% the Georgia arithmetic is
-// 3px short and the harness fonts only about 4px over, which a stand-in font cannot settle, so
-// that row is held to the rule alone (the raised-text loop above): nothing overlaps, and the
-// title is cut only once no logo shows.
+// Check the title and breathing room at the smallest supported widths and at larger text sizes.
 const WHOLE_TITLE_ROWS: Array<[number, number]> = [
   [320, 100],
   [360, 100],

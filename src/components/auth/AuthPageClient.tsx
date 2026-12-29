@@ -3,9 +3,8 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Books, Briefcase, CheckCircle, Target } from "@phosphor-icons/react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
-import BrandLockup from "@/components/ui/BrandLockup";
+import { VisionQuestLogo } from "@/components/ui/BrandLockup";
 import { LogoPlate } from "@/components/ui/LogoPlate";
 import { DemoEntryButtons } from "./DemoEntryButtons";
 import { lookupErrorMessage } from "./error-message-lookup";
@@ -25,18 +24,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   oauth_account_mismatch: "This email is already linked to a different Google account. Use the form below to sign in, or ask your teacher for help.",
   auth_failed: "Google sign-in failed. Please try again or use the form below.",
 };
-
-const HIGHLIGHTS = [
-  "Turn a long-term job goal into this week's work.",
-  "Courses, certifications, files, and your portfolio stay in one place.",
-  "Teachers can see progress and help when you get stuck.",
-];
-
-const MODULE_SPOTLIGHT = [
-  { icon: Target, label: "Goal mapping", copy: "From long-term goals to today's next step." },
-  { icon: Books, label: "Learning hub", copy: "Courses and certifications in one place." },
-  { icon: Briefcase, label: "Career proof", copy: "Portfolio, resume, and ready-to-share wins." },
-];
 
 /** The "or" rule between the password form and a second way in. */
 function OrDivider() {
@@ -181,82 +168,29 @@ function AuthForm({ googleAuthEnabled, demoEnabled }: AuthPageClientProps) {
   };
 
   return (
-    <main id="main-content" className="relative min-h-screen px-3 py-3 sm:px-4 sm:py-4 md:px-6 md:py-6">
-      <div className="mx-auto grid min-h-[calc(100vh-1.5rem)] max-w-7xl gap-4 lg:min-h-[calc(100vh-2rem)] lg:grid-cols-[1.15fr_0.85fr] lg:gap-6">
-        <section className="auth-hero-panel order-2 relative overflow-hidden rounded-3xl border border-white/10 p-5 text-white sm:p-7 md:p-10 lg:order-1 lg:p-12">
-          <div className="relative flex h-full flex-col">
-            <div className="max-w-2xl">
-              <BrandLockup
-                size="md"
-                theme="dark"
-                subtitle="Skills for Life"
-                priority
-              />
-              <h1 className="mt-4 text-balance font-display text-4xl leading-[1] tracking-normal sm:text-5xl md:text-6xl xl:text-7xl">
-                {"See today's next step toward a job."}
-              </h1>
-              <p className="mt-4 max-w-xl text-sm leading-6 text-white/80 sm:text-base sm:leading-7 md:mt-5 md:text-lg">
-                This is the SPOKES Skills for Life portal. Sign in to set a goal, do the work, and keep proof of your progress.
-              </p>
-            </div>
-
-            <div className="mt-6 grid gap-2.5 text-sm text-white/80 sm:mt-8 sm:gap-3 md:max-w-2xl">
-              {HIGHLIGHTS.map((highlight) => (
-                <div
-                  key={highlight}
-                  className="flex items-start gap-3 rounded-2xl border border-white/12 bg-[var(--surface-raised)]/10 px-3.5 py-3 sm:rounded-2xl sm:px-4"
-                >
-                  <CheckCircle
-                    aria-hidden="true"
-                    size={18}
-                    weight="fill"
-                    className="mt-0.5 shrink-0 text-white"
-                  />
-                  <p>{highlight}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-6 grid gap-3 sm:mt-8 sm:grid-cols-3">
-              {MODULE_SPOTLIGHT.map((module) => {
-                const Icon = module.icon;
-                return (
-                  <div key={module.label} className="rounded-2xl border border-white/12 bg-[rgba(0,19,63,0.24)] p-3.5 sm:rounded-3xl sm:p-4">
-                    <div className="mb-2.5 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--surface-raised)]/14 text-xl sm:mb-3 sm:h-11 sm:w-11">
-                      <Icon aria-hidden="true" size={23} weight="duotone" />
-                    </div>
-                    <p className="font-semibold text-white">{module.label}</p>
-                    <p className="mt-1 text-sm leading-6 text-white/72">{module.copy}</p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-6 grid gap-3 pt-6 sm:mt-auto sm:grid-cols-3 sm:pt-8">
-              <div className="rounded-2xl border border-white/12 bg-[var(--surface-raised)]/10 px-4 py-3.5 sm:rounded-3xl sm:py-4">
-                <p className="text-xs uppercase tracking-[0.24em] text-white/75">Sage</p>
-                <p className="mt-2 text-lg font-semibold">Coaching with context</p>
-              </div>
-              <div className="rounded-2xl border border-white/12 bg-[var(--surface-raised)]/10 px-4 py-3.5 sm:rounded-3xl sm:py-4">
-                <p className="text-xs uppercase tracking-[0.24em] text-white/75">Progression</p>
-                <p className="mt-2 text-lg font-semibold">Wins that stay visible</p>
-              </div>
-              <div className="rounded-2xl border border-white/12 bg-[var(--surface-raised)]/10 px-4 py-3.5 sm:rounded-3xl sm:py-4">
-                <p className="text-xs uppercase tracking-[0.24em] text-white/75">Portfolio</p>
-                <p className="mt-2 text-lg font-semibold">Proof of readiness</p>
-              </div>
-            </div>
+    <main id="main-content" className="vq-entry">
+      <div className="grid min-h-dvh lg:grid-cols-[1.15fr_0.85fr]">
+        <section className="auth-hero-panel order-2 lg:order-1">
+          <div className="hidden lg:block">
+            <VisionQuestLogo reverse priority />
+          </div>
+          <div className="vq-intro">
+            <p className="vq-kicker">SPOKES · Skills for Life</p>
+            <h1>Take the next step toward a job.</h1>
+            <p>Set a goal, practice new skills with Sage, and keep your work in one place.</p>
           </div>
         </section>
 
-        <section className="panel panel-strong order-1 flex items-start rounded-3xl p-4 sm:p-5 md:p-8 lg:order-2 lg:items-center">
-          <div className="w-full">
-            <div className="mb-7 sm:mb-8">
-              <p className="page-eyebrow text-[var(--ink-muted)]">Portal access</p>
-              <h2 className="mt-3 font-display text-3xl text-[var(--ink-strong)]">
+        <section className="panel-strong order-1 lg:order-2 vq-access">
+          <div className="vq-mobile-banner lg:hidden">
+            <VisionQuestLogo reverse priority />
+          </div>
+          <div className="vq-form">
+            <div className="mb-6">
+              <h2 className="text-4xl font-semibold tracking-tight text-[var(--ink-strong)]">
                 {mfaRequired ? "Two-step verification" : "Welcome back"}
               </h2>
-              <p className="mt-2 text-sm leading-6 text-[var(--ink-muted)]">
+              <p className="mt-2 text-base leading-6 text-[var(--ink-muted)]">
                 {mfaRequired
                   ? "Enter the 6-digit code from your authenticator app, or use a saved backup code."
                   : "Sign in with your username or email and password."}
@@ -399,12 +333,12 @@ function AuthForm({ googleAuthEnabled, demoEnabled }: AuthPageClientProps) {
             ) : null}
 
             {!demoEnabled && (
-              <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--ink-muted)]">
+              <div className="mt-4 text-center text-sm text-[var(--ink-muted)]">
                 Your instructor will provide your username and password.
               </div>
             )}
 
-            <div className="mt-8 flex flex-col items-center gap-3 sm:gap-4">
+            <div className="vq-support">
               {!demoEnabled && (
                 <a
                   href="/teacher-register"
@@ -419,7 +353,7 @@ function AuthForm({ googleAuthEnabled, demoEnabled }: AuthPageClientProps) {
               >
                 About Sage
               </a>
-              <div className="mt-1 flex flex-wrap items-center justify-center gap-4 sm:mt-2 sm:gap-5">
+              <div className="vq-partners">
                 <LogoPlate>
                   <Image src="/wvae-logo.png" alt="WVAE Logo" width={80} height={40} className="object-contain" />
                 </LogoPlate>
@@ -427,9 +361,6 @@ function AuthForm({ googleAuthEnabled, demoEnabled }: AuthPageClientProps) {
                   <Image src="/spokes-logo.png" alt="SPOKES Logo" width={110} height={55} className="object-contain" />
                 </LogoPlate>
               </div>
-              <p className="text-xs uppercase font-semibold tracking-widest text-[var(--ink-muted)]">
-                Skills for Life
-              </p>
             </div>
           </div>
         </section>

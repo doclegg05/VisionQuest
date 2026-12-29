@@ -2,6 +2,20 @@ import Image from "next/image";
 import Link from "next/link";
 import { LogoPlate } from "@/components/ui/LogoPlate";
 
+/** Keep the original lettering and the cutouts in the two Mountain Pass lockups. */
+export function VisionQuestLogo({ reverse = false, priority = false }: { reverse?: boolean; priority?: boolean }) {
+  return (
+    <Image
+      src={reverse ? "/brand/Reverse.svg" : "/brand/Color.svg"}
+      alt="VisionQuest"
+      width={240}
+      height={51}
+      priority={priority}
+      className={reverse ? "vq-mark vq-reverse" : "vq-mark"}
+    />
+  );
+}
+
 interface BrandLockupProps {
   href?: string;
   title?: string;
@@ -74,9 +88,9 @@ function BarLockup({ title, subtitle, isDark, priority }: BarLockupProps) {
           <Image src="/wvae-logo.png" alt="" width={34} height={20} priority={priority} className="h-5 w-auto" />
         </LogoPlate>
       </div>
-      <div className="min-w-0">
+      <div className="vq-phone-brand min-w-0">
         <p className={`truncate font-display text-sm leading-tight ${isDark ? "text-white" : "text-[var(--ink-strong)]"}`}>
-          {title}
+          {title === "VisionQuest" ? <VisionQuestLogo reverse={isDark} priority={priority} /> : title}
         </p>
         <p className={`mt-0.5 truncate text-xs uppercase leading-tight tracking-[0.18em] ${isDark ? "text-white/60" : "text-[var(--ink-muted)]"}`}>
           {subtitle}
@@ -107,8 +121,8 @@ export default function BrandLockup({
     );
   }
   const sizeConfig = SIZE_MAP[size];
-  const stackOnMobile = size !== "sm";
-  const wrapperClassName = `inline-flex max-w-full items-center ${
+  const stackOnMobile = size !== "sm" || !isDark;
+  const wrapperClassName = `${size === "sm" && isDark ? "vq-sidebar-brand" : ""} inline-flex max-w-full items-center ${
     stackOnMobile ? "flex-wrap" : "flex-nowrap"
   } ${sizeConfig.gapClassName} ${
     align === "center" ? "justify-center text-center" : ""
@@ -145,7 +159,9 @@ export default function BrandLockup({
         </LogoPlate>
       </div>
       <div className={`min-w-0 ${stackOnMobile ? "basis-full pt-1" : ""}`}>
-        <p className={titleClassName}>{title}</p>
+        <p className={titleClassName}>
+          {title === "VisionQuest" ? <VisionQuestLogo reverse={isDark} priority={priority} /> : title}
+        </p>
         <p className={subtitleClassName}>{subtitle}</p>
       </div>
     </div>

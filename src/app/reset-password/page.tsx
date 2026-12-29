@@ -135,7 +135,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <main className="relative min-h-screen px-4 py-6 md:px-6 md:py-8">
+    <main className="vq-page relative min-h-screen px-4 py-6 md:px-6 md:py-8">
       <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl items-center">
         <Suspense fallback={null}>
           <ResetPasswordForm />
