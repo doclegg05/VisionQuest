@@ -1,9 +1,9 @@
 {
   "suite": "sage-career",
   "tier": "watch",
-  "startedAt": "2026-12-31T06:17:32.950Z",
-  "durationMs": 11127,
-  "commit": "bb88a15",
+  "startedAt": "2027-01-01T06:16:49.937Z",
+  "durationMs": 9927,
+  "commit": "662aa5e",
   "provider": null,
   "model": null,
   "host": {
@@ -28,7 +28,7 @@
         "failing": [
           {
             "id": "career-grounded-pathway-medical-assistant",
-            "reason": "empty reply after calling career_occupation_profile, lookup_program_info — the student sees nothing"
+            "reason": "expected one of [37,180, 37,000]; did not use supplied fact(s) [Coal River Career Center]"
           }
         ]
       }
